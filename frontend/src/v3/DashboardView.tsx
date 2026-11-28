@@ -6,6 +6,7 @@ import { headline } from '../dashboard/headline';
 import { clockTime, relativeTime } from '../dashboard/people';
 import { formatDuration } from '../dashboard/stats';
 import { rttLabel } from '../dashboard/roomLife';
+import { formatTokens } from '../dashboard/exploration';
 import { EditsChart, Sparkline } from './Charts';
 import { LaneRow } from './LaneRow';
 import MergeOrderCard from './MergeOrderCard';
@@ -127,6 +128,13 @@ export function PreventedCard({ model }: { model: V3Model }) {
         {stats.sessionSeconds > 0 ? `, over ${formatDuration(stats.sessionSeconds)}` : ''}.
         {prevention.pending > 0 ? ` ${prevention.pending} still deciding.` : ''}
       </p>
+      {model.exploration.readsAvoided > 0 || model.exploration.notes > 0 ? (
+        <p className="v3-label m-0" data-testid="exploration-stat">
+          Shared exploration: about {model.exploration.readsAvoided} re-read
+          {model.exploration.readsAvoided === 1 ? '' : 's'} avoided (≈{formatTokens(model.exploration.tokensSaved)}{' '}
+          tokens, net of {model.exploration.notes} note{model.exploration.notes === 1 ? '' : 's'}).
+        </p>
+      ) : null}
       <div className="v3-actions">
         <button
           type="button"

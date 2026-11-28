@@ -36,7 +36,7 @@ export const PBKDF2_ITERATIONS = 600_000;
 export const BLOB_PREFIX = '3.';
 const PAD_MIN = 256;
 const PAD_LINEAR_STEP = 16 * 1024;
-export const ENVELOPE_TYPES = ['activity', 'intent', 'plan', 'edit_check', 'task', 'pending'] as const;
+export const ENVELOPE_TYPES = ['activity', 'intent', 'plan', 'edit_check', 'task', 'pending', 'exploration'] as const;
 export type EnvelopeType = (typeof ENVELOPE_TYPES)[number];
 
 const NONCE_BYTES = 12;

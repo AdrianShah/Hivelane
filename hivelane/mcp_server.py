@@ -61,6 +61,11 @@ tools tell you who is where:
 - When you are told to grab, take or pick up the next task (or you are idle
   and asked to find work), call `task_claim` with `next: true` (from a shell:
   `hivelane task claim --next`), then work on the task it returns.
+- A "Hivelane shared notes" message means a teammate's agent already read
+  those files: reuse its findings instead of re-reading them all. After you
+  explore an area (read several files to understand it), call
+  `share_exploration` with a short summary; `explored_here` shows what
+  teammates already covered.
 """
 
 
@@ -145,6 +150,8 @@ class DaemonClient:
 
     def outcome_feedback(self, ref: str, useful: bool, root: str = "") -> dict[str, Any]:
         return self._request("/outcomes/feedback", {"ref": ref, "useful": useful, "root": root}) or {}
+    def exploration(self, body: dict[str, Any]) -> dict[str, Any]:
+        return self._request("/exploration", body) or {}
 
     def tasks(self, body: dict[str, Any]) -> dict[str, Any]:
         # The daemon waits up to 5 s for the relay's reply.
@@ -249,6 +256,28 @@ TOOLS: list[dict[str, Any]] = [
             "properties": {"path": {"type": "string"}},
             "required": ["path"],
         },
+    },
+    {
+        "name": "share_exploration",
+        "description": (
+            "Call AFTER exploring an area of the code (reading several files to understand it): publishes a "
+            "short summary so teammates' agents that start reading there get it instead of re-reading "
+            "everything. Say what lives where, how it fits together and what to watch out for; under 600 characters."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "area": {"type": "string", "description": "the directory (or file) the summary covers, e.g. server/auth"},
+                "summary": {"type": "string", "description": "the summary, at most 600 characters"},
+                "files": {"type": "array", "items": {"type": "string"}, "description": "the key files it is about"},
+            },
+            "required": ["area", "summary"],
+        },
+    },
+    {
+        "name": "explored_here",
+        "description": "Shows what teammates' agents already read and summarised in this repo (last hour), so you can skip re-reading it.",
+        "inputSchema": {"type": "object", "properties": {}},
     },
     {
         "name": "task_list",
@@ -395,6 +424,8 @@ class McpServer:
             "who_is_here": self.who_is_here,
             "report_edit": self.report_edit,
             "task_list": self.task_list,
+            "share_exploration": self.share_exploration,
+            "explored_here": self.explored_here,
             "task_add": self.task_add,
             "task_claim": self.task_claim,
             "task_note": self.task_note,
@@ -577,6 +608,43 @@ class McpServer:
         _, entry = self._entry_for(root)
         summary = self._describe(entry) if entry else ["Joined; the daemon has not reported the repo yet."]
         return "\n".join(["Connected this repo through `hivelane up -y`.", *summary, "", "hivelane up output:", output])
+
+    # --- shared exploration memory (hivelane/exploration.py) ----------------------
+
+    def share_exploration(self, args: dict[str, Any]) -> str:
+        from hivelane import explore_cli
+
+        files = args.get("files")
+        reply = self.client.exploration({
+            "cwd": self.cwd,
+            "op": "share",
+            "area": str(args["area"]),
+            "text": str(args["summary"])[:4000],
+            "files": [str(f) for f in files][:200] if isinstance(files, list) else [],
+            "session_id": self.session_id,
+            "agent": self.agent,
+        })
+        if not reply.get("ok"):
+            return explore_cli.refusal(reply).removeprefix("hivelane: ").capitalize() + "."
+        where = f"{reply.get('area')}/" if reply.get("area") else "the repo root"
+        if reply.get("shared"):
+            return f"Shared your summary of {where}; teammates' agents reading there will get it."
+        return f"Kept your summary of {where} for this machine's agents only (exploration = {reply.get('mode')!r})."
+
+    def explored_here(self, args: dict[str, Any]) -> str:
+        from hivelane import explore_cli
+
+        reply = self.client.exploration({"cwd": self.cwd, "op": "show"})
+        if not reply.get("ok"):
+            return explore_cli.refusal(reply).removeprefix("hivelane: ").capitalize() + "."
+        lines: list[str] = []
+        for mate in reply.get("teammates") or []:
+            areas = sorted((mate.get("areas") or {}).items(), key=lambda item: -item[1])[:5]
+            listed = ", ".join(f"{area or '.'}/ ({count} files)" for area, count in areas)
+            lines.append(f"{mate.get('user_id')}'s agent ({mate.get('ago')}): {listed or 'no reads'}")
+            for summary in mate.get("summaries") or []:
+                lines.append(f"  summary of {summary.get('area') or '.'}/ (in their words): {summary.get('text')}")
+        return "\n".join(lines) or "No teammate has explored this repo in the last hour."
 
     # --- room tasks ------------------------------------------------------------
 

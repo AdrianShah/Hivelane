@@ -1979,6 +1979,11 @@ def _format_repo(repo: dict[str, Any]) -> list[str]:
         flags.append("you own this room" + ("; joins need your approval" if policy else ""))
     if flags:
         lines.append("      " + "; ".join(flags))
+    exploration = repo.get("exploration")
+    if isinstance(exploration, dict) and exploration.get("mode") != "off":
+        from hivelane.explore_cli import stats_line
+
+        lines.append(f"      shared exploration ({exploration.get('mode')}): {stats_line(exploration)}")
     waiting = repo.get("awaiting_approval")
     if isinstance(waiting, dict):
         lines.append(f"      {mark('info')} waiting for an owner to approve this join")
@@ -2817,6 +2822,18 @@ def cmd_order(args: argparse.Namespace) -> int:
     )
 
 
+def cmd_explore(args: argparse.Namespace) -> int:
+    """`hivelane explore ...`: shared exploration memory (hivelane/explore_cli.py)."""
+    from hivelane import explore_cli
+
+    port = resolve_port(args.port)
+    return explore_cli.cmd_explore(
+        args,
+        call=lambda body: _daemon_call(port, "/exploration", body, timeout=explore_cli.REQUEST_TIMEOUT),
+        say=say,
+    )
+
+
 def cmd_wait(args: argparse.Namespace) -> int:
     """Block until FILE is free for this repo's room: 0 when it is (or nothing
     coordinates it), 1 on timeout. Polls the daemon, which asks the relay for
@@ -3058,6 +3075,9 @@ def build_parser() -> argparse.ArgumentParser:
     from hivelane import tasks_cli
 
     tasks_cli.register(sub, port_help, cmd_task)
+    from hivelane import explore_cli
+
+    explore_cli.register(sub, port_help, cmd_explore)
 
     # `hivelane order` (hivelane/order_cli.py): stdlib imports only.
     from hivelane import order_cli

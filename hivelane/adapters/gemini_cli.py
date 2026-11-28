@@ -49,6 +49,14 @@ EDIT_MATCHER = "^(" + "|".join(EDIT_TOOLS) + ")$"
 SHELL_TOOLS: tuple[str, ...] = ("run_shell_command",)
 SHELL_MATCHER = "^(" + "|".join(SHELL_TOOLS) + ")$"
 
+# Reads and searches, for shared exploration memory (hivelane/exploration.py).
+# AfterTool's hookSpecificOutput.additionalContext is appended to the tool
+# result for the model, so a note never needs a decision.
+READ_TOOLS: tuple[str, ...] = ("read_file", "read_many_files")
+SEARCH_TOOLS: tuple[str, ...] = ("glob", "grep_search", "search_file_content", "list_directory")
+EXPLORE_TOOLS: tuple[str, ...] = READ_TOOLS + SEARCH_TOOLS
+EXPLORE_MATCHER = "^(" + "|".join(EXPLORE_TOOLS) + ")$"
+
 # Milliseconds, per the Gemini CLI docs.
 PRE_TOOL_TIMEOUT_MS = 5000
 OTHER_TIMEOUT_MS = 10000
@@ -69,8 +77,29 @@ def hook_settings(command: str = HOOK_COMMAND) -> dict[str, list[dict[str, Any]]
         "AfterTool": [
             {"matcher": EDIT_MATCHER, "hooks": [entry(OTHER_TIMEOUT_MS)]},
             {"matcher": SHELL_MATCHER, "hooks": [entry(OTHER_TIMEOUT_MS)]},
+            {"matcher": EXPLORE_MATCHER, "hooks": [entry(PRE_TOOL_TIMEOUT_MS)]},
         ],
     }
+
+
+def _explore_event(session_id: str, cwd: str, tool: Any, tool_input: Any, response: Any) -> Any:
+    if not isinstance(tool_input, dict):
+        return None
+    if isinstance(response, dict) and response.get("error"):
+        return None
+    if tool == "read_file":
+        return base.explore_event(AGENT, session_id, cwd, tool_input.get("file_path"), tool=tool)
+    if tool == "read_many_files":
+        # Include globs, not paths: recorded as a search over the cwd.
+        include = tool_input.get("include")
+        pattern = " ".join(i for i in include if isinstance(i, str)) if isinstance(include, list) else ""
+        return base.explore_event(AGENT, session_id, cwd, [], search=pattern, tool=tool)
+    scope = tool_input.get("dir_path")
+    pattern = tool_input.get("pattern")
+    return base.explore_event(
+        AGENT, session_id, cwd, scope if isinstance(scope, str) and scope else [],
+        search=pattern if isinstance(pattern, str) else "", tool=tool,
+    )
 
 
 def normalize_payload(payload: Any) -> list[dict[str, Any]]:
@@ -97,6 +126,11 @@ def normalize_payload(payload: Any) -> list[dict[str, Any]]:
             call_id=payload.get("tool_use_id"), directory=tool_input.get("dir_path"),
         )
         return [event] if event is not None else []
+    if tool in EXPLORE_TOOLS:
+        if event_name != "AfterTool":
+            return []
+        event = _explore_event(session_id, cwd, tool, payload.get("tool_input"), payload.get("tool_response"))
+        return [event] if event is not None else []
     if tool not in EDIT_TOOLS:
         return []
     if not isinstance(tool_input, dict):
@@ -117,6 +151,13 @@ def normalize_payload(payload: Any) -> list[dict[str, Any]]:
 
 
 def render_ack(event: dict[str, Any], ack: Any) -> str:
+    if event.get("kind") == "explore":
+        note = base.context_note(ack)
+        if not note:
+            return ""
+        return hook_json.dumps(
+            {"hookSpecificOutput": {"hookEventName": "AfterTool", "additionalContext": f"Hivelane shared notes: {note}"}}
+        )
     if event.get("kind") not in base.DECIDING_KINDS:
         return ""
     decision = base.ack_decision(ack)

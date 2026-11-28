@@ -95,6 +95,8 @@ _RELAY_SCHEMES = ("ws://", "wss://")
 # (no check, only report what changed), or "off".
 SHELL_EDIT_MODES = ("warn", "block", "observe", "off")
 DEFAULT_SHELL_EDITS = "warn"
+# Shared exploration memory settings, most to least shared.
+EXPLORATION_MODES = ("summaries", "paths", "local", "off")
 
 
 class ConfigFileError(Exception):
@@ -120,6 +122,12 @@ class HivelaneConfig:
     plan_tasks: bool = True
     # Shell commands as edits: one of SHELL_EDIT_MODES.
     shell_edits: str = DEFAULT_SHELL_EDITS
+    # Shared exploration memory (hivelane/exploration.py): what agents read
+    # and summarise is shared so teammates' agents need not re-read it.
+    # "summaries" (paths and published summaries), "paths" (paths only),
+    # "local" (nothing leaves this machine), "off". The strictest value any
+    # config file sets wins.
+    exploration: str = "summaries"
     # End-to-end encryption (the team's choice: project file only).
     e2e: bool = False
     # Outcome calibration of warnings (docs/outcomes.md): "off", "advisory"
@@ -429,6 +437,24 @@ def _apply(base: dict[str, Any], data: dict[str, Any], path: Path, *, project: b
         if not isinstance(mode, str) or mode.strip().lower() not in SHELL_EDIT_MODES:
             raise ConfigFileError(f"{path}: shell_edits must be one of {', '.join(SHELL_EDIT_MODES)}")
         base["shell_edits"] = mode.strip().lower()
+    if "exploration" in data:
+        value = data["exploration"]
+        if value is True:
+            value = "summaries"
+        elif value is False:
+            value = "off"
+        if not isinstance(value, str) or value.strip().lower() not in EXPLORATION_MODES:
+            raise ConfigFileError(
+                f"{path}: exploration must be one of {', '.join(repr(m) for m in EXPLORATION_MODES)} "
+                "(or true / false)"
+            )
+        value = value.strip().lower()
+        current = base.get("exploration", EXPLORATION_MODES[0])
+        # The stricter setting wins: a teammate's personal file can share
+        # less than the project's, never more.
+        if EXPLORATION_MODES.index(value) > EXPLORATION_MODES.index(current):
+            current = value
+        base["exploration"] = current
     e2e = _bool(data, "e2e", path)
     if e2e is not None and project:
         base["e2e"] = e2e  # the team's decision, like the room

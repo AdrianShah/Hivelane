@@ -1,3 +1,4 @@
+import { applyExplorationUpdate, explorationTotals, type ExplorationCounters } from './dashboard/exploration';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   decodeMergeOrder,
@@ -249,6 +250,8 @@ export default function App() {
   // The relay's suggested landing order for unpushed work (dashboard/mergeOrder.ts).
   const [mergeOrder, setMergeOrder] = useState<MergeOrder | null>(null);
   const askMergeOrder = useRef<(delayMs?: number) => void>(() => {});
+  // Members' shared exploration counters (dashboard/exploration.ts).
+  const [explorationCounters, setExplorationCounters] = useState<ExplorationCounters>({});
   // Conflict windows the relay enforces here; null until its catch-up arrives.
   const [roomSettings, setRoomSettings] = useState<RoomSettingsUpdate | null>(null);
   const [status, setStatus] = useState<ConnStatus>('connecting');
@@ -843,6 +846,10 @@ export default function App() {
               setTasks((prev) => applyTaskEvent(prev, item));
               break;
 
+            case 'exploration_update':
+              setExplorationCounters((prev) => applyExplorationUpdate(prev, item));
+              break;
+
             case 'conflict_alert':
               setConflicts((prev) => upsertConflict(prev, item));
               if (isActionableConflict(item)) {
@@ -931,6 +938,7 @@ export default function App() {
           case 'edit_decision':
           case 'plan_update':
           case 'pending_update':
+          case 'exploration_update':
           case 'decision_feedback_update':
           case 'outcome_ledger_update':
           case 'room_policy_update':
@@ -1277,6 +1285,7 @@ export default function App() {
     log: dash.log,
     stats: dash.stats,
     prevention: dash.prevention,
+    exploration: explorationTotals(explorationCounters),
     feedback,
     votes: myVotes,
     activity,

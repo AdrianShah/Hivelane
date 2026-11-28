@@ -3,6 +3,7 @@
  * and every piece of state; it hands the views this one object, so views stay
  * presentational and the connection logic stays in one place.
  */
+import type { ExplorationTotals } from '../dashboard/exploration';
 import type { AppView } from '../components/Sidebar';
 import type { FeedbackMap, Vote } from '../detection';
 import type { LaneDerived } from '../dashboard/laneFacts';
@@ -139,6 +140,8 @@ export interface V3Model {
   log: SessionLog;
   stats: RoomStats;
   prevention: PreventionSummary;
+  /** Shared exploration memory: re-reads avoided, summed over members. */
+  exploration: ExplorationTotals;
   feedback: FeedbackMap;
   votes: Record<string, Vote>;
   activity: ActivityItem[];

@@ -24,7 +24,8 @@
     "member_revoke": "#/$defs/MemberRevoke",
     "member_update": "#/$defs/MemberUpdate",
     "merge_order_request": "#/$defs/MergeOrderRequest",
-    "outcome_ledger": "#/$defs/OutcomeLedger"
+    "outcome_ledger": "#/$defs/OutcomeLedger",
+    "exploration": "#/$defs/ExplorationReport"
   },
   "x-relay-to-client": {
     "edit_check_response": "#/$defs/EditCheckResponse",
@@ -59,7 +60,8 @@
     "member_token": "#/$defs/MemberToken",
     "room_access": "#/$defs/RoomAccess",
     "merge_order": "#/$defs/MergeOrder",
-    "outcome_ledger_update": "#/$defs/OutcomeLedgerUpdate"
+    "outcome_ledger_update": "#/$defs/OutcomeLedgerUpdate",
+    "exploration_update": "#/$defs/ExplorationUpdate"
   },
   "oneOf": [
     {
@@ -121,6 +123,9 @@
     },
     {
       "$ref": "#/$defs/OutcomeLedger"
+    },
+    {
+      "$ref": "#/$defs/ExplorationReport"
     },
     {
       "$ref": "#/$defs/EditCheckResponse"
@@ -220,6 +225,9 @@
     },
     {
       "$ref": "#/$defs/OutcomeLedgerUpdate"
+    },
+    {
+      "$ref": "#/$defs/ExplorationUpdate"
     }
   ],
   "$defs": {
@@ -793,6 +801,238 @@
         "decision"
       ],
       "title": "EditDecision",
+      "type": "object"
+    },
+    "ExplorationReport": {
+      "description": "Client -> relay: paths the sender's agents read or searched since its\nlast report, summaries it published, and its value counters.",
+      "properties": {
+        "type": {
+          "const": "exploration",
+          "default": "exploration",
+          "title": "Type",
+          "type": "string"
+        },
+        "user_id": {
+          "default": "",
+          "title": "User Id",
+          "type": "string"
+        },
+        "repo_id": {
+          "default": "",
+          "maxLength": 64,
+          "title": "Repo Id",
+          "type": "string"
+        },
+        "paths": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ExploredPath"
+          },
+          "title": "Paths",
+          "type": "array"
+        },
+        "summaries": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ExplorationSummary"
+          },
+          "title": "Summaries",
+          "type": "array"
+        },
+        "stats": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExplorationStats"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "ExplorationReport",
+      "type": "object"
+    },
+    "ExplorationStats": {
+      "description": "A member's running value counters (hivelane/exploration.py): notes its\nagents got, reads of files a teammate had just read, and the conservative\nestimates of reads (and tokens, net of what the notes cost) avoided.",
+      "properties": {
+        "notes": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Notes",
+          "type": "integer"
+        },
+        "duplicate_reads": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Duplicate Reads",
+          "type": "integer"
+        },
+        "reads_avoided": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Reads Avoided",
+          "type": "integer"
+        },
+        "tokens_saved": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Tokens Saved",
+          "type": "integer"
+        }
+      },
+      "title": "ExplorationStats",
+      "type": "object"
+    },
+    "ExplorationSummary": {
+      "properties": {
+        "area": {
+          "title": "Area",
+          "type": "string"
+        },
+        "text": {
+          "default": "",
+          "maxLength": 600,
+          "title": "Text",
+          "type": "string"
+        },
+        "files": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Files",
+          "type": "array"
+        },
+        "at": {
+          "default": 0,
+          "title": "At",
+          "type": "number"
+        },
+        "e2e": {
+          "default": "",
+          "maxLength": 262144,
+          "title": "E2E",
+          "type": "string"
+        }
+      },
+      "required": [
+        "area"
+      ],
+      "title": "ExplorationSummary",
+      "type": "object"
+    },
+    "ExplorationUpdate": {
+      "description": "Relay -> members and dashboards: what changed in a member's exploration\nrecord for repo_id (full=True: the whole record, as sent on join).",
+      "properties": {
+        "type": {
+          "const": "exploration_update",
+          "default": "exploration_update",
+          "title": "Type",
+          "type": "string"
+        },
+        "user_id": {
+          "title": "User Id",
+          "type": "string"
+        },
+        "agent": {
+          "default": "unknown",
+          "enum": [
+            "cursor",
+            "claude-code",
+            "codex",
+            "antigravity",
+            "gemini-cli",
+            "devin",
+            "grok",
+            "aider",
+            "human",
+            "unknown"
+          ],
+          "title": "Agent",
+          "type": "string"
+        },
+        "repo_id": {
+          "default": "",
+          "maxLength": 64,
+          "title": "Repo Id",
+          "type": "string"
+        },
+        "paths": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ExploredPath"
+          },
+          "title": "Paths",
+          "type": "array"
+        },
+        "summaries": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ExplorationSummary"
+          },
+          "title": "Summaries",
+          "type": "array"
+        },
+        "stats": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExplorationStats"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "full": {
+          "default": false,
+          "title": "Full",
+          "type": "boolean"
+        },
+        "timestamp": {
+          "title": "Timestamp",
+          "type": "number"
+        }
+      },
+      "required": [
+        "user_id",
+        "timestamp"
+      ],
+      "title": "ExplorationUpdate",
+      "type": "object"
+    },
+    "ExploredPath": {
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "area": {
+          "default": "",
+          "title": "Area",
+          "type": "string"
+        },
+        "kind": {
+          "default": "read",
+          "enum": [
+            "read",
+            "search"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "at": {
+          "default": 0,
+          "title": "At",
+          "type": "number"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "title": "ExploredPath",
       "type": "object"
     },
     "FileChange": {

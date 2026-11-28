@@ -63,6 +63,11 @@ def block() -> str:
         "  tell the user and coordinate instead of working around it.\n"
         "- Use the room's task tools (`hivelane task list`, `task claim`,\n"
         "  `task done`, or the `task_*` MCP tools) to pick up and finish work.\n"
+        "- A \"Hivelane shared notes\" message means a teammate's agent already\n"
+        "  read those files: reuse its findings instead of re-reading them all.\n"
+        "  After exploring an area yourself, share a short summary with\n"
+        "  `hivelane explore share --area DIR \"...\"` (or the `share_exploration`\n"
+        "  MCP tool).\n"
         f"{END}\n"
     )
 

@@ -124,6 +124,11 @@ def event_size(event: dict) -> int:
     )
 
 
+# Feed events replay has no use for: exploration updates are a working cache
+# of who read what (server/exploration.py), kept and expired on their own.
+NOT_RECORDED = frozenset({"exploration_update"})
+
+
 @dataclass(slots=True)
 class _Kept:
     at: float  # relay clock (time.time) when the event was broadcast
@@ -214,6 +219,8 @@ class RoomHistory:
         moment = self._clock() if now is None else now
         for event in events:
             if not isinstance(event, dict):
+                continue
+            if event.get("type") in NOT_RECORDED:
                 continue
             try:
                 size = event_size(event)

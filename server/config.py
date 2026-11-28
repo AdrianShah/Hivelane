@@ -52,6 +52,12 @@ DEFAULT_MAX_SPECTATORS = 64
 DEFAULT_MAX_PENDING_JOINS = 10  # joiners waiting for an owner's approval
 DEFAULT_MAX_TRACKED_DECISIONS = 1000  # warn/block decisions kept for votes (LRU)
 DEFAULT_MAX_KNOWN_PATHS = 512  # paths remembered for suggestions (LRU)
+# Shared exploration memory (server/exploration.py): how long a member's reads
+# and summaries are kept, and how much of them, per room.
+DEFAULT_EXPLORATION_TTL_SECONDS = 3600
+DEFAULT_EXPLORATION_MAX_PATHS = 300  # per member and repo (oldest go first)
+DEFAULT_EXPLORATION_MAX_SUMMARIES = 20  # per member and repo
+DEFAULT_EXPLORATION_MAX_RECORDS = 48  # (member, repo) records per room
 # One file's wait line holds each member at most once, so with 0 it is bounded
 # by the room's membership.
 DEFAULT_FILE_QUEUE_MAX_LENGTH = 0
@@ -125,6 +131,10 @@ class Settings:
     max_pending_joins: int = DEFAULT_MAX_PENDING_JOINS
     max_tracked_decisions: int = DEFAULT_MAX_TRACKED_DECISIONS
     max_known_paths: int = DEFAULT_MAX_KNOWN_PATHS
+    exploration_ttl_seconds: int = DEFAULT_EXPLORATION_TTL_SECONDS
+    exploration_max_paths: int = DEFAULT_EXPLORATION_MAX_PATHS
+    exploration_max_summaries: int = DEFAULT_EXPLORATION_MAX_SUMMARIES
+    exploration_max_records: int = DEFAULT_EXPLORATION_MAX_RECORDS
     file_queue_max_length: int = DEFAULT_FILE_QUEUE_MAX_LENGTH
     file_queue_max_files: int = DEFAULT_FILE_QUEUE_MAX_FILES
     history_max_events: int = DEFAULT_HISTORY_MAX_EVENTS
@@ -213,6 +223,23 @@ LIMITS: tuple[tuple[str, str, int], ...] = (
     ("max_pending_joins", "HIVELANE_MAX_PENDING_JOINS", DEFAULT_MAX_PENDING_JOINS),
     ("max_tracked_decisions", "HIVELANE_MAX_TRACKED_DECISIONS", DEFAULT_MAX_TRACKED_DECISIONS),
     ("max_known_paths", "HIVELANE_MAX_KNOWN_PATHS", DEFAULT_MAX_KNOWN_PATHS),
+    # 0 TTL keeps records until a cap pushes them out; 0 caps are unlimited.
+    (
+        "exploration_ttl_seconds",
+        "HIVELANE_EXPLORATION_TTL_SECONDS",
+        DEFAULT_EXPLORATION_TTL_SECONDS,
+    ),
+    ("exploration_max_paths", "HIVELANE_EXPLORATION_MAX_PATHS", DEFAULT_EXPLORATION_MAX_PATHS),
+    (
+        "exploration_max_summaries",
+        "HIVELANE_EXPLORATION_MAX_SUMMARIES",
+        DEFAULT_EXPLORATION_MAX_SUMMARIES,
+    ),
+    (
+        "exploration_max_records",
+        "HIVELANE_EXPLORATION_MAX_RECORDS",
+        DEFAULT_EXPLORATION_MAX_RECORDS,
+    ),
     ("file_queue_max_length", "HIVELANE_FILE_QUEUE_MAX_LENGTH", DEFAULT_FILE_QUEUE_MAX_LENGTH),
     ("file_queue_max_files", "HIVELANE_FILE_QUEUE_MAX_FILES", DEFAULT_FILE_QUEUE_MAX_FILES),
     ("history_max_events", "HIVELANE_HISTORY_MAX_EVENTS", DEFAULT_HISTORY_MAX_EVENTS),
@@ -442,6 +469,10 @@ MAX_SPECTATORS: int = SETTINGS.max_spectators
 MAX_PENDING_JOINS: int = SETTINGS.max_pending_joins
 MAX_TRACKED_DECISIONS: int = SETTINGS.max_tracked_decisions
 MAX_KNOWN_PATHS: int = SETTINGS.max_known_paths
+EXPLORATION_TTL_SECONDS: int = SETTINGS.exploration_ttl_seconds
+EXPLORATION_MAX_PATHS: int = SETTINGS.exploration_max_paths
+EXPLORATION_MAX_SUMMARIES: int = SETTINGS.exploration_max_summaries
+EXPLORATION_MAX_RECORDS: int = SETTINGS.exploration_max_records
 FILE_QUEUE_MAX_LENGTH: int = SETTINGS.file_queue_max_length
 FILE_QUEUE_MAX_FILES: int = SETTINGS.file_queue_max_files
 HISTORY_MAX_EVENTS: int = SETTINGS.history_max_events

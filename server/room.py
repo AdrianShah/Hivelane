@@ -37,6 +37,7 @@ try:
     )
     from .history import RoomHistory
     from .tasks import TaskBoard
+    from .exploration import ExplorationStore
     from .limits import TokenBucket
     from .models import (
         ActivityMessage,
@@ -78,6 +79,7 @@ except ImportError:  # Render rootDir=server
     )
     from history import RoomHistory  # type: ignore[no-redef]
     from tasks import TaskBoard  # type: ignore[no-redef]
+    from exploration import ExplorationStore  # type: ignore[no-redef]
     from limits import TokenBucket  # type: ignore[no-redef]
     from models import (
         ActivityMessage,
@@ -770,6 +772,8 @@ class Room:
         self._queue_sweeper: Optional[asyncio.Task] = None
         # The room's task list (server/tasks.py) and its lease sweeper.
         self.tasks = TaskBoard()
+        # What members' agents read and summarised (server/exploration.py).
+        self.exploration = ExplorationStore()
         # (file_path, repo_id, user_id) -> the touch a passed edit_check
         # predicts, until that member's activity for the file arrives.
         self._pending_checks: OrderedDict[tuple[str, str, str], FileTouch] = OrderedDict()

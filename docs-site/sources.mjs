@@ -66,6 +66,7 @@ export const SIDEBAR = [
       { slug: 'tasks', file: 'docs/tasks.md', label: 'Room tasks' },
       { slug: 'prompt-blame', file: 'docs/prompt-blame.md', label: 'Prompt blame' },
       { slug: 'merge-order', file: 'docs/merge-order.md', label: 'Merge order' },
+      { slug: 'exploration', file: 'docs/exploration.md', label: 'Shared exploration memory' },
       { slug: 'comparison', file: 'docs/comparison.md', label: 'Approaches compared' },
     ],
   },

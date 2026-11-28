@@ -365,7 +365,10 @@ thread, so a slow Redis does not stall every room on the instance.
   latest list of unpushed files per repo (paths, symbols, branch and base
   ref; hashes and ciphertext in an e2e room), replaced by each report and
   kept for 4 hours after the member leaves
-  ([unpushed work](conflict-detection.md#unpushed-work)); the room's [tasks](tasks.md) (titles, bodies, notes and file paths
+  ([unpushed work](conflict-detection.md#unpushed-work)); each member's
+  recent reads per repo ([shared exploration](exploration.md): paths, their
+  directories and up to 20 short summaries; hashes and ciphertext in an e2e
+  room; at most 300 paths, each kept an hour); the room's [tasks](tasks.md) (titles, bodies, notes and file paths
   in a cleartext room; only ciphertext and hashed paths in an e2e room; up to
   200 open plus the 50 most recently finished, kept until the room is
   dropped, not when a member leaves); pending join requests (at most 5 minutes); in a room with
@@ -398,6 +401,31 @@ keyed hashes, empty prompts and diffs, and ciphertext it copies onto its
 broadcasts without opening; the details are in
 [End-to-end encryption](#end-to-end-encryption). Either way it sees who is
 connected, when, from which IP, and how much they send.
+
+### Shared exploration: what the relay sees
+
+[Shared exploration memory](exploration.md) tells the relay what each
+member's agents *read*, not only what they edit:
+
+- **Cleartext room:** the repo-relative path of every file an agent read,
+  the directory of each search (never the search pattern), when each was
+  reported, and the full text and file list of every published summary.
+- **e2e room:** each path and directory as a keyed `h:` hash, with summary
+  text and files only inside ciphertext. The relay still sees **who read how
+  many hashed files, in which hashed directory, and when**, and that a member
+  published a summary of a hashed directory. Hashes are stable for the life
+  of the room key, so it can tell that two members read the same file or
+  that one member keeps returning to one directory.
+- **Both:** each member's counters (notes, duplicate reads, reads avoided,
+  tokens saved) as plain numbers.
+
+The relay keeps this for an hour after it was last reported (see
+[What the relay stores](#what-the-relay-stores-and-for-how-long)). To avoid it,
+set `exploration = "local"` in `.hivelane.toml` (or your personal config):
+nothing about reads or summaries leaves the machine, and this machine's own
+agents still share notes. `exploration = "off"` also stops recording and
+notes locally. `"paths"` keeps summaries on the machine but still sends paths.
+The strictest setting in either config file wins.
 
 ### Tasks from dashboards
 
@@ -698,7 +726,8 @@ room without being able to read it.
   editing `server/room.py` still collide; without the key the relay can only
   test guesses by brute-forcing the passphrase (see **Keys**). `<imports>`
   (the import-block symbol) stays as is.
-- empty diffs, prompts, plan summaries and intents;
+- empty diffs, prompts, plan summaries, intents and exploration summaries
+  (each summary's text and files are in its own `exploration` blob);
 - the real values in each message's opaque `e2e` blob, which it copies onto
   its broadcasts (and onto the records it derives from them) untouched.
 - no outcome ledger: the warn/block outcome labels ([outcomes](outcomes.md))

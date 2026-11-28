@@ -436,6 +436,58 @@ Every count is an integer from 0 to 10,000,000.
             "by_scope": [{"scope": "symbol", "issued": 30, "conflicts": 2, "false_alarms": 15}]}}
 ```
 
+### exploration
+
+[Shared exploration memory](exploration.md): the paths the sender's agents
+read or searched in one repo since its last report, summaries its agents
+published, and its value counters. The relay merges it into the sender's
+record for that `repo_id` (newest 300 paths and 20 summaries, each kept an hour
+after it was last reported, at most 48 records per room; see
+[configuration](configuration.md#relay-server)) and fans out what changed as
+[`exploration_update`](#exploration_update). Clients batch reads (the daemon
+every 5 s); a second report for the same repo within 1 s is dropped. Added
+without a protocol bump: an older relay ignores it.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `user_id` | string | `""` | Ignored: the relay substitutes the connection's own name. |
+| `repo_id` | string (at most 64 chars) | `""` | Opaque repository id. |
+| `paths` | [ExploredPath](#exploredpath)[] | `[]` | What was read or searched; the relay keeps the first 200 of a report. |
+| `summaries` | [ExplorationSummary](#explorationsummary)[] | `[]` | Summaries published since the last report; the relay keeps the first 5. |
+| `stats` | [ExplorationStats](#explorationstats) \| null | `null` | The sender's running counters, when they changed. |
+
+#### ExploredPath
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `path` | string | required | Repo-relative path (for a search, its scope). An `h:` hash in an e2e room. |
+| `area` | string | `""` | Its directory (`""` = the repo root), the unit notes are about. An `h:` hash in an e2e room. |
+| `kind` | `"read"` \| `"search"` | `"read"` | Search patterns are never sent. |
+| `at` | number | `0` | Set by the relay (its clock) on everything it stores and sends. |
+
+#### ExplorationSummary
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `area` | string | required | The directory (or file) summarised; an `h:` hash in an e2e room. |
+| `text` | string (at most 600 chars) | `""` | The summary; `""` in an e2e room. |
+| `files` | string[] | `[]` | Key files (at most 50); hashes in an e2e room. |
+| `at` | number | `0` | Set by the relay. |
+| `e2e` | string | `""` | In an e2e room: an `"exploration"` envelope `{v, area, text, files}` with the real values. |
+
+#### ExplorationStats
+
+`notes`, `duplicate_reads`, `reads_avoided` and `tokens_saved`, non-negative
+integers: the counters `hivelane status` shows. The last two are conservative
+estimates ([how they are computed](exploration.md#measuring-the-value)).
+
+```json
+{"type": "exploration", "repo_id": "3f9c0a1b2d4e5f60",
+ "paths": [{"path": "server/auth/session.py", "area": "server/auth", "kind": "read"}],
+ "summaries": [{"area": "server/auth", "text": "Sessions are created in session.py", "files": []}],
+ "stats": {"notes": 2, "duplicate_reads": 5, "reads_avoided": 1, "tokens_saved": 640}}
+```
+
 ### decision_feedback
 
 A vote on whether a warn/block decision was useful. One vote per socket per
@@ -753,6 +805,24 @@ every report the relay still keeps, including those of members who have left
 | `timestamp` | number | required | Server time of the report. |
 | `online` | boolean | `true` | `false` for the kept report of a member no longer connected. |
 | `e2e` | string (at most 262,144 chars) | `""` | The member's `"pending"` envelope, in e2e rooms. |
+
+### exploration_update
+
+What changed in a member's [exploration](#exploration) record for one repo,
+sent to members (whose daemons write the notes) and dashboards (which sum the
+counters). On join, members and dashboards get every record whole
+(`full: true`). Not kept in the room's replay history.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `user_id` | string | required | The member. |
+| `agent` | [agent kind](#agent-kinds) | `"unknown"` | The agent behind the member. |
+| `repo_id` | string (at most 64 chars) | `""` | Opaque repository id. |
+| `paths` | [ExploredPath](#exploredpath)[] | `[]` | New or refreshed paths (all of them when `full`), `at` set. |
+| `summaries` | [ExplorationSummary](#explorationsummary)[] | `[]` | New summaries (all of them when `full`), each with its blob. |
+| `stats` | [ExplorationStats](#explorationstats) \| null | `null` | Set when the counters changed (always when `full` and known). |
+| `full` | boolean | `false` | The whole record, replacing what the receiver held for it. |
+| `timestamp` | number | required | Server time; receivers age entries as `timestamp - at`, so clock skew does not matter. |
 
 ### edit_decision
 

@@ -41,6 +41,13 @@ POST_MATCHER = "|".join(EDIT_TOOLS + PLAN_TOOLS + SHELL_TOOLS)
 # becomes that subagent's intent on the dashboard.
 DELEGATE_TOOLS: tuple[str, ...] = ("Agent", "Task")
 DELEGATE_MATCHER = "|".join(DELEGATE_TOOLS)
+# Reads and searches: their PreToolUse yields an `explore` event (shared
+# exploration memory, hivelane/exploration.py), answered from the daemon's
+# memory with, at most, a context note for the agent before it reads.
+READ_TOOLS: tuple[str, ...] = ("Read",)
+SEARCH_TOOLS: tuple[str, ...] = ("Grep", "Glob")
+EXPLORE_TOOLS: tuple[str, ...] = READ_TOOLS + SEARCH_TOOLS
+EXPLORE_MATCHER = "|".join(EXPLORE_TOOLS)
 
 PRE_TOOL_TIMEOUT = 5
 OTHER_TIMEOUT = 10
@@ -73,6 +80,10 @@ def hook_settings(command: str = HOOK_COMMAND) -> dict[str, list[dict[str, Any]]
             },
             {
                 "matcher": SHELL_MATCHER,
+                "hooks": [{"type": "command", "command": command, "timeout": PRE_TOOL_TIMEOUT}],
+            },
+            {
+                "matcher": EXPLORE_MATCHER,
                 "hooks": [{"type": "command", "command": command, "timeout": PRE_TOOL_TIMEOUT}],
             },
         ],
@@ -215,6 +226,21 @@ def _delegate_event(session_id: str, cwd: str, tool: Any, tool_input: dict[str, 
     )
 
 
+def _explore_event(
+    session_id: str, cwd: str, tool: Any, tool_input: dict[str, Any], sub: dict[str, Any]
+) -> Optional[dict[str, Any]]:
+    """Read: the file. Grep / Glob: the pattern and its scope (path, else
+    the cwd)."""
+    if tool in READ_TOOLS:
+        return base.explore_event(AGENT, session_id, cwd, tool_input.get("file_path"), tool=tool, **sub)
+    pattern = tool_input.get("pattern")
+    scope = tool_input.get("path")
+    return base.explore_event(
+        AGENT, session_id, cwd, scope if isinstance(scope, str) and scope else [],
+        search=pattern if isinstance(pattern, str) else "", tool=tool, **sub,
+    )
+
+
 def normalize_payload(payload: dict[str, Any]) -> Optional[dict[str, Any]]:
     """Translate one hook stdin payload into NormalizedEvent-shaped JSON, or
     None if hivelane does not care about it."""
@@ -246,6 +272,10 @@ def normalize_payload(payload: dict[str, Any]) -> Optional[dict[str, Any]]:
         if event_name != "PreToolUse":
             return None
         return _delegate_event(session_id, cwd, tool, tool_input)
+    if tool in EXPLORE_TOOLS:
+        if event_name != "PreToolUse":
+            return None
+        return _explore_event(session_id, cwd, tool, tool_input, sub)
     if tool in PLAN_TOOLS:
         if event_name != "PostToolUse":
             return None
@@ -302,6 +332,8 @@ def render_ack(event: dict[str, Any], ack: Any) -> str:
     """
     if event.get("kind") == "plan":
         return render_plan_ack(ack)
+    if event.get("kind") == "explore":
+        return render_context("PreToolUse", ack)
     if event.get("kind") not in base.DECIDING_KINDS:
         return ""
     decision = ack_decision(ack)
@@ -335,6 +367,17 @@ def render_ack(event: dict[str, Any], ack: Any) -> str:
             },
             "systemMessage": card,
         }
+    )
+
+
+def render_context(hook_event: str, ack: Any) -> str:
+    """A shared exploration note as model context; never a permission
+    decision, and no chat message (notes are for the agent)."""
+    note = base.context_note(ack)
+    if not note:
+        return ""
+    return hook_json.dumps(
+        {"hookSpecificOutput": {"hookEventName": hook_event, "additionalContext": f"Hivelane shared notes: {note}"}}
     )
 
 

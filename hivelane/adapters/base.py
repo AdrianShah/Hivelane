@@ -79,6 +79,9 @@ EVENT_FIELDS: tuple[str, ...] = (
     # the agent's tool call id; the likely write targets go in `files`.
     "command",
     "call_id",
+    # explore events (reads / searches, hivelane/exploration.py): a search's
+    # pattern; None for a plain read.
+    "search",
 )
 
 # The only event kinds whose ack may decide anything: an agent's edit tool,
@@ -270,6 +273,126 @@ def plan_steps(items: Any, content_key: str = "content", status_key: str = "stat
         if len(steps) >= MAX_PLAN_STEPS:
             break
     return steps
+
+
+# --- explore events (reads and searches; hivelane/exploration.py) -------------
+
+# A shared exploration note is capped by the daemon too; this is the
+# adapter's own bound on room text reaching the model.
+MAX_CONTEXT_CHARS = 700
+MAX_EXPLORE_PATHS = 20
+MAX_SEARCH_CHARS = 200
+
+
+def explore_event(
+    agent: str,
+    session_id: str,
+    cwd: str,
+    paths: Any,
+    *,
+    search: Any = None,
+    tool: Any = None,
+    **fields: Any,
+) -> Optional[dict[str, Any]]:
+    """An `explore` event for a read (paths: the files read) or a search
+    (search: its pattern, paths: its scope, default the cwd). None when
+    there is nothing to record. Paths are made absolute against cwd."""
+    if isinstance(paths, str):
+        paths = [paths]
+    if not isinstance(paths, list):
+        paths = []
+    clean = [absolute(p, cwd) for p in paths if isinstance(p, str) and p and "\0" not in p][:MAX_EXPLORE_PATHS]
+    is_search = search is not None
+    if is_search and not clean and cwd:
+        clean = [os.path.normpath(cwd)]
+    if not clean:
+        return None
+    pattern = search[:MAX_SEARCH_CHARS] if isinstance(search, str) else ("" if is_search else None)
+    return make_event(
+        agent, "explore", session_id, cwd, file_path=clean[0], files=clean[1:] or None, tool=tool,
+        search=pattern, **fields,
+    )
+
+
+def context_note(ack: Any) -> str:
+    """The ack's shared exploration note, sanitised; "" when there is none.
+    Context only: it never carries or implies a decision."""
+    if not isinstance(ack, dict):
+        return ""
+    return clean_text(ack.get("context"), MAX_CONTEXT_CHARS) if isinstance(ack.get("context"), str) else ""
+
+
+# Shell commands an agent reads files with (Codex has no Read tool), by
+# command name: which arguments are paths, and whether it is a search.
+_SHELL_READERS = ("cat", "head", "tail", "less", "more", "nl", "bat", "sed", "wc", "view")
+_SHELL_SEARCHERS = ("rg", "grep", "ag", "ack", "fd", "find", "ls", "tree")
+_SHELL_SEPARATORS = ("|", "||", "&&", ";", "&")
+_VALUE_FLAGS = {"head": ("-n", "-c"), "tail": ("-n", "-c"), "sed": ("-e", "-f"), "wc": ()}
+
+
+def shell_reads(command: Any) -> tuple[list[str], Optional[str], list[str]]:
+    """(files read, search pattern or None, search scopes) from a simple
+    shell command line: `cat a b`, `sed -n '1,80p' f`, `rg -n foo src/`.
+    Only the first pipeline stage of each `&&` / `;` part is looked at;
+    anything it cannot parse confidently yields nothing (best effort, no
+    regex: this runs on the hook path)."""
+    if isinstance(command, list):
+        words = [w for w in command if isinstance(w, str)]
+        if len(words) >= 3 and words[0].rsplit("/", 1)[-1] in ("bash", "sh", "zsh") and words[1] in ("-c", "-lc"):
+            return shell_reads(words[2])
+        command = " ".join(words)
+    if not isinstance(command, str) or len(command) > 4000:
+        return [], None, []
+    files: list[str] = []
+    scopes: list[str] = []
+    pattern: Optional[str] = None
+    stage: list[str] = []
+    stages: list[list[str]] = []
+    after_pipe = False
+    for word in split_command(command) + [";"]:
+        if word in _SHELL_SEPARATORS:
+            if stage and not after_pipe:
+                stages.append(stage)
+            after_pipe = word == "|"
+            stage = []
+            continue
+        stage.append(word)
+    for words in stages:
+        name = words[0].rsplit("/", 1)[-1]
+        args = words[1:]
+        if any(a.startswith(("<", ">")) or "$(" in a or "`" in a for a in args):
+            continue
+        if name in _SHELL_READERS:
+            skip_next = False
+            positional: list[str] = []
+            for arg in args:
+                if skip_next:
+                    skip_next = False
+                    continue
+                if arg.startswith("-"):
+                    # head -n 40 / sed -e SCRIPT: the value is not a path.
+                    skip_next = arg in _VALUE_FLAGS.get(name, ())
+                    continue
+                positional.append(arg)
+            if name == "sed" and positional and not any(a in ("-e", "-f") for a in args):
+                positional = positional[1:]  # the sed script itself
+            files.extend(a for a in positional if "*" not in a and "?" not in a)
+        elif name in _SHELL_SEARCHERS:
+            if name == "find":
+                # find's paths come before its first expression.
+                args = args[: next((i for i, a in enumerate(args) if a.startswith(("-", "(", "!"))), len(args))]
+            positional = [a for a in args if not a.startswith("-")]
+            if name in ("rg", "grep", "ag", "ack"):
+                if not positional:
+                    continue
+                pattern = pattern if pattern is not None else positional[0]
+                positional = positional[1:]
+            elif pattern is None:
+                pattern = ""
+            scopes.extend(a for a in positional if "*" not in a)
+            if not positional:
+                scopes.append(".")
+    return files[:MAX_EXPLORE_PATHS], pattern, scopes[:MAX_EXPLORE_PATHS]
 
 
 # Files larger than this, or binary (a NUL in the first BINARY_SNIFF_BYTES),
