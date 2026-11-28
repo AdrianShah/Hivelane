@@ -346,10 +346,13 @@ class _Result:
             return  # a pattern the tool expands itself (`prettier --write "src/**"`)
         path = word.value
         base_dir = self.cwd if cwd is None else cwd
-        if not os.path.isabs(path):
-            if not base_dir:
-                return  # relative to a directory we cannot know
+        if base_dir:
+            # join, not isabs: an absolute path wins, and a rooted one
+            # (`/x` on Windows) takes base_dir's drive on every Python
+            # (3.12's isabs calls it absolute, 3.13's does not).
             path = os.path.join(base_dir, path)
+        elif not os.path.isabs(path):
+            return  # relative to a directory we cannot know
         path = os.path.normpath(path)
         if path.startswith(IGNORED_TARGET_PREFIXES) or path == "/dev/null":
             return
@@ -412,9 +415,9 @@ def _has(args: list[_Word], *flags: str) -> bool:
 def _join(cwd: Optional[str], word: _Word) -> Optional[str]:
     if not word.static:
         return None
-    if os.path.isabs(word.value):
-        return os.path.normpath(word.value)
-    return os.path.normpath(os.path.join(cwd, word.value)) if cwd else None
+    if cwd:  # as in _Analysis: join gives a rooted path cwd's drive
+        return os.path.normpath(os.path.join(cwd, word.value))
+    return os.path.normpath(word.value) if os.path.isabs(word.value) else None
 
 
 def _sed(args: list[_Word], res: _Result) -> None:
