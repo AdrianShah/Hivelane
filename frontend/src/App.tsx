@@ -63,6 +63,7 @@ import {
   takeInviteSecret,
 } from './roomAccess';
 import { hasSafeKeys, withEntry } from './safeKey';
+import { applyLedgerUpdate, sumLedgers, type LedgerMap } from './dashboard/ledger';
 import { observeServerTimestamp, serverNowSeconds } from './serverClock';
 import { dashboardTag, dashboardTaskKey } from './taskKey';
 import type {
@@ -265,6 +266,8 @@ export default function App() {
   // Detection-quality bookkeeping for decisions seen this session.
   const [decisionScopes, setDecisionScopes] = useState<Record<string, DecisionScope>>({});
   const [feedback, setFeedback] = useState<FeedbackMap>({});
+  // Members' outcome ledgers (outcome_ledger_update, dashboard/ledger.ts).
+  const [ledgers, setLedgers] = useState<LedgerMap>({});
   const [myVotes, setMyVotes] = useState<Record<string, Vote>>({});
   // End-to-end encrypted rooms: the passphrase (from #k= or pasted; never
   // sent to the relay) and what the decoder could make of the room's frames.
@@ -789,6 +792,10 @@ export default function App() {
               setFeedback((prev) => capRecord(applyFeedbackUpdate(prev, item), MAX_TRACKED_DECISIONS));
               break;
 
+            case 'outcome_ledger_update':
+              setLedgers((prev) => applyLedgerUpdate(prev, item));
+              break;
+
             case 'activity_update':
             case 'intent_update':
             case 'plan_update':
@@ -925,6 +932,7 @@ export default function App() {
           case 'plan_update':
           case 'pending_update':
           case 'decision_feedback_update':
+          case 'outcome_ledger_update':
           case 'room_policy_update':
           case 'task_update':
           case 'nudged':
@@ -1497,7 +1505,14 @@ export default function App() {
       );
       break;
     case 'analytics':
-      page = <AnalyticsView model={model} scopes={decisionScopes} />;
+      page = (
+        <AnalyticsView
+          model={model}
+          scopes={decisionScopes}
+          ledger={sumLedgers(ledgers)}
+          e2e={roomSettings?.e2e ?? false}
+        />
+      );
       break;
     case 'notifications':
       page = <NotificationsSettings roomId={roomId} e2e={roomSettings?.e2e ?? false} />;

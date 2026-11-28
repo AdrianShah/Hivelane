@@ -61,6 +61,9 @@ _PROJECT_KEYS = (
     "share_diffs",
     "plan_tasks",
     "e2e",
+    "calibration",
+    "calibration_min_samples",
+    "share_ledger",
     "redact",
     "redact_patterns",
     "insecure",
@@ -109,6 +112,13 @@ class HivelaneConfig:
     plan_tasks: bool = True
     # End-to-end encryption (the team's choice: project file only).
     e2e: bool = False
+    # Outcome calibration of warnings (docs/outcomes.md): "off", "advisory"
+    # (note on warnings it would quiet) or "on" (quiet them).
+    calibration: str = "advisory"
+    calibration_min_samples: float = 20.0
+    # Send this repo's outcome ledger counts to the room's dashboard (never
+    # in an e2e room).
+    share_ledger: bool = True
     # Secret redaction before anything leaves the machine (hivelane.redact).
     redact: bool = True
     redact_patterns: tuple[str, ...] = ()
@@ -391,6 +401,19 @@ def _apply(base: dict[str, Any], data: dict[str, Any], path: Path, *, project: b
     plan_tasks = _bool(data, "plan_tasks", path)
     if plan_tasks is not None:
         base["plan_tasks"] = plan_tasks
+    if "calibration" in data:
+        mode = data["calibration"]
+        if mode not in ("off", "advisory", "on"):
+            raise ConfigFileError(f'{path}: calibration must be "off", "advisory" or "on"')
+        base["calibration"] = mode
+    samples = _float(data, "calibration_min_samples", path)
+    if samples is not None:
+        if samples < 10:
+            raise ConfigFileError(f"{path}: calibration_min_samples must be at least 10")
+        base["calibration_min_samples"] = samples
+    share_ledger = _bool(data, "share_ledger", path)
+    if share_ledger is not None:
+        base["share_ledger"] = share_ledger
     e2e = _bool(data, "e2e", path)
     if e2e is not None and project:
         base["e2e"] = e2e  # the team's decision, like the room

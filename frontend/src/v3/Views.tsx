@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import { Mascot } from '../brand/BrandArt';
 import Bee from '../components/Bee';
 import DetectionQuality from '../components/DetectionQuality';
+import OutcomeLedger from '../components/OutcomeLedger';
+import type { LedgerTotals } from '../dashboard/ledger';
 import DiffLines from '../components/DiffLines';
 import Icon from '../components/Icon';
 import RoomAccessPanel from '../components/RoomAccessPanel';
@@ -296,7 +298,17 @@ export function HistoryView({ model }: { model: V3Model }) {
 
 // --- analytics ----------------------------------------------------------------------
 
-export function AnalyticsView({ model, scopes }: { model: V3Model; scopes: Record<string, DecisionScope> }) {
+export function AnalyticsView({
+  model,
+  scopes,
+  ledger,
+  e2e = false,
+}: {
+  model: V3Model;
+  scopes: Record<string, DecisionScope>;
+  ledger?: LedgerTotals;
+  e2e?: boolean;
+}) {
   const { stats } = model;
   const figures: [string, string][] = [
     ['Agents online', String(model.onlineIds.length)],
@@ -326,6 +338,11 @@ export function AnalyticsView({ model, scopes }: { model: V3Model; scopes: Recor
         <section className="v3-section">
           <DetectionQuality rows={aggregateQuality(scopes, model.feedback)} />
         </section>
+        {ledger && (
+          <section className="v3-section">
+            <OutcomeLedger totals={ledger} e2e={e2e} />
+          </section>
+        )}
       </div>
     </div>
   );

@@ -370,6 +370,48 @@ export interface DecisionFeedbackUpdate {
   noise_count: number;
 }
 
+/** One scope's share of a member's outcome ledger (docs/outcomes.md). */
+export interface LedgerScopeCounts {
+  scope: DecisionScope;
+  issued?: number;
+  conflicts?: number;
+  false_alarms?: number;
+}
+
+/**
+ * A member's local outcome ledger for one repo: warn/block decisions it
+ * received, labelled later from git (merge conflicts, landed changes) and
+ * votes. Counts only; daemons never send one in an e2e room.
+ */
+export interface LedgerCounts {
+  warnings?: number;
+  blocks?: number;
+  /** Labelled conflict, and the agent held off (blocked, or no edit within 2 min). */
+  likely_prevented?: number;
+  /** Labelled conflict, but the agent edited the file anyway. */
+  conflicts_anyway?: number;
+  /** Labelled no_conflict: a noise vote, or a clean landing elsewhere. */
+  false_alarms?: number;
+  false_alarms_voted?: number;
+  /** No outcome yet, or none within the horizon. */
+  unlabelled?: number;
+  /** Warnings calibration turned into allow (calibration = "on"). */
+  quieted?: number;
+  since?: number;
+  calibration?: 'off' | 'advisory' | 'on';
+  by_scope?: LedgerScopeCounts[];
+}
+
+/** Relay → dashboards: a member's latest outcome ledger for repo_id. */
+export interface OutcomeLedgerUpdate {
+  type: 'outcome_ledger_update';
+  user_id: string;
+  agent?: AgentKind;
+  repo_id?: RepoId;
+  timestamp: number;
+  counts?: LedgerCounts;
+}
+
 /** One conflict alert per overlapping/related file pair (server → clients). */
 export interface ConflictAlert {
   type: 'conflict_alert';
@@ -609,6 +651,7 @@ export type FeedEvent =
   | IntentUpdate
   | PlanUpdate
   | PendingUpdate
+  | OutcomeLedgerUpdate
   | DecisionFeedbackUpdate
   | RoomSettingsUpdate
   | RoomPolicyUpdate
@@ -664,6 +707,7 @@ export type ServerMessage =
   | TaskUpdate
   | TaskReply
   | DecisionFeedbackUpdate
+  | OutcomeLedgerUpdate
   | RoomSettingsUpdate
   | RoomPolicyUpdate
   | JoinPending

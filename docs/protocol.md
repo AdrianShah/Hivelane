@@ -393,6 +393,49 @@ ones are dropped), and may re-send it unchanged as a refresh.
             "line_ranges": [[40, 52]]}]}
 ```
 
+### outcome_ledger
+
+A member's outcome ledger for one repo ([outcomes](outcomes.md)): how many
+warn/block decisions its agents received and how they turned out, labelled
+on the member's machine from git (merge conflicts, upstream changes landing)
+and votes. Counts only, no paths, symbols, branches or names. It replaces the
+sender's previous ledger for `repo_id`; the relay keeps the latest per
+member and repo (at most 256 per room, in memory) and forwards each as
+`outcome_ledger_update` to the room's dashboards. Daemons send it when it
+changes, at most once a minute per repo (the relay drops one sooner than
+20 s after the last), and **never in an e2e room**; `share_ledger = false`
+turns it off. Older relays ignore it.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `repo_id` | string (at most 64 chars) | `""` | Opaque repository id, as on `activity`. |
+| `counts` | [LedgerCounts](#ledgercounts) | all zero | The ledger. |
+
+#### LedgerCounts
+
+Every count is an integer from 0 to 10,000,000.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `warnings`, `blocks` | integer | `0` | Decisions received. |
+| `likely_prevented` | integer | `0` | Labelled conflict, and the agent held off (a block, or no edit to the file within 2 minutes). |
+| `conflicts_anyway` | integer | `0` | Labelled conflict, but the agent edited the file anyway. |
+| `false_alarms` | integer | `0` | Labelled no_conflict; `false_alarms_voted` of them by a vote. |
+| `false_alarms_voted` | integer | `0` | See above. |
+| `unlabelled` | integer | `0` | No outcome yet, or none within the 7-day horizon. |
+| `quieted` | integer | `0` | Warnings local calibration turned into allow. |
+| `since` | number | `0` | Unix time of the oldest decision counted. |
+| `calibration` | `"off"` \| `"advisory"` \| `"on"` | `"off"` | The sender's calibration mode. |
+| `by_scope` | `{scope, issued, conflicts, false_alarms}`[] (at most 16) | `[]` | Per [decision scope](conflict-detection.md#scopes). |
+
+```json
+{"type": "outcome_ledger", "repo_id": "3f9c0a1b2d4e5f60",
+ "counts": {"warnings": 42, "blocks": 5, "likely_prevented": 3, "conflicts_anyway": 1,
+            "false_alarms": 20, "false_alarms_voted": 7, "unlabelled": 23, "quieted": 0,
+            "since": 1764100000.0, "calibration": "advisory",
+            "by_scope": [{"scope": "symbol", "issued": 30, "conflicts": 2, "false_alarms": 15}]}}
+```
+
 ### decision_feedback
 
 A vote on whether a warn/block decision was useful. One vote per socket per
@@ -795,6 +838,20 @@ The running tally of votes on one decision, broadcast after each vote.
 | `useful_count` | integer | `0` | Votes that it was useful. |
 | `noise_count` | integer | `0` | Votes that it was noise. |
 
+### outcome_ledger_update
+
+Relay to dashboards (spectators only): a member's latest
+[`outcome_ledger`](#outcome_ledger) for one repo, also sent in a new
+dashboard's catch-up.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `user_id` | string | required | The member. |
+| `agent` | string | `"unknown"` | Its agent kind. |
+| `repo_id` | string | `""` | As sent. |
+| `timestamp` | number | required | When the relay received it. |
+| `counts` | [LedgerCounts](#ledgercounts) | all zero | As sent. |
+
 ### member_token
 
 Sent once to a joiner admitted by approval or by invite secret (never to an
@@ -1128,6 +1185,10 @@ relay only ever compares values for equality:
   carries a `"pending"` envelope, copied onto its `pending_update` only (a
   `PeerTouch` of kind `pending` has none: daemons older than it could not
   open one).
+- `outcome_ledger` is never sent: the labels come from each member's own
+  git history and stay on the machine (`hivelane stats` shows them).
+  `decision_feedback` (a random `decision_id` and a boolean) is sent as
+  usual.
 
 Keys come from a passphrase that never reaches the relay or the repository.
 The key schedule and the blob format are specified in

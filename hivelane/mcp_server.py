@@ -140,6 +140,12 @@ class DaemonClient:
     def status(self) -> Any:
         return self._request("/status")
 
+    def outcome_probe(self, root: str) -> dict[str, Any]:
+        return self._request("/outcomes/probe", {"root": root}) or {}
+
+    def outcome_feedback(self, ref: str, useful: bool, root: str = "") -> dict[str, Any]:
+        return self._request("/outcomes/feedback", {"ref": ref, "useful": useful, "root": root}) or {}
+
     def tasks(self, body: dict[str, Any]) -> dict[str, Any]:
         # The daemon waits up to 5 s for the relay's reply.
         return self._request("/tasks", body, timeout=TASK_TIMEOUT) or {}
