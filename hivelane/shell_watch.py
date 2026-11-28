@@ -40,7 +40,8 @@ from hivelane.events import EventAck, NormalizedEvent
 
 
 class _Ignore(Protocol):
-    def matches(self, rel: str) -> bool: ...
+    def matches(self, rel: str) -> bool:
+        """True when rel is kept out of coordination."""
 
 
 class RepoBinding(Protocol):

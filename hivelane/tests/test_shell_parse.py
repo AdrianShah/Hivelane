@@ -13,11 +13,21 @@ import pytest
 from hivelane import shell_parse
 from hivelane.shell_parse import analyze, write_targets
 
-CWD = "/repo"
+# Targets come back as native absolute paths (C:\repo\b.txt on Windows).
+CWD = os.path.abspath(os.sep + "repo")
+
+
+def native(path: str) -> str:
+    """A POSIX-style absolute test path as this platform writes it."""
+    return os.path.abspath(os.path.normpath(path))
 
 
 def targets(command: str, cwd: str = CWD) -> list[str]:
-    return [os.path.relpath(p, cwd) if p.startswith(cwd + "/") else p for p in write_targets(command, cwd)]
+    """Targets inside cwd as POSIX relative paths, others unchanged."""
+    return [
+        os.path.relpath(p, cwd).replace(os.sep, "/") if p.startswith(cwd + os.sep) else p
+        for p in write_targets(command, cwd)
+    ]
 
 
 @pytest.mark.parametrize(
@@ -114,17 +124,20 @@ def test_write_targets(command: str, expected: list[str]) -> None:
 
 
 def test_targets_are_absolute_and_normalised() -> None:
-    assert write_targets("rm ./a/../b.py /abs/c.py", "/repo") == ["/repo/b.py", "/abs/c.py"]
+    abs_c = native("/abs/c.py")
+    assert write_targets(f"rm ./a/../b.py '{abs_c}'", CWD) == [os.path.join(CWD, "b.py"), abs_c]
 
 
 def test_relative_targets_need_a_known_directory() -> None:
     assert write_targets("rm a.py") == []
-    assert write_targets("rm /abs/a.py") == ["/abs/a.py"]
+    abs_a = native("/abs/a.py")
+    assert write_targets(f"rm '{abs_a}'") == [abs_a]
 
 
 def test_home_expansion(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("HOME", "/home/ada")
-    assert write_targets("rm ~/notes.md", CWD) == ["/home/ada/notes.md"]
+    home = native("/home/ada")
+    monkeypatch.setenv("HOME", home)
+    assert write_targets("rm ~/notes.md", CWD) == [os.path.join(home, "notes.md")]
     assert write_targets("rm ~bob/x", CWD) == []  # another user's home: unknown
 
 
