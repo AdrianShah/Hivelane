@@ -365,7 +365,10 @@ thread, so a slow Redis does not stall every room on the instance.
   latest list of unpushed files per repo (paths, symbols, branch and base
   ref; hashes and ciphertext in an e2e room), replaced by each report and
   kept for 4 hours after the member leaves
-  ([unpushed work](conflict-detection.md#unpushed-work)); the room's [tasks](tasks.md) (titles, bodies, notes and file paths
+  ([unpushed work](conflict-detection.md#unpushed-work)); each member's
+  recent reads per repo ([shared exploration](exploration.md): paths, their
+  directories and up to 20 short summaries; hashes and ciphertext in an e2e
+  room; at most 300 paths, each kept an hour); the room's [tasks](tasks.md) (titles, bodies, notes and file paths
   in a cleartext room; only ciphertext and hashed paths in an e2e room; up to
   200 open plus the 50 most recently finished, kept until the room is
   dropped, not when a member leaves); pending join requests (at most 5 minutes); in a room with
@@ -698,7 +701,8 @@ room without being able to read it.
   editing `server/room.py` still collide; without the key the relay can only
   test guesses by brute-forcing the passphrase (see **Keys**). `<imports>`
   (the import-block symbol) stays as is.
-- empty diffs, prompts, plan summaries and intents;
+- empty diffs, prompts, plan summaries, intents and exploration summaries
+  (each summary's text and files are in its own `exploration` blob);
 - the real values in each message's opaque `e2e` blob, which it copies onto
   its broadcasts (and onto the records it derives from them) untouched.
 - no outcome ledger: the warn/block outcome labels ([outcomes](outcomes.md))

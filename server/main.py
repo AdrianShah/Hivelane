@@ -30,7 +30,7 @@ from pydantic import BaseModel, ValidationError, model_validator
 try:
     from . import config, limits, logging_config, metrics
     from . import dashboard, directory
-    from . import history, ledger, merge_order_relay, webhooks
+    from . import exploration, history, ledger, merge_order_relay, webhooks
     from .headers import SecurityHeadersMiddleware
     from .limits import (
         check_repo_lookup_async,
@@ -64,6 +64,7 @@ try:
         NameRejected,
         PeerTouch,
         PendingChanges,
+        ExplorationReport,
         PlanConflict,
         PlanConflicts,
         PlanMessage,
@@ -128,6 +129,7 @@ except ImportError:  # Render runs with rootDir=server as a flat module tree
         raise
     import config  # type: ignore[no-redef]
     import dashboard  # type: ignore[no-redef]
+    import exploration  # type: ignore[no-redef]
     import directory  # type: ignore[no-redef]
     import history  # type: ignore[no-redef]
     import ledger  # type: ignore[no-redef]
@@ -169,6 +171,7 @@ except ImportError:  # Render runs with rootDir=server as a flat module tree
         NameRejected,
         PeerTouch,
         PendingChanges,
+        ExplorationReport,
         PlanConflict,
         PlanConflicts,
         PlanMessage,
@@ -1489,6 +1492,26 @@ async def handle_pending_changes(room: Room, user_id: str, raw: dict) -> None:
     await room.broadcast(update, spectators_only=True)
 
 
+async def handle_exploration(room: Room, user_id: str, raw: dict) -> None:
+    """Merge the sender's reads and summaries into its exploration record and
+    fan out what changed, to members (their daemons write the notes) and
+    dashboards (the value counters). See server/exploration.py."""
+    try:
+        message = ExplorationReport.model_validate(raw)
+    except ValidationError as exc:
+        _drop_invalid("exploration", user_id, exc)
+        return
+    message.user_id = user_id
+    if room.is_activity_rate_limited(
+        user_id, exploration.MIN_INTERVAL_SECONDS, channel="exploration", scope=message.repo_id
+    ):
+        log.debug("Rate-limiting exploration from %s", user_id)
+        return
+    update = room.exploration.record(message, time.time(), room.member_agent(user_id))
+    if update is not None:
+        await room.broadcast(update)
+
+
 async def _answer_task(room: Room, socket: WebSocket, raw: dict, *, reason: str) -> None:
     """A refused task request still gets its reply (the daemon waits on it)."""
     request_id = raw.get("request_id") if isinstance(raw, dict) else None
@@ -2245,6 +2268,7 @@ async def serve_spectator(
     catch_up.extend(room.active_plans())
     catch_up.extend(room.pending_updates())
     catch_up.extend(ledger.catch_up(room))  # server/ledger.py
+    catch_up.extend(room.exploration.snapshot(time.time()))
     catch_up.extend(room.latest_updates())
     catch_up.extend(TaskUpdate(task=task) for task in room.tasks.all())
     if admission.is_owner:
@@ -2320,6 +2344,9 @@ async def serve_member(
         # are held and follow the catch-up.
         for existing in [m for m in room.member_ids if m != user_id]:
             await room.send(socket, user_joined(room, existing))
+        # What teammates' agents already read, so this one need not.
+        for record in room.exploration.snapshot(time.time()):
+            await room.send(socket, record)
         await room.finish_catch_up(socket)
         log.info(
             "%s joined room %s as %s (%d in room%s)",
@@ -2376,6 +2403,8 @@ async def serve_member(
                 await handle_pending_changes(room, user_id, raw)
             elif kind == "outcome_ledger":  # server/ledger.py
                 await ledger.handle(room, user_id, raw)
+            elif kind == "exploration":
+                await handle_exploration(room, user_id, raw)
             elif kind == "task":
                 await handle_task(room, socket, user_id, raw)
             elif kind == "decision_feedback":

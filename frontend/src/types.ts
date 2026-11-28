@@ -217,6 +217,51 @@ export interface MergeOrder {
   timestamp?: number;
 }
 
+/** One path a member's agent read or searched (exploration_update). */
+export interface ExploredPath {
+  path: string;
+  /** Its directory ("" = the repo root); h: hashes in an e2e room. */
+  area?: string;
+  kind?: 'read' | 'search';
+  /** Relay clock, Unix seconds. */
+  at?: number;
+}
+
+/** A short summary an agent published of an area it explored. */
+export interface ExplorationSummary {
+  area: string;
+  /** "" in an e2e room: the text is in the blob. */
+  text?: string;
+  files?: string[];
+  at?: number;
+  e2e?: string;
+}
+
+/** A member's value counters (estimates are conservative; see docs). */
+export interface ExplorationStats {
+  notes?: number;
+  duplicate_reads?: number;
+  reads_avoided?: number;
+  tokens_saved?: number;
+}
+
+/**
+ * What changed in a member's shared exploration record for one repo
+ * (full: the whole record, as sent on join). stats is set when the
+ * member's counters changed.
+ */
+export interface ExplorationUpdate {
+  type: 'exploration_update';
+  user_id: string;
+  agent?: AgentKind;
+  repo_id?: RepoId;
+  paths?: ExploredPath[];
+  summaries?: ExplorationSummary[];
+  stats?: ExplorationStats | null;
+  full?: boolean;
+  timestamp: number;
+}
+
 export type TaskStatus ='open' | 'claimed' | 'done' | 'cancelled';
 
 /** A note on a room task (kind "done" is the result, "cancel" the reason). */
@@ -652,6 +697,7 @@ export type FeedEvent =
   | PlanUpdate
   | PendingUpdate
   | OutcomeLedgerUpdate
+  | ExplorationUpdate
   | DecisionFeedbackUpdate
   | RoomSettingsUpdate
   | RoomPolicyUpdate
@@ -703,6 +749,7 @@ export type ServerMessage =
   | PlanUpdate
   | PendingUpdate
   | MergeOrder
+  | ExplorationUpdate
   | PlanConflicts
   | TaskUpdate
   | TaskReply

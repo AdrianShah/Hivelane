@@ -400,6 +400,20 @@ the answer (plans, steps, pairs) for scripts. With the GitHub CLI (`gh`)
 installed, each branch is matched to an open pull request; `--no-prs` skips
 that. Exit status is 0 with an answer and 1 when there is none (daemon
 offline, relay rate limit). Details in [Merge order](merge-order.md).
+## hivelane explore
+
+```text
+hivelane explore share TEXT [--area DIR] [--files A,B]
+hivelane explore show [--json]
+```
+
+[Shared exploration memory](exploration.md). `share` publishes a short
+summary (at most 600 characters, redacted) of an area your agent explored, so
+teammates' agents reading there get it as context instead of re-reading
+everything; `--area` defaults to the current directory. `show` lists what
+teammates' agents read and summarised in this repo in the last hour, and the
+value counters (`hivelane status` prints them too). The `exploration` key in
+`.hivelane.toml` turns the feature off or shares less.
 
 ## hivelane relay
 
@@ -478,6 +492,7 @@ blame_excerpt_chars = 280     # prompt excerpt cap, 0-2000
 calibration = "advisory"      # outcome calibration of warnings: "off", "advisory" or "on" (docs/outcomes.md)
 share_ledger = true           # false: keep the outcome ledger off the room's dashboard
 shell_edits = "warn"          # shell commands: "warn" | "block" | "observe" | "off"
+exploration = "summaries"     # shared exploration memory: "paths", "local" or "off" share less (docs/exploration.md)
 ```
 
 **`~/.hivelane/config.toml`** (personal; `HIVELANE_HOME` moves the directory)
@@ -523,7 +538,7 @@ hooks. Tools: `room_status(root?)` (is this repo connected, to which room, who i
 the [room task](tasks.md) tools `task_list(all?)`, `task_add(title, body?,
 files?, after?)`, `task_claim(task_id? | next?, lease_minutes?)`,
 `task_note(task_id, text)`, `task_done(task_id, result?)` and
-`task_release(task_id)`, and `why_code(path, start_line?, end_line?)` ([prompt blame](prompt-blame.md): which agent, prompt and task wrote the lines; reads git, so it works with the daemon down). If the daemon is down, tools return an error text and the server keeps running.
+`task_release(task_id)`, `why_code(path, start_line?, end_line?)` ([prompt blame](prompt-blame.md): which agent, prompt and task wrote the lines; reads git, so it works with the daemon down), and the [shared exploration](exploration.md) tools `share_exploration(area, summary, files?)` and `explored_here()`. If the daemon is down, tools return an error text and the server keeps running.
 `--agent` sets the agent id sent to the room (default `unknown`).
 
 `--print-config` prints a JSON snippet for your MCP client's config.

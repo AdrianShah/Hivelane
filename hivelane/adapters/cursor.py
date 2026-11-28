@@ -79,6 +79,13 @@ PATH_KEYS: tuple[str, ...] = ("file_path", "path", "target_file")
 SHELL_TOOLS: tuple[str, ...] = ("Shell",)
 SHELL_MATCHER = "^(" + "|".join(SHELL_TOOLS) + ")$"
 
+# Reads and searches, for shared exploration memory (hivelane/exploration.py):
+# postToolUse is observational, and its `additional_context` reaches the
+# model, so a note never touches a permission decision.
+EXPLORE_TOOLS: tuple[str, ...] = ("Read", "Grep")
+EXPLORE_MATCHER = "^(" + "|".join(EXPLORE_TOOLS) + ")$"
+SEARCH_PATH_KEYS: tuple[str, ...] = ("path", "directory", "target_directory")
+
 PRE_TOOL_TIMEOUT = 5
 OTHER_TIMEOUT = 10
 
@@ -98,7 +105,8 @@ def hook_settings(command: str = HOOK_COMMAND) -> dict[str, list[dict[str, Any]]
             {"command": command, "type": "command", "timeout": PRE_TOOL_TIMEOUT, "matcher": SHELL_MATCHER},
         ],
         "postToolUse": [
-            {"command": command, "type": "command", "timeout": OTHER_TIMEOUT, "matcher": SHELL_MATCHER}
+            {"command": command, "type": "command", "timeout": OTHER_TIMEOUT, "matcher": SHELL_MATCHER},
+            {"command": command, "type": "command", "timeout": PRE_TOOL_TIMEOUT, "matcher": EXPLORE_MATCHER},
         ],
         "afterFileEdit": [{"command": command, "type": "command", "timeout": OTHER_TIMEOUT}],
     }
@@ -188,6 +196,26 @@ def normalize_payload(payload: Any) -> list[dict[str, Any]]:
             )
         ]
 
+    if event_name == "postToolUse":
+        tool = payload.get("tool_name")
+        tool_input = payload.get("tool_input")
+        if tool not in EXPLORE_TOOLS or not isinstance(tool_input, dict):
+            return []
+        # The docs do not show these tools' inputs: read defensively.
+        if tool == "Read":
+            raw = next((v for k in PATH_KEYS if isinstance(v := tool_input.get(k), str) and v), None)
+            if raw is None:
+                return []
+            event = base.explore_event(AGENT, session_id, _cwd(payload, raw), raw, tool=tool)
+        else:
+            scope = next((v for k in SEARCH_PATH_KEYS if isinstance(v := tool_input.get(k), str) and v), None)
+            pattern = tool_input.get("pattern") or tool_input.get("query")
+            event = base.explore_event(
+                AGENT, session_id, _cwd(payload, scope), scope or [],
+                search=pattern if isinstance(pattern, str) else "", tool=tool,
+            )
+        return [event] if event is not None else []
+
     if event_name == "afterFileEdit":
         raw = payload.get("file_path")
         if not isinstance(raw, str) or not raw:
@@ -220,6 +248,8 @@ def passthrough_for(payload: Any) -> str:
         return ASK
     if event_name == "beforeSubmitPrompt":
         return CONTINUE
+    if event_name == "postToolUse":
+        return "{}"
     return ""
 
 
@@ -235,6 +265,9 @@ def _deny(message: str) -> str:
 
 def render_ack(event: dict[str, Any], ack: Any) -> str:
     """Stdout for Cursor; "" means "print the passthrough answer"."""
+    if event.get("kind") == "explore":
+        note = base.context_note(ack)
+        return hook_json.dumps({"additional_context": f"Hivelane shared notes: {note}"}) if note else ""
     if event.get("kind") not in base.DECIDING_KINDS:
         return ""
     decision = base.ack_decision(ack)

@@ -248,7 +248,8 @@ def test_reinstall_keeps_a_customised_command(tmp_path: Path) -> None:
     old_group = {"matcher": "Edit", "hooks": [{"type": "command", "command": custom, "timeout": 1}]}
     settings = {"hooks": {"PreToolUse": [old_group]}}
     base.merge_hooks(settings, claude_code.hook_settings())
-    group, delegate, shell = settings["hooks"]["PreToolUse"]
+    group, delegate, shell, explore = settings["hooks"]["PreToolUse"]
+    assert explore["matcher"] == claude_code.EXPLORE_MATCHER
     assert delegate["matcher"] == claude_code.DELEGATE_MATCHER
     assert shell["matcher"] == claude_code.SHELL_MATCHER
     assert shell["hooks"][0]["command"] == custom

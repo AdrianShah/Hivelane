@@ -57,6 +57,11 @@ SHELL_TOOLS: tuple[str, ...] = ("Bash",)
 SHELL_MATCHER = "^(" + "|".join(SHELL_TOOLS) + ")$"
 POST_MATCHER = "^(" + "|".join((*EDIT_TOOLS, PLAN_TOOL, *SHELL_TOOLS)) + ")$"
 
+# Codex also reads and searches through the shell: a read-only command's
+# PostToolUse yields an `explore` event for simple reads (cat, sed -n, rg, ...;
+# base.shell_reads), for shared exploration memory (hivelane/exploration.py).
+SHELL_TOOL = SHELL_TOOLS[0]
+
 PRE_TOOL_TIMEOUT = 5
 OTHER_TIMEOUT = 10
 
@@ -89,7 +94,7 @@ def hook_settings(command: str = HOOK_COMMAND) -> dict[str, list[dict[str, Any]]
             {
                 "matcher": POST_MATCHER,
                 "hooks": [{"type": "command", "command": command, "timeout": OTHER_TIMEOUT}],
-            }
+            },
         ],
     }
 
@@ -216,6 +221,19 @@ def _plan_event(session_id: str, cwd: str, tool_input: dict[str, Any]) -> Option
     return base.plan_event(AGENT, session_id, cwd, summary, tool=PLAN_TOOL, steps=steps)
 
 
+def _shell_explore(session_id: str, cwd: str, tool_input: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """The files a read-only shell command read, else its search (one event:
+    the hook renders a single answer)."""
+    workdir = tool_input.get("workdir")
+    where = workdir if isinstance(workdir, str) and workdir else cwd
+    files, pattern, scopes = base.shell_reads(tool_input.get("command"))
+    if files:
+        return base.explore_event(AGENT, session_id, where, files, tool=SHELL_TOOL)
+    if pattern is not None:
+        return base.explore_event(AGENT, session_id, where, scopes, search=pattern, tool=SHELL_TOOL)
+    return None
+
+
 def normalize_payload(payload: Any) -> list[dict[str, Any]]:
     """Codex hook stdin payload -> NormalizedEvent-shaped dicts ([] = ignore)."""
     if not isinstance(payload, dict):
@@ -246,10 +264,15 @@ def normalize_payload(payload: Any) -> list[dict[str, Any]]:
         if isinstance(command, list):  # argv form
             command = " ".join(c for c in command if isinstance(c, str))
         kind = "pre_shell" if event_name == "PreToolUse" else "post_shell"
-        event = base.shell_event(
+        shell = base.shell_event(
             AGENT, kind, session_id, cwd, command, tool=tool, call_id=payload.get("tool_use_id"),
             directory=tool_input.get("workdir"),
         )
+        # A read-only command (no shell event) may be a read or a search for
+        # shared exploration. explore goes first: on a tie the first event's
+        # answer is the one rendered (base.strictest).
+        explore = _shell_explore(session_id, cwd, tool_input) if kind == "post_shell" else None
+        return [e for e in (explore, shell) if e is not None]
         return [event] if event is not None else []
     if tool not in EDIT_TOOLS:
         return []
@@ -271,6 +294,13 @@ def normalize_payload(payload: Any) -> list[dict[str, Any]]:
 
 def render_ack(event: dict[str, Any], ack: Any) -> str:
     """Stdout for Codex; "" means proceed. Same JSON contract as Claude Code."""
+    if event.get("kind") == "explore":
+        note = base.context_note(ack)
+        if not note:
+            return ""
+        return hook_json.dumps(
+            {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": f"Hivelane shared notes: {note}"}}
+        )
     if event.get("kind") not in base.DECIDING_KINDS:
         return ""
     decision = base.ack_decision(ack)

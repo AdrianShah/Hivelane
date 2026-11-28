@@ -116,6 +116,17 @@ Install-time code can import whatever it needs inside the function.
 `hivelane/tests/test_adapter_hook_path.py` runs every registered adapter in a
 subprocess and fails if anything heavier shows up in `sys.modules`.
 
+### Reads and searches (optional)
+
+For [shared exploration memory](exploration.md), an adapter may also turn its
+agent's read and search tools into `explore` events with
+`base.explore_event(agent, session_id, cwd, paths, search=pattern_or_None,
+tool=...)`, and render the ack's note (`base.context_note(ack)`, already
+sanitised and capped) through the agent's model-visible context field. An
+explore ack never carries a decision: never render it as a permission, a
+deny or an exit status. Agents that read through the shell can use
+`base.shell_reads(command)` (Codex does).
+
 ## Worked example
 
 Suppose an agent called "Example Agent" (command `example`, config under

@@ -19,9 +19,12 @@ from hivelane.protocol import AgentKind, Decision, PeerTouch
 # subagent_type), so the daemon can give it a lane of its own. pre_shell /
 # post_shell bracket a shell command (hivelane/shell_watch.py): `command`,
 # its likely write targets in `files`, and the agent's tool call id.
+# explore: an agent reading a file or searching (Read / Grep / Glob and
+# friends; hivelane/exploration.py): file_path (and files) name what was read,
+# or the search's scope when `search` is set.
 EventKind = Literal[
     "intent", "pre_edit", "post_edit", "plan", "delegate", "subagent_start", "subagent_stop",
-    "pre_shell", "post_shell",
+    "pre_shell", "post_shell", "explore",
 ]
 
 
@@ -74,6 +77,9 @@ class NormalizedEvent(BaseModel):
     # the agent's id for this tool call, which pairs the two events.
     command: Optional[str] = None
     call_id: Optional[str] = None
+    # An explore event that is a search: its pattern (kept on this machine,
+    # never sent). None for a plain read.
+    search: Optional[str] = None
 
     @field_validator(
         "session_id",
@@ -92,6 +98,7 @@ class NormalizedEvent(BaseModel):
         "steps",
         "command",
         "call_id",
+        "search",
     )
     @classmethod
     def _no_lone_surrogates(cls, value: Any) -> Any:
@@ -110,3 +117,7 @@ class EventAck(BaseModel):
     # The relay's decision scope ("task": the file is reserved by a claimed
     # room task, so there is no line to wait in).
     scope: str = ""
+    # Model-visible context that decides nothing: a shared exploration note
+    # (hivelane/exploration.py). Adapters render it through the agent's own
+    # context channel, never as a permission decision.
+    context: str = ""

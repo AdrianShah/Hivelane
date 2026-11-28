@@ -283,7 +283,7 @@ def payload_matrix(tmp: Path) -> dict[str, dict[str, Any]]:
         "post-edit": tool("PostToolUse", "Edit", edit_input),
         "post-write": tool("PostToolUse", "Write", {"file_path": str(src)}),
         "irrelevant-bash": tool("PreToolUse", "Bash", {"command": "ls"}),
-        "irrelevant-read": tool("PreToolUse", "Read", {"file_path": str(src)}),
+        "post-read": tool("PostToolUse", "Read", {"file_path": str(src)}),
         "no-file-path": tool("PreToolUse", "Edit", {"old_string": "a"}),
         "tool-input-not-dict": tool("PreToolUse", "Edit", "nope"),
         "session-start": {**base, "hook_event_name": "SessionStart"},
@@ -535,7 +535,7 @@ def test_daemon_adopts_a_token_regenerated_on_disk(live_daemon: tuple[Any, int])
     assert new != old
     assert hook_fast.post_event({"kind": "intent", "session_id": "s", "cwd": "/", "prompt": "x"}, port) == {
         "decision": "allow", "reason": "", "file_path": None, "others": [],
-        "queue_position": 0, "suggestion": "", "scope": "",
+        "queue_position": 0, "suggestion": "", "scope": "", "context": "",
     }
     assert daemon.token == new
 

@@ -36,7 +36,7 @@ from collections import OrderedDict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional, Sequence
+from typing import Any, Literal, Optional, Sequence
 from urllib.parse import urlsplit
 
 import uvicorn
@@ -67,6 +67,7 @@ from hivelane import merge_order as merge_order_view
 from hivelane.outcome_book import OutcomeBook
 from hivelane.plan_tasks import PlanTasks
 from hivelane.shell_watch import ShellWatch
+from hivelane import exploration as explore_mod
 from hivelane.protocol import (
     AGENT_KINDS,
     E2E_MAX_CHARS,
@@ -139,7 +140,7 @@ TRUNCATED_MARKER = chr(10) + "[... truncated by hivelane]"
 # The relay drops a member's activity, intent or plan sent less than 0.5 s
 # after the previous one of the same kind (server/main.py
 # ACTIVITY_MIN_INTERVAL_SECONDS); sends of those kinds are spaced by this.
-PACED_KINDS = ("activity", "intent", "plan", "pending_changes")
+PACED_KINDS = ("activity", "intent", "plan", "pending_changes", "exploration")
 SEND_SPACING = 0.6
 # A connection only counts as stable (and the reconnect backoff resets) after
 # being admitted for this long; a relay that accepts then drops is backed off.
@@ -1020,6 +1021,8 @@ class RepoBinding:
     plan_tasks: bool = True
     # Shell commands as edits (`shell_edits`, hivelane/shell_watch.py).
     shell_edits: str = DEFAULT_SHELL_EDITS
+    # Shared exploration memory (`exploration`, hivelane/exploration.py).
+    exploration: str = "summaries"
 
 
 @dataclass(eq=False)
@@ -1103,6 +1106,8 @@ class RoomConnection:
         self.settings = settings
         self.rename_hint = rename_hint
         self._self_ids = {name, relay_user_id(name)}
+        # What teammates' agents read (exploration_update; hivelane/exploration.py).
+        self.exploration_peers = explore_mod.PeerExploration()
         # End-to-end encryption: the team's .hivelane.toml says e2e, and this
         # is the key derived from the room passphrase (None: not configured,
         # which is fatal rather than a fallback to cleartext).
@@ -2984,6 +2989,8 @@ class RoomConnection:
                     self._note_peer_activity(event)
                 elif event.get("type") == "decision_feedback_update":
                     self._note_feedback(event)
+                elif event.get("type") == "exploration_update":
+                    self.exploration_peers.apply(event, self._self_ids)
             return
 
         self._note_room_settings(data)
@@ -2992,6 +2999,9 @@ class RoomConnection:
             self._note_peer_activity(data)
         elif kind == "decision_feedback_update":
             self._note_feedback(data)
+        elif kind == "exploration_update":
+            # A joiner's catch-up: each teammate's whole record.
+            self.exploration_peers.apply(data, self._self_ids)
 
         # Join catch-up and other point-to-point events arrive unbatched, so the
         # same bookkeeping has to run on a bare frame as on a feed event.
@@ -3186,6 +3196,7 @@ class RepoRegistration(BaseModel):
     share_diffs: bool = True
     plan_tasks: bool = True
     shell_edits: str = DEFAULT_SHELL_EDITS
+    exploration: Literal["summaries", "paths", "local", "off"] = "summaries"
     redact: bool = True
     redact_patterns: list[str] = []
     # The e2e room passphrase (settings.e2e rooms), resolved by the CLI from
@@ -3253,6 +3264,17 @@ class OrderQuery(BaseModel):
 
     cwd: str
     all_repos: bool = False
+class ExplorationOp(BaseModel):
+    """POST /exploration body: share a summary of an explored area, or show
+    what teammates' agents explored (hivelane/exploration.py)."""
+
+    cwd: str
+    op: Literal["share", "show"] = "share"
+    area: str = Field("", max_length=1024)
+    text: str = Field("", max_length=4000)
+    files: list[str] = Field(default_factory=list, max_length=200)
+    session_id: str = Field("", max_length=128)
+    agent: str = Field("unknown", max_length=64)
 
 
 class WaitRequest(BaseModel):
@@ -3476,6 +3498,8 @@ class Daemon:
         self.outcomes = OutcomeBook()
         # Shell commands' snapshots, waiting for the command to finish.
         self.shell = ShellWatch()
+        # Shared exploration memory (hivelane/exploration.py).
+        self.exploration = explore_mod.Exploration()
         # Repo routing beyond the cwd (agents started above their repo):
         # session_id -> repo root, intents waiting for one, nested lookups.
         self._session_roots: OrderedDict[str, Path] = OrderedDict()
@@ -3625,6 +3649,7 @@ class Daemon:
                     share_diffs=body.share_diffs,
                     plan_tasks=body.plan_tasks,
                     shell_edits=body.shell_edits,
+                    exploration=body.exploration,
                     redact=body.redact,
                     redact_patterns=body.redact_patterns,
                     room_key=body.room_key,
@@ -3683,6 +3708,10 @@ class Daemon:
         async def order(body: OrderQuery, request: Request) -> dict[str, Any]:
             _reject_cross_origin(request)
             return await self.merge_order(body)
+        @app.post("/exploration")
+        async def exploration(body: ExplorationOp, request: Request) -> dict[str, Any]:
+            _reject_cross_origin(request)
+            return await self.exploration_op(body)
 
         @app.post("/wait")
         async def wait(body: WaitRequest, request: Request) -> dict[str, Any]:
@@ -3832,6 +3861,8 @@ class Daemon:
             "ignore": list(binding.ignore.patterns),
             "share_diffs": binding.share_diffs,
             "shell_edits": binding.shell_edits,
+            # Shared exploration memory: the setting and what it saved.
+            "exploration": {"mode": binding.exploration, **self.exploration.stats_for(conn)},
             "auto": binding.auto,
             "redact": binding.redactor.enabled,
             # Whether, never what: the key and the owner token stay in here.
@@ -4001,6 +4032,7 @@ class Daemon:
                 share_diffs=config.share_diffs,
                 plan_tasks=config.plan_tasks,
                 shell_edits=config.shell_edits,
+                exploration=config.exploration,
                 redact=config.redact,
                 redact_patterns=config.redact_patterns,
                 # Never the bare HIVELANE_ROOM_KEY of whoever started the
@@ -4054,6 +4086,7 @@ class Daemon:
         invite_secret: Optional[str] = None,
         member_token: Optional[str] = None,
         shell_edits: str = DEFAULT_SHELL_EDITS,
+        exploration: str = "summaries",
     ) -> RepoBinding:
         """Coordinate the repo at root in room (replacing any earlier
         registration of it). Raises ValueError for an unusable registration.
@@ -4111,6 +4144,7 @@ class Daemon:
             via_repo_lookup,
             plan_tasks,
             shell_edits,
+            exploration,
         )
         existing = self._bindings.get(key)
         if existing is not None and existing.spec == spec and existing.connection.fatal is None:
@@ -4189,6 +4223,7 @@ class Daemon:
             redactor=redactor,
             plan_tasks=plan_tasks,
             shell_edits=shell_edits,
+            exploration=exploration,
         )
         self._bindings[key] = binding
         self._route_cache.clear()
@@ -4261,6 +4296,11 @@ class Daemon:
             # The task travels to the subagent's own lane once it starts.
             self._note_delegation(event)
             return EventAck()
+        if event.kind == "explore":
+            # Reads and searches: answered from memory, never a relay round-trip.
+            return await self._handle_explore(event, binding)
+        if event.kind in ("pre_edit", "post_edit") and event.file_path and binding.exploration != "off":
+            await self._note_explore_edit(event, binding)
         if event.kind == "subagent_stop":
             # Never opens a lane: one that never did anything has nothing to close.
             key = (event.agent, event.session_id, event.subagent_id or "")
@@ -4305,6 +4345,81 @@ class Daemon:
         if event.kind == "pre_shell":
             return await self.shell.pre_shell(event, binding, root, self.handle_event, binding.shell_edits)
         return self.shell.post_shell(event, self.handle_event)
+    # --- shared exploration memory (hivelane/exploration.py) ------------------------
+
+    @staticmethod
+    def _explore_session(event: NormalizedEvent) -> tuple[str, str, str]:
+        return (event.agent, event.session_id, event.subagent_id or "")
+
+    async def _handle_explore(self, event: NormalizedEvent, binding: RepoBinding) -> EventAck:
+        mode = binding.exploration
+        if mode == "off":
+            return EventAck()
+        conn = binding.connection
+        root = conn._root_for(event.cwd, binding)
+        if root is None:
+            return EventAck()
+        paths = ([event.file_path] if event.file_path else []) + list(event.files or [])
+        rels = [
+            rel for rel in explore_mod.repo_relative(paths, event.cwd, root)
+            if not binding.ignore.matches(rel)
+        ]
+        if not rels:
+            return EventAck()
+        repo_id = await conn.repo_id_for_cwd(event.cwd, binding)
+        note = self.exploration.handle(
+            session=self._explore_session(event),
+            agent=event.agent,
+            repo_id=repo_id,
+            root=root,
+            rels=rels,
+            search=event.search is not None,
+            conn=conn,
+            mode=mode,
+            own_names=self._own_names(conn),
+        )
+        return EventAck(context=note) if note else EventAck()
+
+    async def _note_explore_edit(self, event: NormalizedEvent, binding: RepoBinding) -> None:
+        conn = binding.connection
+        root = conn._root_for(event.cwd, binding)
+        if root is None or not event.file_path:
+            return
+        rels = explore_mod.repo_relative([event.file_path], event.cwd, root)
+        if rels:
+            repo_id = await conn.repo_id_for_cwd(event.cwd, binding)
+            self.exploration.note_edit(self._explore_session(event), repo_id, rels[0])
+
+    async def exploration_op(self, body: "ExplorationOp") -> dict[str, Any]:
+        """POST /exploration: share a summary, or show what teammates explored."""
+        binding = await self.binding_for(body.cwd)
+        if binding is None:
+            return {"ok": False, "reason": "uncoordinated"}
+        conn = binding.connection
+        repo_id = await conn.repo_id_for_cwd(body.cwd, binding)
+        root = conn._root_for(body.cwd, binding)
+        if body.op == "show":
+            return {
+                "ok": True,
+                "mode": binding.exploration,
+                "teammates": self.exploration.known(conn, repo_id, self._own_names(conn)),
+                "stats": self.exploration.stats_for(conn),
+            }
+        area = body.area
+        if root is not None and area:
+            rel = explore_mod.repo_relative([area], body.cwd, root)
+            area = rel[0] if rel else area
+        files = explore_mod.repo_relative(body.files, body.cwd, root) if root is not None else list(body.files)
+        text = binding.redactor.text(body.text) or ""
+        return self.exploration.share_summary(
+            session=(body.agent, body.session_id, ""),
+            repo_id=repo_id,
+            area=area,
+            text=text,
+            files=files,
+            conn=conn,
+            mode=binding.exploration,
+        )
 
     # --- pending (unpushed) work -------------------------------------------------
 

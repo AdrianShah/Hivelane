@@ -513,6 +513,77 @@ class MergeOrder(BaseModel):
     plans: list[MergePlan] = []
     reason: str = ""
     timestamp: float = Field(default_factory=time.time)
+# --- shared exploration memory ---------------------------------------------------
+# What members' agents read and searched (hivelane/exploration.py): the paths,
+# each with its directory ("area"), and short summaries an agent published of
+# an area it explored. The relay keeps each member's record per repo with a TTL
+# and caps (server/exploration.py) and fans the changes out, so a daemon can
+# tell its agent "bob's agent read these 12 files under server/auth/ 9 min ago"
+# before that agent reads them all again. In an e2e room path and area are h:
+# hashes (a daemon matches its own hashed paths against them) and a summary's
+# text and real paths travel only in that summary's own e2e blob.
+
+EXPLORATION_MAX_PATHS = 200
+EXPLORATION_MAX_SUMMARIES = 5
+EXPLORATION_SUMMARY_CHARS = 600
+EXPLORATION_SUMMARY_FILES = 50
+
+
+class ExploredPath(BaseModel):
+    path: str
+    # The path's directory ("" for the repo root), the unit notes are about.
+    area: str = ""
+    kind: Literal["read", "search"] = "read"
+    # Relay clock, Unix seconds (set by the relay; 0 from a client).
+    at: float = 0
+
+
+class ExplorationSummary(BaseModel):
+    # The directory (or file) summarised.
+    area: str
+    text: str = Field("", max_length=EXPLORATION_SUMMARY_CHARS)
+    files: list[str] = []
+    at: float = 0
+    e2e: E2EBlob = ""
+
+
+class ExplorationStats(BaseModel):
+    """A member's running value counters (hivelane/exploration.py): notes its
+    agents got, reads of files a teammate had just read, and the conservative
+    estimates of reads (and tokens, net of what the notes cost) avoided."""
+
+    notes: int = Field(0, ge=0)
+    duplicate_reads: int = Field(0, ge=0)
+    reads_avoided: int = Field(0, ge=0)
+    tokens_saved: int = Field(0, ge=0)
+
+
+class ExplorationReport(BaseModel):
+    """Client -> relay: paths the sender's agents read or searched since its
+    last report, summaries it published, and its value counters."""
+
+    type: Literal["exploration"] = "exploration"
+    user_id: str = ""
+    repo_id: RepoId = ""
+    paths: list[ExploredPath] = []
+    summaries: list[ExplorationSummary] = []
+    stats: Optional[ExplorationStats] = None
+
+
+class ExplorationUpdate(BaseModel):
+    """Relay -> members and dashboards: what changed in a member's exploration
+    record for repo_id (full=True: the whole record, as sent on join)."""
+
+    type: Literal["exploration_update"] = "exploration_update"
+    user_id: str
+    agent: AgentKind = "unknown"
+    repo_id: RepoId = ""
+    paths: list[ExploredPath] = []
+    summaries: list[ExplorationSummary] = []
+    stats: Optional[ExplorationStats] = None
+    full: bool = False
+    timestamp: float
+
 
 # --- room tasks ----------------------------------------------------------------
 # A shared task list per room: members create tasks, claim them under a lease,
@@ -1010,6 +1081,7 @@ CLIENT_TO_RELAY: tuple[type[BaseModel], ...] = (
     MemberUpdate,
     MergeOrderRequest,
     OutcomeLedger,
+    ExplorationReport,
 )
 
 RELAY_TO_CLIENT: tuple[type[BaseModel], ...] = (
@@ -1046,4 +1118,5 @@ RELAY_TO_CLIENT: tuple[type[BaseModel], ...] = (
     RoomAccess,
     MergeOrder,
     OutcomeLedgerUpdate,
+    ExplorationUpdate,
 )

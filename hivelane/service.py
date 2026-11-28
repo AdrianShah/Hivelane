@@ -503,6 +503,7 @@ def registration(
         "share_diffs": config.share_diffs,
         "plan_tasks": config.plan_tasks,
         "shell_edits": config.shell_edits,
+        "exploration": config.exploration,
         "redact": config.redact,
         "redact_patterns": list(config.redact_patterns),
         "via_repo_lookup": bool(via_repo_lookup),
