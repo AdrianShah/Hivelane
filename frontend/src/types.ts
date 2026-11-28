@@ -62,6 +62,8 @@ export interface ActivityUpdate {
   agent?: AgentKind;
   repo_id?: RepoId;
   branch?: string;
+  /** The sender's HEAD commit (a keyed hash in e2e rooms); "" if unknown. */
+  base_commit?: string;
   /** Opaque client ciphertext (e2e rooms only); the relay never reads it. */
   e2e?: string;
 }

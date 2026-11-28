@@ -372,6 +372,12 @@
           "title": "Branch",
           "type": "string"
         },
+        "base_commit": {
+          "default": "",
+          "maxLength": 80,
+          "title": "Base Commit",
+          "type": "string"
+        },
         "e2e": {
           "default": "",
           "maxLength": 262144,

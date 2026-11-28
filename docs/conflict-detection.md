@@ -98,6 +98,10 @@ not "nearby lines" (block). See benchmark results below.
 
 ## Unpushed work
 
+For rehearsing the merge itself (textual conflicts and an optional check
+command, before anyone pushes), see [ghost merge](ghost-merge.md).
+
+
 Touches answer "who is typing now" and are forgotten after the warn window
 (60 s by default). That misses the slow collision: ada edits the header,
 leaves the change uncommitted or unpushed, and ten minutes later raj's agent
