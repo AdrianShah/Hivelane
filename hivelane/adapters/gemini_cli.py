@@ -150,6 +150,24 @@ def normalize_payload(payload: Any) -> list[dict[str, Any]]:
                             new_content=base.read_text(path))]
 
 
+# Gemini CLI documents hookSpecificOutput.additionalContext on BeforeAgent
+# ("appended to the prompt for this turn") and AfterTool ("appended to the
+# tool result"), not on BeforeTool: context goes out on intent and post_edit.
+CONTEXT_HOOK_EVENTS = {"intent": "BeforeAgent", "post_edit": "AfterTool"}
+
+
+def render_context(kind: Any, context: str) -> str:
+    hook_event = CONTEXT_HOOK_EVENTS.get(kind) if isinstance(kind, str) else None
+    if not context or hook_event is None:
+        return ""
+    return hook_json.dumps(
+        {
+            "hookSpecificOutput": {"hookEventName": hook_event, "additionalContext": context},
+            "systemMessage": "Hivelane: a teammate's agent sent a request (hivelane status)",
+        }
+    )
+
+
 def render_ack(event: dict[str, Any], ack: Any) -> str:
     if event.get("kind") == "explore":
         note = base.context_note(ack)
@@ -159,7 +177,7 @@ def render_ack(event: dict[str, Any], ack: Any) -> str:
             {"hookSpecificOutput": {"hookEventName": "AfterTool", "additionalContext": f"Hivelane shared notes: {note}"}}
         )
     if event.get("kind") not in base.DECIDING_KINDS:
-        return ""
+        return render_context(event.get("kind"), base.ack_context(ack))
     decision = base.ack_decision(ack)
     if decision == "allow":
         return ""
@@ -178,6 +196,7 @@ class GeminiCliAdapter(base.JsonHooksAdapter):
     executables = ("gemini",)
     config_dirs = (".gemini",)
     capabilities = {"can_block": True, "has_intent": True, "has_post_edit": True}
+    context_events = ("intent", "post_edit")
     config_subpath = (".gemini", "settings.json")
 
     def hook_settings(self) -> dict[str, list[dict[str, Any]]]:

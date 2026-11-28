@@ -61,6 +61,7 @@ _PROJECT_KEYS = (
     "share_diffs",
     "plan_tasks",
     "shell_edits",
+    "negotiation_context",
     "e2e",
     "calibration",
     "calibration_min_samples",
@@ -128,6 +129,9 @@ class HivelaneConfig:
     # "local" (nothing leaves this machine), "off". The strictest value any
     # config file sets wins.
     exploration: str = "summaries"
+    # Teammates' negotiation requests (hivelane ask) shown in the agent's
+    # context on its next hook; false shows them only in `hivelane status`.
+    negotiation_context: bool = True
     # End-to-end encryption (the team's choice: project file only).
     e2e: bool = False
     # Outcome calibration of warnings (docs/outcomes.md): "off", "advisory"
@@ -455,6 +459,9 @@ def _apply(base: dict[str, Any], data: dict[str, Any], path: Path, *, project: b
         if EXPLORATION_MODES.index(value) > EXPLORATION_MODES.index(current):
             current = value
         base["exploration"] = current
+    negotiation_context = _bool(data, "negotiation_context", path)
+    if negotiation_context is not None:
+        base["negotiation_context"] = negotiation_context
     e2e = _bool(data, "e2e", path)
     if e2e is not None and project:
         base["e2e"] = e2e  # the team's decision, like the room

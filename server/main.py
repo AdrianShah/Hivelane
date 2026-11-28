@@ -30,7 +30,7 @@ from pydantic import BaseModel, ValidationError, model_validator
 try:
     from . import config, limits, logging_config, metrics
     from . import dashboard, directory
-    from . import exploration, history, ledger, merge_order_relay, webhooks
+    from . import exploration, history, ledger, merge_order_relay, negotiation, webhooks
     from .headers import SecurityHeadersMiddleware
     from .limits import (
         check_repo_lookup_async,
@@ -74,6 +74,7 @@ try:
         HoldReleased,
         Nudge,
         Nudged,
+        NegotiationUpdate,
         QueueOrder,
         QueueReordered,
         TaskReply,
@@ -133,6 +134,7 @@ except ImportError:  # Render runs with rootDir=server as a flat module tree
     import directory  # type: ignore[no-redef]
     import history  # type: ignore[no-redef]
     import ledger  # type: ignore[no-redef]
+    import negotiation  # type: ignore[no-redef]
     import limits  # type: ignore[no-redef]
     import logging_config  # type: ignore[no-redef]
     import merge_order_relay  # type: ignore[no-redef]
@@ -181,6 +183,7 @@ except ImportError:  # Render runs with rootDir=server as a flat module tree
         HoldReleased,
         Nudge,
         Nudged,
+        NegotiationUpdate,
         QueueOrder,
         QueueReordered,
         TaskReply,
@@ -2271,6 +2274,7 @@ async def serve_spectator(
     catch_up.extend(room.exploration.snapshot(time.time()))
     catch_up.extend(room.latest_updates())
     catch_up.extend(TaskUpdate(task=task) for task in room.tasks.all())
+    catch_up.extend(NegotiationUpdate(thread=thread) for thread in room.negotiations.all())
     if admission.is_owner:
         catch_up.append(room.access_update())
         catch_up.extend(room.pending_requests())
@@ -2388,6 +2392,8 @@ async def serve_member(
                     await _answer_plan(room, socket, raw, reason="rate_limited")
                 elif kind == "task":
                     await _answer_task(room, socket, raw, reason="rate_limited")
+                elif kind == "negotiate":
+                    await negotiation.refuse(room, socket, raw, "rate_limited")
                 continue
             if kind in _QUEUE_JUDGED:
                 await room.tick_file_queues()
@@ -2407,6 +2413,8 @@ async def serve_member(
                 await handle_exploration(room, user_id, raw)
             elif kind == "task":
                 await handle_task(room, socket, user_id, raw)
+            elif kind == "negotiate":  # server/negotiation.py
+                await negotiation.handle(room, socket, user_id, raw)
             elif kind == "decision_feedback":
                 await handle_decision_feedback(room, f"socket:{id(socket)}", raw)
             elif kind == "join_decision":

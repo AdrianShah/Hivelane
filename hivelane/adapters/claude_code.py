@@ -330,15 +330,17 @@ def render_ack(event: dict[str, Any], ack: Any) -> str:
     back; anything that is not a well-formed warn/block is treated as allow,
     which is the fail-open reading.
     """
-    if event.get("kind") == "plan":
-        return render_plan_ack(ack)
-    if event.get("kind") == "explore":
-        return render_context("PreToolUse", ack)
-    if event.get("kind") not in base.DECIDING_KINDS:
-        return ""
+    kind = event.get("kind")
+    context = base.ack_context(ack)
+    if kind == "plan":
+        return render_plan_ack(ack, context)
+    if kind == "explore":
+        return render_note("PreToolUse", ack)
+    if kind not in base.DECIDING_KINDS:
+        return render_context(kind, context)
     decision = ack_decision(ack)
     if decision == "allow":
-        return ""
+        return render_context(kind, context)
 
     message = _ack_message(ack, decision, event.get("file_path"))
     # What the person watching sees in the chat: a short card. The agent
@@ -351,7 +353,7 @@ def render_ack(event: dict[str, Any], ack: Any) -> str:
                 "hookSpecificOutput": {
                     "hookEventName": "PreToolUse",
                     "permissionDecision": "deny",
-                    "permissionDecisionReason": f"Hivelane: {message}",
+                    "permissionDecisionReason": f"Hivelane: {message}" + (f" | {context}" if context else ""),
                 },
                 "systemMessage": card,
             }
@@ -363,14 +365,14 @@ def render_ack(event: dict[str, Any], ack: Any) -> str:
         {
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
-                "additionalContext": f"Hivelane warning: {message}",
+                "additionalContext": f"Hivelane warning: {message}" + (f" | {context}" if context else ""),
             },
             "systemMessage": card,
         }
     )
 
 
-def render_context(hook_event: str, ack: Any) -> str:
+def render_note(hook_event: str, ack: Any) -> str:
     """A shared exploration note as model context; never a permission
     decision, and no chat message (notes are for the agent)."""
     note = base.context_note(ack)
@@ -381,20 +383,44 @@ def render_context(hook_event: str, ack: Any) -> str:
     )
 
 
-def render_plan_ack(ack: Any) -> str:
+# Which hook each context-carrying event kind came from: additionalContext
+# must name it (UserPromptSubmit, PreToolUse and PostToolUse all accept it).
+CONTEXT_HOOK_EVENTS = {
+    "intent": "UserPromptSubmit",
+    "pre_edit": "PreToolUse",
+    "post_edit": "PostToolUse",
+    "plan": "PostToolUse",
+}
+
+
+def render_context(kind: Any, context: str) -> str:
+    """Model-visible context alone (no permission decision, so the agent's
+    own approval flow is untouched), plus a one-line notice for the person."""
+    hook_event = CONTEXT_HOOK_EVENTS.get(kind) if isinstance(kind, str) else None
+    if not context or hook_event is None:
+        return ""
+    return hook_json.dumps(
+        {
+            "hookSpecificOutput": {"hookEventName": hook_event, "additionalContext": context},
+            "systemMessage": f"{base.CARD_MARK}: a teammate's agent sent a request (hivelane status)",
+        }
+    )
+
+
+def render_plan_ack(ack: Any, context: str = "") -> str:
     """A plan's overlaps as context for the agent; never a permission decision."""
     if not isinstance(ack, dict) or ack_decision(ack) == "allow":
-        return ""
+        return render_context("plan", context)
     # The reason carries teammates' names, paths and plan summaries: room text,
     # so it is flattened and capped like every other ack (base.clean_text).
     reason = base.clean_text(ack.get("reason"), base.MAX_REASON_CHARS)
     if not reason:
-        return ""
+        return render_context("plan", context)
     return hook_json.dumps(
         {
             "hookSpecificOutput": {
                 "hookEventName": "PostToolUse",
-                "additionalContext": f"Hivelane heads-up: {reason}",
+                "additionalContext": f"Hivelane heads-up: {reason}" + (f" | {context}" if context else ""),
             },
             "systemMessage": f"Hivelane: {reason}",
         }
@@ -432,6 +458,7 @@ class ClaudeCodeAdapter(base.JsonHooksAdapter):
     executables = ("claude",)
     config_dirs = (".claude",)
     capabilities = {"can_block": True, "has_intent": True, "has_post_edit": True}
+    context_events = ("intent", "pre_edit", "post_edit", "plan")
     config_subpath = (".claude", "settings.json")
 
     def hook_settings(self) -> dict[str, list[dict[str, Any]]]:

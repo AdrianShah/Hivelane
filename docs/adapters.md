@@ -76,6 +76,7 @@ The authoritative statement is the docstring at the top of
 | `render(event, ack) -> HookOutput` | The ack as stdout text and an exit code. Only a `pre_edit` may decide anything. Anything that is not a well-formed warn or block reads as allow. A block is never rendered as an allow, and a warn never auto-approves. **Never raises.** |
 | `render_notice(event, message) -> HookOutput` | A user-visible notice that decides nothing (the daemon is offline). Defaults to printing nothing. |
 | `passthrough(payload) -> str` | What to print when nothing else was. Defaults to `""`. |
+| `context_events` | The event kinds whose output can carry model-visible context (an ack's `context`: a teammate's [negotiation](negotiation.md) request, or the answer to one). The daemon only attaches context to these kinds. Render it with the agent's own mechanism (`additionalContext`, `agent_message`, ...) and `base.ack_context(ack)`, and never as an approval. Defaults to `()`: the agent sees requests only in `hivelane status`. |
 | `settings_path(scope, root)` | The hook config file for `"user"` scope (`root` ignored) or `"project"` scope under `root`. |
 | `install` / `uninstall` / `is_installed` | Idempotent and marker-based: Hivelane's entries are found by `hivelane hook` in their command, everything else in the file is left alone, and a file that does not parse raises `SettingsError` and is never overwritten. |
 

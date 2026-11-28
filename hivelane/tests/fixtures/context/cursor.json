@@ -1,0 +1,25 @@
+{
+  "context": "Hivelane request abcd from sam's codex agent about net/client.py (connect): 'add a timeout'.",
+  "allow": {
+    "intent": {
+      "stdout": null,
+      "exit_code": 0
+    },
+    "pre_edit": {
+      "stdout": {
+        "permission": "ask",
+        "user_message": "Hivelane: a teammate's agent sent a request (hivelane status)",
+        "agent_message": "Hivelane request abcd from sam's codex agent about net/client.py (connect): 'add a timeout'."
+      },
+      "exit_code": 0
+    },
+    "post_edit": {
+      "stdout": null,
+      "exit_code": 0
+    },
+    "plan": {
+      "stdout": null,
+      "exit_code": 0
+    }
+  }
+}

@@ -20,6 +20,7 @@
     "queue_order": "#/$defs/QueueOrder",
     "nudge": "#/$defs/Nudge",
     "pending_changes": "#/$defs/PendingChanges",
+    "negotiate": "#/$defs/NegotiateRequest",
     "invite_rotate": "#/$defs/InviteRotate",
     "member_revoke": "#/$defs/MemberRevoke",
     "member_update": "#/$defs/MemberUpdate",
@@ -61,7 +62,9 @@
     "room_access": "#/$defs/RoomAccess",
     "merge_order": "#/$defs/MergeOrder",
     "outcome_ledger_update": "#/$defs/OutcomeLedgerUpdate",
-    "exploration_update": "#/$defs/ExplorationUpdate"
+    "exploration_update": "#/$defs/ExplorationUpdate",
+    "negotiate_reply": "#/$defs/NegotiateReply",
+    "negotiation_update": "#/$defs/NegotiationUpdate"
   },
   "oneOf": [
     {
@@ -108,6 +111,9 @@
     },
     {
       "$ref": "#/$defs/PendingChanges"
+    },
+    {
+      "$ref": "#/$defs/NegotiateRequest"
     },
     {
       "$ref": "#/$defs/InviteRotate"
@@ -228,6 +234,12 @@
     },
     {
       "$ref": "#/$defs/ExplorationUpdate"
+    },
+    {
+      "$ref": "#/$defs/NegotiateReply"
+    },
+    {
+      "$ref": "#/$defs/NegotiationUpdate"
     }
   ],
   "$defs": {
@@ -2234,6 +2246,308 @@
         "reason"
       ],
       "title": "NameRejected",
+      "type": "object"
+    },
+    "NegotiateReply": {
+      "description": "Relay -> the sender of a negotiate. reason when not ok: \"disabled\",\n\"invalid\", \"rate_limited\", \"no_holder\", \"not_holder\", \"self\",\n\"duplicate\", \"limit\", \"too_large\", \"not_found\", \"not_party\", \"closed\",\n\"offline\".",
+      "properties": {
+        "type": {
+          "const": "negotiate_reply",
+          "default": "negotiate_reply",
+          "title": "Type",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "ok": {
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "reason": {
+          "default": "",
+          "title": "Reason",
+          "type": "string"
+        },
+        "thread": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NegotiationThread"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "threads": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/NegotiationThread"
+          },
+          "title": "Threads",
+          "type": "array"
+        },
+        "holders": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Holders",
+          "type": "array"
+        }
+      },
+      "required": [
+        "request_id",
+        "ok"
+      ],
+      "title": "NegotiateReply",
+      "type": "object"
+    },
+    "NegotiateRequest": {
+      "description": "Member -> relay: one negotiation operation. Every request gets exactly\none negotiate_reply with the same request_id.\n\nask: file_path (+ symbols, text, optional to_user_id: one of the file's\nholders; the most recent holder when empty). reply / yield: thread_id\n(+ text), by the thread's to_user only. cancel: thread_id, by its\nfrom_user. list: the open and recent threads the sender is a party to.",
+      "properties": {
+        "type": {
+          "const": "negotiate",
+          "default": "negotiate",
+          "title": "Type",
+          "type": "string"
+        },
+        "request_id": {
+          "maxLength": 128,
+          "title": "Request Id",
+          "type": "string"
+        },
+        "op": {
+          "enum": [
+            "ask",
+            "reply",
+            "yield",
+            "cancel",
+            "list"
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "thread_id": {
+          "default": "",
+          "maxLength": 32,
+          "title": "Thread Id",
+          "type": "string"
+        },
+        "repo_id": {
+          "default": "",
+          "maxLength": 64,
+          "title": "Repo Id",
+          "type": "string"
+        },
+        "file_path": {
+          "default": "",
+          "maxLength": 4096,
+          "title": "File Path",
+          "type": "string"
+        },
+        "symbols": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Symbols",
+          "type": "array"
+        },
+        "text": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Text",
+          "type": "string"
+        },
+        "to_user_id": {
+          "default": "",
+          "maxLength": 64,
+          "title": "To User Id",
+          "type": "string"
+        },
+        "e2e": {
+          "default": "",
+          "maxLength": 262144,
+          "title": "E2E",
+          "type": "string"
+        },
+        "own_names": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "title": "Own Names",
+          "type": "array"
+        }
+      },
+      "required": [
+        "request_id",
+        "op"
+      ],
+      "title": "NegotiateRequest",
+      "type": "object"
+    },
+    "NegotiationThread": {
+      "description": "One request from from_user to to_user about file_path (and symbols),\nand its answer. In an e2e room file_path and symbols are h: hashes,\ntext and reply are empty, and the real values are in e2e (the asker's\n\"negotiate\" envelope: file_path, symbols, text) and reply_e2e (the\nholder's: text).",
+      "properties": {
+        "thread_id": {
+          "title": "Thread Id",
+          "type": "string"
+        },
+        "repo_id": {
+          "default": "",
+          "maxLength": 64,
+          "title": "Repo Id",
+          "type": "string"
+        },
+        "file_path": {
+          "title": "File Path",
+          "type": "string"
+        },
+        "symbols": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Symbols",
+          "type": "array"
+        },
+        "from_user": {
+          "title": "From User",
+          "type": "string"
+        },
+        "from_agent": {
+          "default": "unknown",
+          "enum": [
+            "cursor",
+            "claude-code",
+            "codex",
+            "antigravity",
+            "gemini-cli",
+            "devin",
+            "grok",
+            "aider",
+            "human",
+            "unknown"
+          ],
+          "title": "From Agent",
+          "type": "string"
+        },
+        "to_user": {
+          "title": "To User",
+          "type": "string"
+        },
+        "to_agent": {
+          "default": "unknown",
+          "enum": [
+            "cursor",
+            "claude-code",
+            "codex",
+            "antigravity",
+            "gemini-cli",
+            "devin",
+            "grok",
+            "aider",
+            "human",
+            "unknown"
+          ],
+          "title": "To Agent",
+          "type": "string"
+        },
+        "text": {
+          "default": "",
+          "title": "Text",
+          "type": "string"
+        },
+        "state": {
+          "default": "open",
+          "enum": [
+            "open",
+            "answered",
+            "expired",
+            "cancelled"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "outcome": {
+          "default": "",
+          "enum": [
+            "",
+            "replied",
+            "yielded"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "reply": {
+          "default": "",
+          "title": "Reply",
+          "type": "string"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "number"
+        },
+        "updated_at": {
+          "title": "Updated At",
+          "type": "number"
+        },
+        "expires_at": {
+          "title": "Expires At",
+          "type": "number"
+        },
+        "e2e": {
+          "default": "",
+          "maxLength": 262144,
+          "title": "E2E",
+          "type": "string"
+        },
+        "reply_e2e": {
+          "default": "",
+          "maxLength": 262144,
+          "title": "Reply E2E",
+          "type": "string"
+        },
+        "delivered": {
+          "default": true,
+          "title": "Delivered",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "thread_id",
+        "file_path",
+        "from_user",
+        "to_user",
+        "created_at",
+        "updated_at",
+        "expires_at"
+      ],
+      "title": "NegotiationThread",
+      "type": "object"
+    },
+    "NegotiationUpdate": {
+      "description": "Relay -> both parties of a thread (point to point) and the dashboards\n(feed): the thread was opened, answered, expired or cancelled.",
+      "properties": {
+        "type": {
+          "const": "negotiation_update",
+          "default": "negotiation_update",
+          "title": "Type",
+          "type": "string"
+        },
+        "thread": {
+          "$ref": "#/$defs/NegotiationThread"
+        }
+      },
+      "required": [
+        "thread"
+      ],
+      "title": "NegotiationUpdate",
       "type": "object"
     },
     "Nudge": {

@@ -156,6 +156,7 @@ See [docs/cli.md](docs/cli.md) for every command, flag and configuration option.
 | Prompt blame | [docs/prompt-blame.md](docs/prompt-blame.md) |
 | Notifications and replay | [docs/notifications.md](docs/notifications.md) |
 | Shared exploration memory | [docs/exploration.md](docs/exploration.md) |
+| Agent-to-agent negotiation | [docs/negotiation.md](docs/negotiation.md) |
 | Agent adapters | [docs/adapters.md](docs/adapters.md) |
 | Self-hosting a relay | [docs/self-hosting.md](docs/self-hosting.md) |
 | Security model | [docs/security.md](docs/security.md) |

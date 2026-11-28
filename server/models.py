@@ -1094,6 +1094,102 @@ class QueueReordered(BaseModel):
     e2e: E2EBlob = ""
 
 
+# --- Agent-to-agent negotiation ---------------------------------------------------
+#
+# A member that an edit check blocked or warned (or anyone) asks the member
+# holding a file for something specific: "add a timeout parameter to
+# connect()". The relay routes the request to a holder of that file only,
+# keeps the thread open/answered/expired/cancelled with a short TTL, and
+# sends every change point to point to both parties (and to the dashboards).
+# The holder's daemon shows an open request in its agent's next hook output;
+# the holder replies, or yields the file (the relay lets the asker through
+# the holder's touches and works the file's wait queue). In an e2e room the
+# file path and symbols are h: hashes and the text travels only in e2e blobs.
+
+NegotiationOp = Literal["ask", "reply", "yield", "cancel", "list"]
+NegotiationState = Literal["open", "answered", "expired", "cancelled"]
+NegotiationOutcome = Literal["", "replied", "yielded"]
+# What one request or answer may say: a sentence or two, not a patch.
+NEGOTIATION_TEXT_MAX = 500
+
+
+class NegotiationThread(BaseModel):
+    """One request from from_user to to_user about file_path (and symbols),
+    and its answer. In an e2e room file_path and symbols are h: hashes,
+    text and reply are empty, and the real values are in e2e (the asker's
+    "negotiate" envelope: file_path, symbols, text) and reply_e2e (the
+    holder's: text)."""
+
+    thread_id: str
+    repo_id: RepoId = ""
+    file_path: str
+    symbols: list[str] = []
+    from_user: str
+    from_agent: AgentKind = "unknown"
+    to_user: str
+    to_agent: AgentKind = "unknown"
+    text: str = ""
+    state: NegotiationState = "open"
+    outcome: NegotiationOutcome = ""
+    reply: str = ""
+    created_at: float
+    updated_at: float
+    expires_at: float
+    e2e: E2EBlob = ""
+    reply_e2e: E2EBlob = ""
+    # False when to_user's daemon could not be reached when the request was
+    # made (it still sees it on its next list).
+    delivered: bool = True
+
+
+class NegotiateRequest(BaseModel):
+    """Member -> relay: one negotiation operation. Every request gets exactly
+    one negotiate_reply with the same request_id.
+
+    ask: file_path (+ symbols, text, optional to_user_id: one of the file's
+    holders; the most recent holder when empty). reply / yield: thread_id
+    (+ text), by the thread's to_user only. cancel: thread_id, by its
+    from_user. list: the open and recent threads the sender is a party to."""
+
+    type: Literal["negotiate"] = "negotiate"
+    request_id: str = Field(..., max_length=128)
+    op: NegotiationOp
+    thread_id: str = Field("", max_length=32)
+    repo_id: RepoId = ""
+    file_path: str = Field("", max_length=4096)
+    symbols: list[str] = []
+    text: str = Field("", max_length=NEGOTIATION_TEXT_MAX)
+    to_user_id: str = Field("", max_length=USER_ID_MAX_CHARS)
+    e2e: E2EBlob = ""
+    # ask: every name the sender's daemon speaks under (its agent lanes);
+    # none of them is ever picked as the holder.
+    own_names: list[str] = Field([], max_length=32)
+
+
+class NegotiateReply(BaseModel):
+    """Relay -> the sender of a negotiate. reason when not ok: "disabled",
+    "invalid", "rate_limited", "no_holder", "not_holder", "self",
+    "duplicate", "limit", "too_large", "not_found", "not_party", "closed",
+    "offline"."""
+
+    type: Literal["negotiate_reply"] = "negotiate_reply"
+    request_id: str
+    ok: bool
+    reason: str = ""
+    thread: Optional[NegotiationThread] = None
+    threads: list[NegotiationThread] = []
+    # ask, reason "not_holder" / "no_holder": who does hold the file.
+    holders: list[str] = []
+
+
+class NegotiationUpdate(BaseModel):
+    """Relay -> both parties of a thread (point to point) and the dashboards
+    (feed): the thread was opened, answered, expired or cancelled."""
+
+    type: Literal["negotiation_update"] = "negotiation_update"
+    thread: NegotiationThread
+
+
 class HistoryChunk(BaseModel):
     """Relay -> spectator answer to history_request: kept feed events in
     timestamp order, in chunks; done marks the last chunk."""

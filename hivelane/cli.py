@@ -1998,6 +1998,25 @@ def _format_repo(repo: dict[str, Any]) -> list[str]:
             f"      {mark('info')} {request.get('name', 'someone')} ({request.get('agent', 'unknown')}) "
             f"asks to join: `hivelane room approve {rid}` or `hivelane room deny {rid}`"
         )
+    # Negotiation requests (hivelane/negotiate.py): the place an agent whose
+    # hooks cannot carry context still learns of them.
+    import time
+
+    now = time.time()
+    for thread in repo.get("negotiations") or []:
+        if not isinstance(thread, dict) or thread.get("state") != "open":
+            continue
+        if float(thread.get("expires_at") or 0) <= now:
+            continue
+        tid = thread.get("thread_id", "?")
+        where = thread.get("file_path", "?")
+        if thread.get("incoming"):
+            lines.append(
+                f"      {mark('info')} {thread.get('from_user', '?')} asks about {where}: "
+                f"{thread.get('text') or '(no text)'}: `hivelane reply {tid} '...'` or `hivelane yield {tid}`"
+            )
+        else:
+            lines.append(f"      {mark('info')} waiting for {thread.get('to_user', '?')} to answer your request {tid} about {where}")
     return lines
 
 
@@ -2834,6 +2853,18 @@ def cmd_explore(args: argparse.Namespace) -> int:
     )
 
 
+def cmd_negotiate(args: argparse.Namespace) -> int:
+    """`hivelane ask` / `reply` / `yield` / `requests` (hivelane/negotiate_cli.py)."""
+    from hivelane import negotiate_cli
+
+    port = resolve_port(args.port)
+    return negotiate_cli.cmd_negotiate(
+        args,
+        call=lambda body: _daemon_call(port, "/negotiate", body, timeout=negotiate_cli.REQUEST_TIMEOUT),
+        say=say,
+    )
+
+
 def cmd_wait(args: argparse.Namespace) -> int:
     """Block until FILE is free for this repo's room: 0 when it is (or nothing
     coordinates it), 1 on timeout. Polls the daemon, which asks the relay for
@@ -3083,6 +3114,11 @@ def build_parser() -> argparse.ArgumentParser:
     from hivelane import order_cli
 
     order_cli.register(sub, port_help, cmd_order)
+
+    # `hivelane ask` / `reply` / `yield` / `requests` (hivelane/negotiate_cli.py).
+    from hivelane import negotiate_cli
+
+    negotiate_cli.register(sub, port_help, cmd_negotiate)
 
     doctor = sub.add_parser("doctor", help="check the setup and say how to fix what is wrong")
     doctor.add_argument("--root", default=None, metavar="PATH", help=root_help)

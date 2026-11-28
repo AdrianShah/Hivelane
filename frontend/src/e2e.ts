@@ -36,7 +36,7 @@ export const PBKDF2_ITERATIONS = 600_000;
 export const BLOB_PREFIX = '3.';
 const PAD_MIN = 256;
 const PAD_LINEAR_STEP = 16 * 1024;
-export const ENVELOPE_TYPES = ['activity', 'intent', 'plan', 'edit_check', 'task', 'pending', 'exploration'] as const;
+export const ENVELOPE_TYPES = ['activity', 'intent', 'plan', 'edit_check', 'task', 'pending', 'exploration', 'negotiate'] as const;
 export type EnvelopeType = (typeof ENVELOPE_TYPES)[number];
 
 const NONCE_BYTES = 12;
@@ -522,7 +522,13 @@ export class E2EDecoder {
     const blob = frame.e2e;
     const encrypted = typeof blob === 'string' && blob.length > 0;
     // A task_update carries its blobs on the task and its notes, not the frame.
-    if (!encrypted && frame.type !== 'task_update' && !JSON.stringify(frame).includes('"h:')) return item;
+    if (
+      !encrypted &&
+      frame.type !== 'task_update' &&
+      frame.type !== 'negotiation_update' &&
+      !JSON.stringify(frame).includes('"h:')
+    )
+      return item;
     const envelope = await this.open(blob);
     const locked = encrypted && envelope === null;
     const hidden = this.key ? UNREADABLE_TEXT : LOCKED_TEXT;
@@ -621,6 +627,30 @@ export class E2EDecoder {
         }
         copy.notes = notes;
         out.task = copy;
+        break;
+      }
+      case 'negotiation_update': {
+        // The asker's blob (file_path, symbols, text) and the holder's
+        // (reply text) are on the thread, not the frame.
+        const thread = frame.thread;
+        if (!thread || typeof thread !== 'object') break;
+        const t = thread as Record<string, unknown>;
+        const askBlob = typeof t.e2e === 'string' && t.e2e.length > 0 ? t.e2e : '';
+        const replyBlob = typeof t.reply_e2e === 'string' && t.reply_e2e.length > 0 ? t.reply_e2e : '';
+        const asked = askBlob ? await this.open(askBlob) : null;
+        const answered = replyBlob ? await this.open(replyBlob) : null;
+        const copy: Record<string, unknown> = { ...t, e2e: '', reply_e2e: '' };
+        if (asked) {
+          copy.file_path = typeof asked.file_path === 'string' ? asked.file_path : this.name(String(t.file_path ?? ''));
+          copy.symbols = asStrings(asked.symbols);
+          copy.text = typeof asked.text === 'string' ? asked.text : '';
+        } else {
+          copy.file_path = this.name(String(t.file_path ?? ''));
+          copy.symbols = asStrings(t.symbols).map((s) => this.name(s));
+          if (askBlob) copy.text = hidden;
+        }
+        if (replyBlob) copy.reply = answered && typeof answered.text === 'string' ? answered.text : hidden;
+        out.thread = copy;
         break;
       }
       case 'conflict_alert':

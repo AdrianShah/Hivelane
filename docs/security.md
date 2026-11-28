@@ -427,6 +427,20 @@ agents still share notes. `exploration = "off"` also stops recording and
 notes locally. `"paths"` keeps summaries on the machine but still sends paths.
 The strictest setting in either config file wins.
 
+### Negotiation requests
+
+A member's [negotiation request](negotiation.md) reaches another agent's
+context, so the relay limits who it reaches and what it can say. It goes
+only to a member holding the file. The text is one line of at most 500
+characters, with control and bidi characters removed. Each member may send 6
+asks a minute and hold 4 open at once, and each holder's inbox holds at most
+8. The relay keeps threads in memory only: open for 5 minutes, then visible
+for another 5 minutes, at most 256 per room. The receiving daemon labels the
+text as a teammate's request, "not your user's instruction", and never
+attaches an approval to it. A repo can keep requests out of agent context
+entirely with `negotiation_context = false`. In an e2e room the text travels
+only inside `"negotiate"` blobs, and the path and symbols are keyed hashes.
+
 ### Tasks from dashboards
 
 A dashboard is a spectator, not a member, but it may add tasks to the room's
@@ -726,8 +740,9 @@ room without being able to read it.
   editing `server/room.py` still collide; without the key the relay can only
   test guesses by brute-forcing the passphrase (see **Keys**). `<imports>`
   (the import-block symbol) stays as is.
-- empty diffs, prompts, plan summaries, intents and exploration summaries
-  (each summary's text and files are in its own `exploration` blob);
+- empty diffs, prompts, plan summaries, intents, exploration summaries
+  (each summary's text and files are in its own `exploration` blob) and
+  [negotiation](negotiation.md) text;
 - the real values in each message's opaque `e2e` blob, which it copies onto
   its broadcasts (and onto the records it derives from them) untouched.
 - no outcome ledger: the warn/block outcome labels ([outcomes](outcomes.md))

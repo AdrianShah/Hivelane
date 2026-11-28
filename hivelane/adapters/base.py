@@ -553,6 +553,22 @@ def clean_text(value: Any, limit: int) -> str:
     return text
 
 
+# Model-visible context the daemon attaches to an ack (a teammate's
+# negotiation request or its answer, see hivelane/negotiate.py): room text,
+# so flattened and capped like a reason.
+MAX_CONTEXT_CHARS = 1500
+
+
+def ack_context(ack: Any) -> str:
+    """The ack's `context` as one clean line, or "" (none, or a malformed ack)."""
+    if not isinstance(ack, dict):
+        return ""
+    value = ack.get("context")
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    return clean_text(value, MAX_CONTEXT_CHARS)
+
+
 def shell_path(path: str) -> Optional[str]:
     """`path` as one shell word for a suggested command, or None when it
     cannot be quoted safely for both sh and cmd."""
@@ -1107,6 +1123,10 @@ class Adapter:
     executables: tuple[str, ...] = ()
     config_dirs: tuple[str, ...] = ()  # relative to the home directory
     capabilities: dict[str, bool] = {"can_block": False, "has_intent": False, "has_post_edit": False}
+    # Event kinds whose hook output can carry model-visible context (an ack's
+    # `context`, e.g. a teammate's negotiation request). The daemon only hands
+    # context to these; anything else keeps it for `hivelane status`.
+    context_events: tuple[str, ...] = ()
 
     @property
     def hook_command(self) -> str:

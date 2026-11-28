@@ -7,6 +7,7 @@ import { clockTime, relativeTime } from '../dashboard/people';
 import { formatDuration } from '../dashboard/stats';
 import { rttLabel } from '../dashboard/roomLife';
 import { formatTokens } from '../dashboard/exploration';
+import { threadHeadline, threadList, threadState } from '../dashboard/negotiationReducer';
 import { EditsChart, Sparkline } from './Charts';
 import { LaneRow } from './LaneRow';
 import MergeOrderCard from './MergeOrderCard';
@@ -75,7 +76,7 @@ function railItems(model: V3Model): (ActivityItem & { dot: string })[] {
         ? 'is-live'
         : item.kind === 'leave'
           ? 'is-idle'
-          : item.kind === 'reorder' || item.kind === 'ping'
+          : item.kind === 'reorder' || item.kind === 'ping' || item.kind === 'request'
             ? 'is-wait'
             : 'is-live',
   }));
@@ -111,6 +112,48 @@ export function ActivityRail({ model }: { model: V3Model }) {
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+const THREAD_DOT: Record<string, string> = {
+  open: 'is-wait is-pulse',
+  replied: 'is-live',
+  yielded: 'is-live',
+  expired: 'is-idle',
+  cancelled: 'is-idle',
+};
+
+/** Agent-to-agent requests: who asked whom about which file, and the answer. */
+export function RequestsCard({ model }: { model: V3Model }) {
+  const threads = threadList(model.negotiations ?? {}, model.nowSeconds);
+  if (threads.length === 0) return null;
+  return (
+    <section className="v3-section" aria-labelledby="requests-title">
+      <div className="v3-section__head">
+        <p className="v3-title" id="requests-title">
+          Requests
+        </p>
+        <span className="v3-label">agent to agent</span>
+      </div>
+      <ul className="v3-feed">
+        {threads.map((thread) => {
+          const state = threadState(thread, model.nowSeconds);
+          return (
+            <li key={thread.thread_id}>
+              <span className={`v3-dot ${THREAD_DOT[state] ?? 'is-idle'}`} />
+              <div>
+                <span>{threadHeadline(thread)}</span>
+                {thread.text ? <span className="v3-faint"> “{thread.text}”</span> : null}
+                {thread.reply ? <span> → “{thread.reply}”</span> : null}
+                <time>
+                  {state} · {relativeTime(thread.updated_at, model.nowSeconds)}
+                </time>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }
@@ -281,6 +324,7 @@ export default function DashboardView({ model }: { model: V3Model }) {
       <aside className="v3-rail" aria-label="Room activity">
         <MergeOrderCard model={model} />
         <ActivityRail model={model} />
+        <RequestsCard model={model} />
         <PreventedCard model={model} />
       </aside>
     </div>
