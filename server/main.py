@@ -1281,6 +1281,7 @@ def _activity_update(message: ActivityMessage, caption: Optional[str]) -> Activi
         agent=message.agent,
         repo_id=message.repo_id,
         branch=message.branch,
+        base_commit=message.base_commit[:80],
         e2e=message.e2e,
     )
 

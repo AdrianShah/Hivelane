@@ -1982,6 +1982,9 @@ def _format_repo(repo: dict[str, Any]) -> list[str]:
     waiting = repo.get("awaiting_approval")
     if isinstance(waiting, dict):
         lines.append(f"      {mark('info')} waiting for an owner to approve this join")
+    ghost = repo.get("ghost_merge")
+    if isinstance(ghost, dict):
+        lines.extend(_format_ghost_merge(ghost))
     for request in repo.get("join_requests") or []:
         if not isinstance(request, dict):
             continue
@@ -1990,6 +1993,35 @@ def _format_repo(repo: dict[str, Any]) -> list[str]:
             f"      {mark('info')} {request.get('name', 'someone')} ({request.get('agent', 'unknown')}) "
             f"asks to join: `hivelane room approve {rid}` or `hivelane room deny {rid}`"
         )
+    return lines
+
+
+def _format_ghost_merge(ghost: dict[str, Any]) -> list[str]:
+    """`hivelane status` lines for a repo's ghost merges."""
+    if ghost.get("problem"):
+        return [f"      {mark('warn')} ghost merge off: {ghost['problem']}"]
+    if not ghost.get("enabled"):
+        return []
+    last = _ago(ghost.get("last_round"))
+    head = "ghost merge on" + (f", last rehearsed {last}" if last else ", nothing rehearsed yet")
+    if ghost.get("check") == "untrusted":
+        head += f"; check `{ghost.get('check_command', '')}` not trusted (`hivelane ghost-merge trust`)"
+    elif ghost.get("check_state"):
+        head += f"; check: {ghost['check_state']}"
+    lines = [f"      {mark('info')} {head}"]
+    for finding in ghost.get("findings") or []:
+        if not isinstance(finding, dict):
+            continue
+        files = ", ".join(str(f) for f in (finding.get("files") or [])[:3])
+        kind = {"textual": "conflicts in", "branch": "pushed branch conflicts in", "check": "check fails merged:"}.get(
+            str(finding.get("kind")), "conflicts in"
+        )
+        lines.append(
+            f"      {mark('warn')} {finding.get('peer', '?')}: {kind} {files} ({finding.get('detail', '')})"
+        )
+    unverified = ghost.get("unverified") or []
+    if unverified:
+        lines.append(f"      {mark('info')} {len(unverified)} teammate file(s) could not be rebuilt (edits made outside an agent hook)")
     return lines
 
 
@@ -2479,6 +2511,16 @@ def cmd_githook(args: argparse.Namespace) -> int:
             say(githook.uninstall(root))
     except (RuntimeError, OSError, subprocess.CalledProcessError) as exc:
         raise CommandFailed(f"githook {args.githook_command}: {exc}") from None
+    return 0
+
+
+def cmd_ghost_merge(args: argparse.Namespace) -> int:
+    from hivelane import ghost_merge
+
+    try:
+        say(ghost_merge.trust_command(project_root(args.root), revoke=args.revoke))
+    except (ValueError, OSError) as exc:
+        raise CommandFailed(f"ghost-merge trust: {exc}") from None
     return 0
 
 
@@ -3128,6 +3170,17 @@ def build_parser() -> argparse.ArgumentParser:
     from hivelane import provenance_cli
 
     provenance_cli.register(sub, root_help, project_root, CommandFailed)
+
+    ghost_cmd = sub.add_parser(
+        "ghost-merge", help="rehearse merging teammates' in-flight work (docs/ghost-merge.md)"
+    )
+    ghost_sub = ghost_cmd.add_subparsers(dest="ghost_command", required=True, metavar="ACTION")
+    ghost_trust = ghost_sub.add_parser(
+        "trust", help="allow the check command in this repo's .hivelane.toml to run"
+    )
+    ghost_trust.add_argument("--root", default=None, metavar="PATH", help=root_help)
+    ghost_trust.add_argument("--revoke", action="store_true", help="forget the trusted command")
+    ghost_trust.set_defaults(func=cmd_ghost_merge)
 
     relay_cmd = sub.add_parser(
         "relay",

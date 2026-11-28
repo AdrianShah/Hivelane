@@ -602,6 +602,7 @@ A member's accepted `activity`, broadcast.
 | `agent` | [agent kind](#agent-kinds) | `"unknown"` | The agent behind the member. Labelling only; never used for decisions. |
 | `repo_id` | string (at most 64 chars) | `""` | Opaque repository id; the relay only compares overlaps between equal ids. `""` means unknown and matches only other `""`. |
 | `branch` | string | `""` | Git branch the work is on; `""` if unknown. Different known branches turn a block into a merge-conflict warning. |
+| `base_commit` | string (at most 80 chars) | `""` | The sender's `base_commit`, as sent (a keyed hash in encrypted rooms, where the real one is in the blob). Teammates' daemons use it to rebuild in-flight work for a [ghost merge](ghost-merge.md). Older relays omit it. |
 | `e2e` | string (at most 262,144 chars) | `""` | End-to-end encrypted payload (base64url), copied through untouched; `""` outside [encrypted rooms](#end-to-end-encrypted-rooms). |
 
 ### intent_update

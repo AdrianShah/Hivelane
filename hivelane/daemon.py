@@ -46,6 +46,7 @@ from pydantic import BaseModel, Field, ValidationError
 from websockets.asyncio.client import connect as ws_connect
 
 from hivelane import __version__, auth, crypto, desktop, gitinfo, redact, symbols
+from hivelane import ghost_merge
 from hivelane import pending as pending_work
 from hivelane import provenance
 from hivelane.depgraph import DepTracker
@@ -259,6 +260,9 @@ _LANE_SHORT_NAMES = {"claude-code": "claude", "gemini-cli": "gemini", "antigravi
 # re-sent only every PENDING_REFRESH_SECONDS (the relay keeps it meanwhile).
 PENDING_ENABLED = os.environ.get("HIVELANE_PENDING", "1").strip().lower() not in ("0", "false", "no", "off")
 PENDING_SCAN_SECONDS = 45.0
+# How often the ghost-merge loop looks for due repos (each repo's own
+# interval_seconds bounds how often a round actually runs).
+GHOST_MERGE_TICK = 5.0
 PENDING_EDIT_DELAY = 5.0
 PENDING_REFRESH_SECONDS = 600.0
 
@@ -1205,6 +1209,9 @@ class RoomConnection:
         # from the owner, for the desktop bee and the status line (status()
         # drops it once it is ALERT_FRESH_SECONDS old).
         self.last_alert: Optional[dict[str, Any]] = None
+        # Where teammates' activity goes for a ghost merge (hivelane/ghost_merge.py):
+        # called with (local repo id, opened activity_update).
+        self.ghost_sink: Optional[Any] = None
         # (repo_id, path key) -> a file_released not yet used: {"at", "sessions"}.
         self._released: OrderedDict[tuple[str, str], dict[str, Any]] = OrderedDict()
         # (repo_id, path key) -> the session that last edited it through us,
@@ -1531,7 +1538,11 @@ class RoomConnection:
             while len(self._peer_tasks) > 256:
                 self._peer_tasks.pop(next(iter(self._peer_tasks)))
         if kind == "activity" and isinstance(envelope.get("changes"), list):
-            return {**event, "changes": envelope["changes"], "prompt": envelope.get("prompt")}
+            opened_event = {**event, "changes": envelope["changes"], "prompt": envelope.get("prompt")}
+            for key in ("branch", "base_commit"):
+                if isinstance(envelope.get(key), str):
+                    opened_event[key] = envelope[key]
+            return opened_event
         return event
 
     @property
@@ -2669,6 +2680,11 @@ class RoomConnection:
             return
         at = event.get("timestamp")
         repo_id = self._local_repo_id(str(event.get("repo_id") or ""))
+        if self.ghost_sink is not None:
+            try:
+                self.ghost_sink(repo_id, event)
+            except Exception as exc:  # noqa: BLE001 - bookkeeping must not drop the frame
+                print(f"hivelane: ghost merge could not record activity ({exc!r})", file=sys.stderr)
         for change in event.get("changes") or []:
             if isinstance(change, dict) and change.get("diff") and change.get("file_path"):
                 self.deps.record_peer_diff(
@@ -3339,6 +3355,10 @@ class Daemon:
         self._pending_scanners: dict[Path, pending_work.PendingScanner] = {}
         self._pending_task: Optional[asyncio.Task[None]] = None
         self._pending_due: Optional[float] = None
+        # Ghost merges (hivelane/ghost_merge.py): off unless a repo's
+        # .hivelane.toml turns them on; rounds run in a worker thread.
+        self.ghost = ghost_merge.GhostMerge()
+        self._ghost_task: Optional[asyncio.Task[None]] = None
 
         self._stopping = asyncio.Event()
         self._loop: Optional[asyncio.AbstractEventLoop] = None
@@ -3669,6 +3689,10 @@ class Daemon:
                 {"file_path": rel, "position": queued.get("position", 0)}
                 for (_, rel), queued in conn._queued.items()
             ],
+            # Rehearsed merges with teammates' in-flight work (None: off).
+            "ghost_merge": self.ghost.status_for(
+                (cached_repo_id(root) if root is not None else None) or self._binding_repo_id(binding), root
+            ),
         }
 
     def status(self) -> dict[str, Any]:
@@ -4032,6 +4056,7 @@ class Daemon:
             await conn.close()
 
     def _start_connection(self, conn: RoomConnection) -> None:
+        conn.ghost_sink = self.ghost.record
         task = conn.start()
         if self._default is None or conn is not self._default.connection:
             task.add_done_callback(lambda _t, conn=conn: self._report_fatal(conn))
@@ -4091,6 +4116,7 @@ class Daemon:
         ack = await conn.handle_event(event, binding, own_names=own_names)
         if event.kind == "post_edit":
             self._pending_soon()
+            self.ghost.local_edit()
         elif event.kind == "pre_edit":
             ack = await self._with_pull_note(event, binding, ack)
         return ack
@@ -4103,8 +4129,13 @@ class Daemon:
         if not ack.file_path:
             return ack
         repo_id = await binding.connection.repo_id_for_cwd(event.cwd, binding)
-        note = binding.connection.pull_note(repo_id, ack.file_path)
-        return with_note(ack, note) if note else ack
+        for note in (
+            binding.connection.pull_note(repo_id, ack.file_path),
+            self.ghost.note_for(repo_id, ack.file_path),
+        ):
+            if note:
+                ack = with_note(ack, note)
+        return ack
 
     def _pending_soon(self) -> None:
         """An edit landed: scan for pending work shortly (debounced)."""
@@ -4168,6 +4199,45 @@ class Daemon:
                 raise
             except Exception as exc:  # noqa: BLE001 - keep scanning
                 print(f"hivelane: pending-changes scan failed ({exc!r})", file=sys.stderr)
+
+    async def ghost_merge_round(self, *, force: bool = False) -> int:
+        """One ghost-merge pass over every coordinated repo (each runs only
+        when enabled, due and changed). Returns how many new findings."""
+        found = 0
+        seen: set[Path] = set()
+        for binding in self._all_bindings():
+            conn = binding.connection
+            root = await asyncio.to_thread(self._pending_root, binding)
+            if root is None or root in seen:
+                continue
+            seen.add(root)
+            repo_id = await conn.repo_id_for_cwd(str(root), binding)
+            exclude = [*self._own_names(conn), *conn._self_ids]
+            fresh = await asyncio.to_thread(
+                self.ghost.run_if_due, root, repo_id, exclude=exclude, e2e=conn.e2e_key is not None, force=force
+            )
+            if fresh:
+                found += len(fresh)
+                first = fresh[0]
+                # The desktop bee turns amber, like a live overlap.
+                conn.last_alert = {
+                    "kind": "warn",
+                    "file_path": first.files[0] if first.files else "",
+                    "others": sorted({f.peer for f in fresh})[:8],
+                    "at": time.time(),
+                }
+        return found
+
+    async def _ghost_merge_periodically(self) -> None:
+        await asyncio.to_thread(ghost_merge.sweep_stale_scratch)
+        while True:
+            await asyncio.sleep(GHOST_MERGE_TICK)
+            try:
+                await self.ghost_merge_round()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - keep rehearsing
+                print(f"hivelane: ghost merge failed ({exc!r})", file=sys.stderr)
 
     async def _mirror_plan(self, binding: RepoBinding, conn: RoomConnection, event: NormalizedEvent) -> None:
         """Hand a plan's steps, or an edit made while one is in progress, to
@@ -4536,6 +4606,8 @@ class Daemon:
             self._lane_sweeper = asyncio.create_task(self._sweep_periodically(), name="lanes")
         if self.pending_enabled and self._pending_task is None:
             self._pending_task = asyncio.create_task(self._scan_pending_periodically(), name="pending")
+        if ghost_merge.enabled_by_env() and self._ghost_task is None:
+            self._ghost_task = asyncio.create_task(self._ghost_merge_periodically(), name="ghost-merge")
 
     async def aclose(self) -> None:
         """Graceful stop of the relay side: flush batches, close sockets."""
@@ -4548,6 +4620,9 @@ class Daemon:
         if self._pending_task is not None:
             self._pending_task.cancel()
             self._pending_task = None
+        if self._ghost_task is not None:
+            self._ghost_task.cancel()
+            self._ghost_task = None
         lanes = [lane.conn for lane in self._lanes.values() if lane.owned]
         self._lanes.clear()
         self._primary_holder.clear()

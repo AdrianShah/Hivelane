@@ -264,6 +264,9 @@ class ActivityUpdate(BaseModel):
     agent: AgentKind = "unknown"
     repo_id: RepoId = ""
     branch: str = ""
+    # The sender's HEAD commit, as sent (a keyed hash in e2e rooms); lets
+    # teammates rebuild in-flight work for a ghost merge. "" if unknown.
+    base_commit: str = Field("", max_length=80)
     e2e: E2EBlob = ""
 
 

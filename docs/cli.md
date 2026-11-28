@@ -28,6 +28,7 @@ managing the daemon, or for advanced and scripted use.
 | [`githook`](#hivelane-githook) | Git hooks: pre-commit check against teammates' recent edits, prompt-blame notes on commit. |
 | [`blame`](#hivelane-blame) | Which agent, prompt and task wrote these lines ([prompt blame](prompt-blame.md)). |
 | [`notes`](#hivelane-notes) | Prompt-blame notes: `status`, and an explicit `push` / `fetch`. |
+| [`ghost-merge`](#hivelane-ghost-merge) | Approve the check command a ghost merge runs. |
 | [`task`](#hivelane-task) | The room's shared task list: add, claim, finish (a claimed task reserves its files). |
 
 Global options: `--version` prints `hivelane X.Y.Z`; `-h`/`--help` works on
@@ -582,3 +583,15 @@ Prompt-blame notes live in `refs/notes/hivelane` and stay on this machine.
 excerpts included. `fetch` merges the remote's notes into yours. `status`
 shows the settings in force, the number of edits not committed yet, the
 number of annotated commits, and any hooks that are missing.
+
+## hivelane ghost-merge
+
+```
+hivelane ghost-merge trust [--root PATH] [--revoke]
+```
+
+Approve the `[ghost_merge] check` command in this repo's `.hivelane.toml`,
+exactly as it is written now, so the daemon may run it on a scratch copy of
+your tree with teammates' in-flight changes merged in. A changed command
+needs approving again. `--revoke` forgets the approval. See
+[ghost merge](ghost-merge.md).
