@@ -120,7 +120,7 @@ def targets(command: str, cwd: str = CWD) -> list[str]:
     ],
 )
 def test_write_targets(command: str, expected: list[str]) -> None:
-    assert targets(command) == expected
+    assert targets(command) == [native(e) if e.startswith("/") else e for e in expected]
 
 
 def test_targets_are_absolute_and_normalised() -> None:

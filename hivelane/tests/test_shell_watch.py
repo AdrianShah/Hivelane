@@ -154,7 +154,7 @@ def test_targets_outside_the_repo_ignored_or_directories_are_not_checked(repo: P
             relay.decision[ROOM] = "block"
             daemon = await started(repo, relay, ignore=["*.log"])
             ack = await daemon.handle_event(
-                shell("pre_shell", repo, f"rm -rf src {tmp_path}/elsewhere.py .git/config && echo x > out.log")
+                shell("pre_shell", repo, f"rm -rf src '{tmp_path / 'elsewhere.py'}' .git/config && echo x > out.log")
             )
             checks = relay.of_type(ROOM, "edit_check")
             await daemon.aclose()
