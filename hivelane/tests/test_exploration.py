@@ -26,7 +26,7 @@ def repo(tmp_path: Path) -> Path:
     for index, rel in enumerate(AUTH + ("server/auth/extra.py", "web/app.ts")):
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("x = 1\n" * (40 * (index + 1)))
+        path.write_bytes(b"x = 1\n" * (40 * (index + 1)))  # bytes: 6 a line on Windows too
     return root
 
 
