@@ -50,8 +50,8 @@ def test_install_merges_and_is_idempotent(
 
     assert first["model"] == "opus"
     assert UNRELATED in first["hooks"]["PreToolUse"]
-    # The edit check and the subagent-launch hook.
-    assert len(hivelane_hooks(first["hooks"]["PreToolUse"])) == 2
+    # The edit check, the subagent-launch hook and the shell check.
+    assert len(hivelane_hooks(first["hooks"]["PreToolUse"])) == 3
     assert len(hivelane_hooks(first["hooks"]["PostToolUse"])) == 1
     assert len(hivelane_hooks(first["hooks"]["UserPromptSubmit"])) == 1
 

@@ -60,6 +60,7 @@ _PROJECT_KEYS = (
     "ignore",
     "share_diffs",
     "plan_tasks",
+    "shell_edits",
     "e2e",
     "calibration",
     "calibration_min_samples",
@@ -89,6 +90,13 @@ _ROOM_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _RELAY_SCHEMES = ("ws://", "wss://")
 
 
+# How shell commands are checked (hivelane/shell_watch.py): "warn" before a
+# command that writes a file someone else is editing, "block" it, "observe"
+# (no check, only report what changed), or "off".
+SHELL_EDIT_MODES = ("warn", "block", "observe", "off")
+DEFAULT_SHELL_EDITS = "warn"
+
+
 class ConfigFileError(Exception):
     """A config file exists but cannot be used. Reported, never guessed around."""
 
@@ -110,6 +118,8 @@ class HivelaneConfig:
     share_diffs: bool = True
     # Agents' own plans (a Claude Code todo list) become room tasks.
     plan_tasks: bool = True
+    # Shell commands as edits: one of SHELL_EDIT_MODES.
+    shell_edits: str = DEFAULT_SHELL_EDITS
     # End-to-end encryption (the team's choice: project file only).
     e2e: bool = False
     # Outcome calibration of warnings (docs/outcomes.md): "off", "advisory"
@@ -414,6 +424,11 @@ def _apply(base: dict[str, Any], data: dict[str, Any], path: Path, *, project: b
     share_ledger = _bool(data, "share_ledger", path)
     if share_ledger is not None:
         base["share_ledger"] = share_ledger
+    if "shell_edits" in data:
+        mode = data["shell_edits"]
+        if not isinstance(mode, str) or mode.strip().lower() not in SHELL_EDIT_MODES:
+            raise ConfigFileError(f"{path}: shell_edits must be one of {', '.join(SHELL_EDIT_MODES)}")
+        base["shell_edits"] = mode.strip().lower()
     e2e = _bool(data, "e2e", path)
     if e2e is not None and project:
         base["e2e"] = e2e  # the team's decision, like the room

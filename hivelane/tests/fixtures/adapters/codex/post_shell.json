@@ -1,0 +1,3 @@
+{"payload": {"session_id": "c1", "turn_id": "t1", "cwd": "{tmp}", "hook_event_name": "PostToolUse", "model": "gpt-5-codex", "permission_mode": "default",
+  "tool_name": "Bash", "tool_use_id": "call_7", "tool_input": {"command": "ruff format room.py && git checkout -- docs/old.md"}, "tool_response": "1 file reformatted"},
+ "expect": [{"kind": "post_shell", "tool": "Bash", "call_id": "call_7"}]}

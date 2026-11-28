@@ -454,6 +454,10 @@ hivelane hook uninstall claude-code [--global]
   BeforeAgent/BeforeTool/AfterTool hooks (matching `write_file` and `replace`)
   to `.gemini/settings.json` (`--global`: `~/.gemini/settings.json`). A block
   is returned as `{"decision": "deny"}`; a warn as a `systemMessage`.
+- Every adapter also hooks the agent's shell tool (Claude Code and Codex
+  `Bash`, Gemini CLI `run_shell_command`, Cursor `Shell`), so edits made by
+  shell commands are coordinated too; see
+  [Shell commands](conflict-detection.md#shell-commands).
 
 ## Configuration files
 
@@ -473,6 +477,7 @@ blame_prompts = true          # false: prompt blame keeps no prompt or plan text
 blame_excerpt_chars = 280     # prompt excerpt cap, 0-2000
 calibration = "advisory"      # outcome calibration of warnings: "off", "advisory" or "on" (docs/outcomes.md)
 share_ledger = true           # false: keep the outcome ledger off the room's dashboard
+shell_edits = "warn"          # shell commands: "warn" | "block" | "observe" | "off"
 ```
 
 **`~/.hivelane/config.toml`** (personal; `HIVELANE_HOME` moves the directory)

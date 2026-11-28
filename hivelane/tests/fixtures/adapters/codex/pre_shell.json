@@ -1,0 +1,3 @@
+{"payload": {"session_id": "c1", "turn_id": "t1", "cwd": "{tmp}", "hook_event_name": "PreToolUse", "model": "gpt-5-codex", "permission_mode": "default",
+  "tool_name": "Bash", "tool_use_id": "call_7", "tool_input": {"command": "ruff format room.py && git checkout -- docs/old.md"}},
+ "expect": [{"kind": "pre_shell", "tool": "Bash", "call_id": "call_7", "files": ["{tmp}/room.py", "{tmp}/docs/old.md"]}]}

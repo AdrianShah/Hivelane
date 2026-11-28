@@ -16,7 +16,9 @@ from hivelane.events import EventAck, NormalizedEvent
 
 FIXTURES = Path(__file__).parent / "fixtures" / "adapters"
 AGENTS = adapters.ids()
-REQUIRED_FIXTURES = ("prompt", "pre_edit", "post_edit", "irrelevant_tool", "malformed")
+REQUIRED_FIXTURES = (
+    "prompt", "pre_edit", "post_edit", "irrelevant_tool", "malformed", "pre_shell", "post_shell",
+)
 
 ACKS: dict[str, Any] = {
     "allow": {"decision": "allow", "reason": "", "file_path": None, "others": []},
@@ -121,6 +123,9 @@ def test_normalize_matches_golden(agent: str, name: str, workdir: Path) -> None:
         for key, value in want.items():
             if key == "file_path":
                 assert _norm(event[key]) == _norm(value)
+            elif key == "files" and isinstance(value, list):
+                # Shell targets are native paths (backslashes on Windows).
+                assert [_norm(f) for f in event[key]] == [_norm(f) for f in value], key
             else:
                 assert event[key] == value, key
 
@@ -207,6 +212,36 @@ def test_render_allow_warn_block(agent: str, workdir: Path) -> None:
 
 
 @pytest.mark.parametrize("agent", AGENTS)
+def test_render_shell_like_an_edit(agent: str, workdir: Path) -> None:
+    """A pre_shell ack renders exactly like a pre_edit one: warn reaches the
+    user without approving, block denies (the daemon decides which it is,
+    per `shell_edits`); a post_shell never decides anything."""
+    adapter = adapters.load(agent)
+    payload, _ = load_fixture(agent, "pre_shell", workdir)
+    (event,) = adapter.normalize(payload)
+    warn = adapter.render(event, ACKS["warn"])
+    assert warn.stdout and not _approves(warn) and not _denies(warn)
+    block = adapter.render(event, ACKS["block"])
+    assert _denies(block) if adapter.capabilities["can_block"] else not _approves(block)
+    assert _is_allow(adapter.render(event, ACKS["allow"]))
+    payload, _ = load_fixture(agent, "post_shell", workdir)
+    (post,) = adapter.normalize(payload)
+    for ack in ACKS.values():
+        assert _is_allow(adapter.render(post, ack))
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+def test_shell_payloads_never_carry_output(agent: str, workdir: Path) -> None:
+    """The command's output (tool_response, possibly megabytes) is never sent."""
+    payload, _ = load_fixture(agent, "post_shell", workdir)
+    for key in ("tool_response", "tool_output"):
+        if key in payload:
+            payload[key] = {"stdout": "SECRET-OUTPUT" * 1000}
+    (event,) = adapters.load(agent).normalize(payload)
+    assert "SECRET-OUTPUT" not in json.dumps(event)
+
+
+@pytest.mark.parametrize("agent", AGENTS)
 def test_render_matches_pydantic_ack(agent: str, workdir: Path) -> None:
     """Acks shaped by the daemon's real model render the same as raw dicts."""
     adapter = adapters.load(agent)
@@ -225,8 +260,8 @@ def test_render_never_raises(agent: str, name: str, workdir: Path) -> None:
         for ack in list(ACKS.values()) + GARBAGE_ACKS:
             out = adapter.render(event, ack)
             assert isinstance(out, base.HookOutput)
-            if event.get("kind") != "pre_edit":
-                assert _is_allow(out), "only pre_edit may decide anything"
+            if event.get("kind") not in base.DECIDING_KINDS:
+                assert _is_allow(out), "only pre_edit and pre_shell may decide anything"
         for garbage in GARBAGE_ACKS:
             assert _is_allow(adapter.render(event, garbage)), "malformed acks read as allow"
         notice = adapter.render_notice(event, "Hivelane offline")

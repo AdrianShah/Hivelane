@@ -1,2 +1,2 @@
-{"payload": {"session_id": "g1", "cwd": "{tmp}", "hook_event_name": "BeforeTool", "tool_name": "run_shell_command", "tool_input": {"command": "pytest"}},
+{"payload": {"session_id": "g1", "cwd": "{tmp}", "hook_event_name": "BeforeTool", "tool_name": "run_shell_command", "tool_input": {"command": "ls -la 2>/dev/null; cat room.py"}},
  "expect": []}

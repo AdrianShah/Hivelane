@@ -83,13 +83,14 @@ The event dict fields:
 
 | Field | Meaning |
 |-------|---------|
-| `kind` | `intent` (a prompt), `pre_edit`, `post_edit` or `plan`. |
+| `kind` | `intent` (a prompt), `pre_edit`, `post_edit`, `plan`, or `pre_shell` / `post_shell` around a shell command. |
 | `agent` | Your adapter's id. |
 | `session_id`, `cwd` | The agent's session and working directory. Paths are keyed on the repo root found from `cwd`. |
 | `prompt` | For `intent`: the user's prompt. |
 | `file_path` | For edits: an absolute, normalized path. |
 | `old_content` / `new_content` | The file before a `pre_edit` / after a `post_edit`, read from disk (`base.read_text`), so the daemon can work out which lines and functions change. |
 | `tool` | The agent's tool name, for display. |
+| `command`, `call_id` | For `pre_shell` / `post_shell`: the command line (capped) and the agent's id for the tool call, which pairs the two (`files` holds the likely write targets). |
 | `edit_hints` | Optional, for string-replacement edits: `[{"old", "new"}]` (`base.string_hints`), so the daemon can predict the touched lines before the edit happens. |
 | `summary`, `files`, `symbols` | For `plan`: the plan text and the candidate files and symbols in it (`base.plan_event` fills these in). |
 | `steps`, `plan_partial` | For `plan`: the plan's steps as `[{"content", "status"[, "id"]}]` (status `pending`, `in_progress`, `completed`, `removed`; build them with `base.plan_steps` / `base.plan_step`), which the daemon mirrors as [room tasks](tasks.md#agent-plans). `plan_partial: true` when they update single steps rather than list the whole plan. |
@@ -265,6 +266,15 @@ Adapt the shape to the agent rather than the agent to the shape:
   `passthrough` that prints an explicit allow (see `cursor.py`).
 - An agent that exposes its plan or todo list can return
   `base.plan_event(...)` from the matching hook (see `claude_code.py`).
+- An agent with a shell tool hooks it before and after (PreToolUse and
+  PostToolUse, or the agent's equivalent) and returns
+  `base.shell_event(AGENT, "pre_shell" | "post_shell", session, cwd, command,
+  tool=..., call_id=..., directory=...)`. It parses the command with
+  `hivelane.shell_parse` (lazily imported, so edits never pay for it),
+  returns `None` for a read-only command, and never reads the command's
+  output. `render` treats a `pre_shell` like a `pre_edit`
+  (`base.DECIDING_KINDS`); the daemon decides whether it warns or blocks
+  (see [Shell commands](conflict-detection.md#shell-commands)).
 
 ### 2. Register it
 
@@ -303,7 +313,7 @@ and the events `normalize` must produce:
   names its session something else, as Example Agent does.
 - An empty `expect` means the payload must be ignored.
 
-Five fixtures are required, and you can add more (Codex has
+Seven fixtures are required, and you can add more (Codex has
 `pre_edit_multi.json`):
 
 | Fixture | Payload |
@@ -311,8 +321,10 @@ Five fixtures are required, and you can add more (Codex has
 | `prompt.json` | A prompt submission: one `intent` event. |
 | `pre_edit.json` | An edit about to happen to `{tmp}/room.py`: one `pre_edit` event. The render tests use it. |
 | `post_edit.json` | The same edit after it happened: one `post_edit` event. |
-| `irrelevant_tool.json` | A hook Hivelane ignores (a shell command, a file read): `[]`. |
+| `irrelevant_tool.json` | A hook Hivelane ignores (a read-only shell command such as `ls`, a file read): `[]`. |
 | `malformed.json` | A payload with a broken field (a numeric path, a missing tool input): `[]`. |
+| `pre_shell.json` | A shell command about to run that writes files: one `pre_shell` event, its likely write targets in `files` (absolute). |
+| `post_shell.json` | The same command after it ran: one `post_shell` event. |
 
 Use real payloads captured from the agent whenever you can (run the agent
 with a hook that copies stdin to a file), with anything private removed. The
@@ -333,7 +345,8 @@ Without writing a single adapter-specific test, the suite checks that:
   the daemon's `NormalizedEvent` model, and returns `[]` for garbage input
   (`None`, numbers, strings, another agent's payload);
 - `render` prints nothing for allow, prints a warn that names the peer without
-  approving or denying, denies a block when `can_block` is set (and never
+  approving or denying (for a `pre_shell` too), never decides on a
+  `post_shell`, and never puts the command's output in an event, denies a block when `can_block` is set (and never
   approves it otherwise), renders the daemon's real `EventAck` the same as a
   plain dict, and reads every malformed ack as allow;
 - only `pre_edit` events decide anything, and `render_notice` never denies or
@@ -363,8 +376,9 @@ next to the others in `hivelane/tests/`.
 hivelane hook install example          # writes .example/hooks.json in this repo
 ```
 
-`scripts/bench_hook.py` times one hook invocation from a cold start. It
-builds Claude Code and Codex payloads today; add your agent's pre-edit
+`scripts/bench_hook.py` times one hook invocation from a cold start
+(`--shell` times a shell command's pre-hook, with the daemon's snapshot when
+combined with `--relay`). It builds Claude Code and Codex edit payloads today; add your agent's pre-edit
 payload to its `payload()` function and run it with `--agent example` to
 confirm the new module costs no more than the others.
 

@@ -75,7 +75,15 @@ EVENT_FIELDS: tuple[str, ...] = (
     # steps instead of listing the whole plan.
     "steps",
     "plan_partial",
+    # pre_shell / post_shell: the command (capped at MAX_COMMAND_CHARS) and
+    # the agent's tool call id; the likely write targets go in `files`.
+    "command",
+    "call_id",
 )
+
+# The only event kinds whose ack may decide anything: an agent's edit tool,
+# and a shell command about to run (see shell_event).
+DECIDING_KINDS: tuple[str, ...] = ("pre_edit", "pre_shell")
 
 DECISIONS: tuple[str, ...] = ("allow", "warn", "block")
 STRICTNESS = {"allow": 0, "warn": 1, "block": 2}
@@ -293,6 +301,51 @@ def read_text(path: str) -> Optional[str]:
     if "\r" in text:
         text = text.replace("\r\n", "\n").replace("\r", "\n")
     return text
+
+
+# A shell command is sent up to this long (a heredoc can be huge); its
+# targets are parsed from the whole of it first.
+MAX_COMMAND_CHARS = 4000
+MAX_CALL_ID_CHARS = 128
+
+
+def shell_event(
+    agent: str,
+    kind: str,
+    session_id: str,
+    cwd: str,
+    command: Any,
+    *,
+    tool: Any = None,
+    call_id: Any = None,
+    directory: Any = None,
+    **fields: Any,
+) -> Optional[dict[str, Any]]:
+    """A `pre_shell` / `post_shell` event for one shell tool call, or None
+    when there is no command or hivelane.shell_parse knows it is read-only
+    (`ls`, `git status`, ...), so the commands agents run most cost no
+    daemon round trip. `directory` is where the command runs when the agent
+    says (relative to cwd); likely write targets go in `files`.
+
+    shell_parse is imported here, not at module level: only shell tool
+    calls pay for it."""
+    if not isinstance(command, str) or not command.strip():
+        return None
+    from hivelane import shell_parse
+
+    run_dir = absolute(directory, cwd) if isinstance(directory, str) and directory else cwd
+    targets, read_only = shell_parse.analyze(command, run_dir)
+    if read_only:
+        return None
+    ident = call_id if isinstance(call_id, str) and call_id else None
+    return make_event(
+        agent, kind, session_id, cwd,
+        command=command[:MAX_COMMAND_CHARS],
+        files=targets if kind == "pre_shell" else None,
+        tool=tool if isinstance(tool, str) else None,
+        call_id=ident[:MAX_CALL_ID_CHARS] if ident else None,
+        **fields,
+    )
 
 
 def absolute(path: str, cwd: str) -> str:

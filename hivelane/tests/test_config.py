@@ -407,3 +407,26 @@ def test_invalid_remembered_rooms_table_is_reported(isolated: Path, tmp_path: Pa
     personal('rooms = { abc = { room = "bad/room", relay = "ws://localhost:8000/ws" } }\n')
     with pytest.raises(cfg.ConfigFileError, match="valid room code"):
         cfg.remembered_room("abc")
+
+
+# --- shell_edits -----------------------------------------------------------------
+
+
+def test_shell_edits_defaults_to_warn_and_is_validated(tmp_path: Path) -> None:
+    assert cfg.load_config(tmp_path).shell_edits == "warn"
+    write(tmp_path / cfg.PROJECT_FILE, 'room = "TEAM42"\nshell_edits = "Block"\n')
+    assert cfg.load_config(tmp_path).shell_edits == "block"
+    personal('shell_edits = "observe"\n')
+    assert cfg.load_config(tmp_path).shell_edits == "observe"  # a person may turn it down
+    write(tmp_path / cfg.PROJECT_FILE, 'room = "TEAM42"\nshell_edits = "loud"\n')
+    with pytest.raises(cfg.ConfigFileError, match="shell_edits must be one of"):
+        cfg.load_config(tmp_path)
+
+
+def test_shell_edits_is_written_and_registered(tmp_path: Path) -> None:
+    from hivelane import service
+
+    cfg.write_project_config(tmp_path, room="TEAM42", shell_edits="off")
+    config = cfg.load_config(tmp_path)
+    assert config.shell_edits == "off"
+    assert service.registration(tmp_path, config)["shell_edits"] == "off"

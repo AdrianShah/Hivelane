@@ -1,0 +1,4 @@
+{"payload": {"session_id": "s1", "transcript_path": "/tmp/t.jsonl", "cwd": "{tmp}", "permission_mode": "default", "hook_event_name": "PostToolUse",
+  "tool_name": "Bash", "tool_use_id": "toolu_01", "tool_input": {"command": "sed -i 's/pass/return 1/' room.py && npm run build > build.log 2>&1", "description": "Edit room and build"},
+  "tool_response": {"stdout": "", "stderr": "", "interrupted": false, "isImage": false}},
+ "expect": [{"kind": "post_shell", "tool": "Bash", "call_id": "toolu_01", "files": null}]}

@@ -43,6 +43,14 @@ it does not trip the invalid-response block) and, per the docs, not enforced
 for preToolUse today, so the action proceeds through Cursor's normal flow. If
 Cursor starts enforcing `ask`, the user is prompted: the safe direction.
 
+Shell commands: `preToolUse` with `tool_name` "Shell" carries
+`tool_input.command` (and `working_directory`) plus `tool_use_id`, and
+`postToolUse` (`tool_name`, `tool_input`, `tool_output`, `tool_use_id`,
+observational) follows it. They become `pre_shell` / `post_shell`
+(hivelane/shell_watch.py); `tool_output` is never read. The dedicated
+`beforeShellExecution` is not used: its documented `"ask"` may prompt, so
+hivelane's no-decision answer would interrupt every command.
+
 Can Cursor block an edit before it happens? Yes, via `preToolUse` on the
 agent's Write/Delete tools (there is no dedicated beforeFileEdit event, and
 `afterFileEdit` is observational only). Tab completions and the user's own
@@ -68,6 +76,8 @@ HOOK_COMMAND = "hivelane hook cursor"
 EDIT_TOOLS: tuple[str, ...] = ("Write", "Delete")
 EDIT_MATCHER = "^(" + "|".join(EDIT_TOOLS) + ")$"
 PATH_KEYS: tuple[str, ...] = ("file_path", "path", "target_file")
+SHELL_TOOLS: tuple[str, ...] = ("Shell",)
+SHELL_MATCHER = "^(" + "|".join(SHELL_TOOLS) + ")$"
 
 PRE_TOOL_TIMEOUT = 5
 OTHER_TIMEOUT = 10
@@ -84,7 +94,11 @@ def hook_settings(command: str = HOOK_COMMAND) -> dict[str, list[dict[str, Any]]
     return {
         "beforeSubmitPrompt": [{"command": command, "type": "command", "timeout": OTHER_TIMEOUT}],
         "preToolUse": [
-            {"command": command, "type": "command", "timeout": PRE_TOOL_TIMEOUT, "matcher": EDIT_MATCHER}
+            {"command": command, "type": "command", "timeout": PRE_TOOL_TIMEOUT, "matcher": EDIT_MATCHER},
+            {"command": command, "type": "command", "timeout": PRE_TOOL_TIMEOUT, "matcher": SHELL_MATCHER},
+        ],
+        "postToolUse": [
+            {"command": command, "type": "command", "timeout": OTHER_TIMEOUT, "matcher": SHELL_MATCHER}
         ],
         "afterFileEdit": [{"command": command, "type": "command", "timeout": OTHER_TIMEOUT}],
     }
@@ -145,6 +159,18 @@ def normalize_payload(payload: Any) -> list[dict[str, Any]]:
         if not isinstance(prompt, str) or not prompt.strip():
             return []
         return [base.make_event(AGENT, "intent", session_id, _cwd(payload), prompt=prompt)]
+
+    if event_name in ("preToolUse", "postToolUse") and payload.get("tool_name") in SHELL_TOOLS:
+        tool_input = payload.get("tool_input")
+        if not isinstance(tool_input, dict):
+            return []
+        cwd = _cwd(payload)
+        kind = "pre_shell" if event_name == "preToolUse" else "post_shell"
+        event = base.shell_event(
+            AGENT, kind, session_id, cwd, tool_input.get("command"), tool=payload.get("tool_name"),
+            call_id=payload.get("tool_use_id"), directory=tool_input.get("working_directory"),
+        )
+        return [event] if event is not None else []
 
     if event_name == "preToolUse":
         tool = payload.get("tool_name")
@@ -209,7 +235,7 @@ def _deny(message: str) -> str:
 
 def render_ack(event: dict[str, Any], ack: Any) -> str:
     """Stdout for Cursor; "" means "print the passthrough answer"."""
-    if event.get("kind") != "pre_edit":
+    if event.get("kind") not in base.DECIDING_KINDS:
         return ""
     decision = base.ack_decision(ack)
     if decision == "allow":
@@ -332,13 +358,13 @@ class CursorAdapter(base.JsonHooksAdapter):
         try:
             return base.HookOutput(render_ack(event, ack))
         except Exception:  # noqa: BLE001
-            if event.get("kind") == "pre_edit" and base.ack_decision(ack) == "block":
+            if event.get("kind") in base.DECIDING_KINDS and base.ack_decision(ack) == "block":
                 return base.HookOutput(_deny(base.GENERIC_BLOCK))
             return base.PROCEED
 
     def render_notice(self, event: dict[str, Any], message: str) -> base.HookOutput:
         kind = event.get("kind")
-        if kind == "pre_edit":
+        if kind in base.DECIDING_KINDS:
             return base.HookOutput(hook_json.dumps({"permission": NO_DECISION, "user_message": message}))
         if kind == "intent":
             return base.HookOutput(hook_json.dumps({"continue": True, "user_message": message}))

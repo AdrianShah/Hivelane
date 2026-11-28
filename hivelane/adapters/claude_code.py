@@ -31,7 +31,11 @@ EDIT_MATCHER = "|".join(EDIT_TOOLS)
 # agent's room tasks (hivelane/plan_tasks.py).
 STEP_TOOLS: tuple[str, ...] = ("TaskCreate", "TaskUpdate")
 PLAN_TOOLS: tuple[str, ...] = ("TodoWrite", "ExitPlanMode", *STEP_TOOLS)
-POST_MATCHER = "|".join(EDIT_TOOLS + PLAN_TOOLS)
+# The shell tool: PreToolUse checks its likely write targets and snapshots
+# the tree, PostToolUse reports what changed (hivelane/shell_watch.py).
+SHELL_TOOLS: tuple[str, ...] = ("Bash",)
+SHELL_MATCHER = "|".join(SHELL_TOOLS)
+POST_MATCHER = "|".join(EDIT_TOOLS + PLAN_TOOLS + SHELL_TOOLS)
 # The tool that launches a subagent: "Agent" today, "Task" in older releases.
 # Its PreToolUse yields a `delegate` event carrying the subagent's task, which
 # becomes that subagent's intent on the dashboard.
@@ -66,6 +70,10 @@ def hook_settings(command: str = HOOK_COMMAND) -> dict[str, list[dict[str, Any]]
             {
                 "matcher": DELEGATE_MATCHER,
                 "hooks": [{"type": "command", "command": command, "timeout": OTHER_TIMEOUT}],
+            },
+            {
+                "matcher": SHELL_MATCHER,
+                "hooks": [{"type": "command", "command": command, "timeout": PRE_TOOL_TIMEOUT}],
             },
         ],
         "PostToolUse": [
@@ -248,6 +256,14 @@ def normalize_payload(payload: dict[str, Any]) -> Optional[dict[str, Any]]:
         if event is not None:
             event.update(sub)
         return event
+    if tool in SHELL_TOOLS:
+        # tool_input: {command, description, timeout, run_in_background}.
+        # tool_response (stdout/stderr, possibly huge) is never read.
+        kind = "pre_shell" if event_name == "PreToolUse" else "post_shell"
+        return base.shell_event(
+            AGENT, kind, session_id, cwd, tool_input.get("command"), tool=tool,
+            call_id=payload.get("tool_use_id"), **sub,
+        )
     if tool not in EDIT_TOOLS:
         return None
     file_path = _file_path(tool_input, cwd)
@@ -286,7 +302,7 @@ def render_ack(event: dict[str, Any], ack: Any) -> str:
     """
     if event.get("kind") == "plan":
         return render_plan_ack(ack)
-    if event.get("kind") != "pre_edit":
+    if event.get("kind") not in base.DECIDING_KINDS:
         return ""
     decision = ack_decision(ack)
     if decision == "allow":
@@ -349,7 +365,7 @@ def render_response(event: NormalizedEvent, ack: EventAck) -> str:
 
 # Events whose JSON output Claude Code surfaces to the user via systemMessage
 # without it changing what the agent does next.
-NOTICE_EVENT_KINDS: tuple[str, ...] = ("intent", "pre_edit")
+NOTICE_EVENT_KINDS: tuple[str, ...] = ("intent", "pre_edit", "pre_shell")
 
 
 def render_notice(event: dict[str, Any], message: str) -> str:
@@ -391,7 +407,7 @@ class ClaudeCodeAdapter(base.JsonHooksAdapter):
         try:
             return base.HookOutput(render_ack(event, ack))
         except Exception:  # noqa: BLE001
-            if event.get("kind") == "pre_edit" and base.ack_decision(ack) == "block":
+            if event.get("kind") in base.DECIDING_KINDS and base.ack_decision(ack) == "block":
                 return base.HookOutput(render_ack(event, {"decision": "block", "reason": base.GENERIC_BLOCK}))
             return base.PROCEED
 

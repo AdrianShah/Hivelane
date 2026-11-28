@@ -75,6 +75,21 @@ relay, derived from these knees: [self-hosting.md](self-hosting.md#capacity-limi
   connect, so `hook_fast.CONNECT_TIMEOUT` (0.25 s) is paid on every edit while
   the daemon is down.
 
+Shell commands (`scripts/bench_hook.py --shell --relay`, macOS, Python
+3.14, 2026-11): a write-capable command's pre-hook also waits for the
+daemon's git snapshot, which runs alongside the edit check. Read-only commands
+(`ls`, `git status`, ...) skip the daemon entirely.
+
+| Scenario | p50 | p95 |
+|----------|----:|----:|
+| Edit (`Edit`), real daemon + relay | 49 ms | 54 ms |
+| Shell, fresh tiny repo | 57 ms | 59 ms |
+| Shell, a 500-file repo | 63 ms | 73 ms |
+| Shell, 20,000 files with 400 dirty | 84 ms | 86 ms |
+
+The snapshot is capped at 0.8 s (`shell_watch.SNAPSHOT_TIMEOUT`), and the
+post-hook answers before its own snapshot is taken.
+
 ### 2. Daemon
 
 | Measure | Value |
