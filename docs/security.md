@@ -441,6 +441,20 @@ attaches an approval to it. A repo can keep requests out of agent context
 entirely with `negotiation_context = false`. In an e2e room the text travels
 only inside `"negotiate"` blobs, and the path and symbols are keyed hashes.
 
+By default nothing a teammate sends reaches your agent until you approve
+that message. Each person sets per-teammate trust (`approve`, `partial`,
+`full`) in their personal config only, never in `.hivelane.toml`, which is
+refused if it contains `trust`. A level above `approve` applies only to a
+name the relay **binds**: a member token kept under the same name (with no
+other grant using it), an owner's approval of that join, or the owner token.
+Code-only joins, a first join by invite link and a token used under a new
+name are capped at `approve`. A relay that lies about bindings could lift
+that cap, as it could lie about who is in the room. Approving is
+human-only. There is no MCP tool for it, nothing in hook payloads or from the
+relay can approve, and the CLI demands a person at a terminal. An agent that
+can run arbitrary code as you is outside what Hivelane can stop
+([details](negotiation.md#why-your-agent-cant-approve-for-you)).
+
 ### Tasks from dashboards
 
 A dashboard is a spectator, not a member, but it may add tasks to the room's

@@ -24,11 +24,14 @@ as a teammate's request, never as the user's instruction, and capped.
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 import uuid
 from collections import OrderedDict
 from typing import TYPE_CHECKING, Any, Optional
 
+from hivelane import desktop
+from hivelane.trust import TrustStore
 from hivelane.protocol import (
     NEGOTIATION_TEXT_MAX,
     NegotiateReply,
@@ -39,7 +42,11 @@ from hivelane.protocol import (
 if TYPE_CHECKING:  # pragma: no cover
     from hivelane.daemon import RoomConnection
 
-OPS = ("ask", "reply", "yield", "cancel", "list")
+# Per-thread decisions this daemon made, kept across updates of the thread.
+LOCAL_FLAGS = ("approved", "denied", "routed_answer", "seen_by_agent")
+# Trust levels from the personal config, re-read when it changes.
+TRUST = TrustStore()
+OPS = ("ask", "reply", "yield", "cancel", "list", "decline")
 REPLY_TIMEOUT = 5.0
 # Threads remembered per connection (open ones and recent answers).
 MAX_THREADS = 64
@@ -90,6 +97,45 @@ def answer_context(thread: dict[str, Any]) -> str:
     return f"Hivelane: your request to {holder} about {where} expired unanswered; wait for the file or work elsewhere."
 
 
+# What a structured (partial-trust) note may show of teammate-chosen names:
+# identifier and path characters only, so a "symbol" cannot carry prose.
+_SAFE_NAME = re.compile(r"[^A-Za-z0-9_./:<>$-]")
+
+
+def _safe(name: Any, limit: int = 128) -> str:
+    return _SAFE_NAME.sub("", str(name or ""))[:limit]
+
+
+def structured_context(thread: dict[str, Any], kind: str, *, held_text: bool) -> str:
+    """Who, which file and symbols, and the kind: no free text."""
+    tid = _safe(thread.get("thread_id"), 32)
+    path = _safe(thread.get("file_path"), 512) or "a file"
+    symbols = [_safe(s) for s in thread.get("symbols") or [] if isinstance(s, str) and not s.startswith("h:")]
+    where = f"{path} ({', '.join(s for s in symbols[:4] if s)})" if any(symbols) else path
+    if kind == "ask":
+        sender = _safe(thread.get("from_user"), 64)
+        head = (
+            f"Hivelane request {tid}: teammate {sender} sent a message about {where}"
+            + ("; awaiting your user's approval." if held_text else ".")
+            + f" You may answer with: hivelane reply {tid} 'your answer', or yield the file with: "
+            f"hivelane yield {tid}."
+        )
+        return head
+    sender = _safe(thread.get("to_user"), 64)
+    verb = "yielded" if kind == "yield" else "answered your request about"
+    if kind == "yield":
+        head = f"Hivelane: teammate {sender} yielded {where} to you"
+    else:
+        head = f"Hivelane: teammate {sender} {verb} {where}"
+    return head + ("; their message awaits your user's approval." if held_text else ".")
+
+
+def undelivered_context(thread: dict[str, Any]) -> str:
+    if thread.get("incoming"):
+        return f"Hivelane: your answer to {thread.get('from_user')} about {_where(thread)} was not delivered."
+    return f"Hivelane: your request to {thread.get('to_user')} about {_where(thread)} was not delivered."
+
+
 class NegotiationInbox:
     def __init__(self, conn: "RoomConnection") -> None:
         self.conn = conn
@@ -99,6 +145,10 @@ class NegotiationInbox:
         self._context: OrderedDict[str, tuple[str, str, str, float]] = OrderedDict()
         # thread_id -> the agent session that asked (when one did).
         self._asked_by: OrderedDict[str, str] = OrderedDict()
+        # thread_id -> a teammate message waiting for the user's approval.
+        self.held: OrderedDict[str, dict[str, Any]] = OrderedDict()
+        # How many held messages the agent has been told exist (count only).
+        self._notified = 0
 
     # --- sending ---------------------------------------------------------------
 
@@ -161,7 +211,9 @@ class NegotiationInbox:
             if op in ("reply", "yield"):
                 # Answered: the request no longer needs to reach our agent.
                 self._context.pop(thread["thread_id"], None)
-        answer["threads"] = [self._remember(t) for t in reply.threads]
+                self._drop_held(thread["thread_id"])
+            answer["thread"] = self.public(thread)
+        answer["threads"] = [self.public(self._remember(t)) for t in reply.threads]
         return answer
 
     def seal(self, key: Any, message: NegotiateRequest) -> NegotiateRequest:
@@ -241,14 +293,34 @@ class NegotiationInbox:
 
     def _remember(self, thread: NegotiationThread) -> dict[str, Any]:
         plain = self._open(thread)
-        self.threads.pop(thread.thread_id, None)
+        previous = self.threads.pop(thread.thread_id, None) or {}
+        # What this daemon decided about it survives a re-sent update.
+        for flag in LOCAL_FLAGS:
+            if flag in previous:
+                plain[flag] = previous[flag]
         self.threads[thread.thread_id] = plain
         while len(self.threads) > MAX_THREADS:
             old, _ = self.threads.popitem(last=False)
             self._context.pop(old, None)
         return plain
 
+    def _level(self, sender: str, bound: bool) -> str:
+        conn = self.conn
+        return TRUST.level(conn.server, conn.room, sender, bound)
+
+    def _answer_session(self, tid: str, key: tuple[str, str]) -> str:
+        session = self._asked_by.get(tid) or ""
+        if session:
+            return session
+        queued = self.conn._queued.get(key)
+        sessions = sorted(queued["sessions"]) if queued and queued.get("sessions") else []
+        return sessions[0] if len(sessions) == 1 else ANY
+
     def on_update(self, thread: NegotiationThread) -> None:
+        """Route a thread change: teammate content to the agent only as far
+        as the sender's trust level allows (hivelane/trust.py), the rest held
+        for the user's approval; relay-made notes (expired, not delivered)
+        carry no teammate text and go straight through."""
         plain = self._remember(thread)
         tid = thread.thread_id
         now = time.time()
@@ -256,25 +328,130 @@ class NegotiationInbox:
         repo = plain["repo_id"]
         key = (repo, plain["file_path"])
         if plain["incoming"]:
-            if thread.state == "open":
-                session = conn._last_editor.get(key) or ANY
-                self._put(tid, session, repo, incoming_context(plain, now), now)
-                print(
-                    f"hivelane: room {conn.room}: {thread.from_user} asks about {_where(plain)}: "
-                    f"{plain.get('text') or '(no text)'} (hivelane reply/yield {tid})"
-                )
-            else:
-                # Answered by us, cancelled or expired: nothing left to tell.
+            if thread.state != "open":
+                # Answered by us, cancelled, expired or declined: nothing left.
                 self._context.pop(tid, None)
+                self._drop_held(tid)
+                if thread.reply_undelivered:
+                    session = conn._last_editor.get(key) or ANY
+                    self._put(tid, session, repo, undelivered_context(plain), now)
+                return
+            if tid in self.held or plain.get("approved"):
+                return  # a re-sent update of a message already routed
+            session = conn._last_editor.get(key) or ANY
+            level = self._level(thread.from_user, thread.from_bound)
+            self._route(plain, "ask", thread.from_user, level, thread.from_bound, session, now)
             return
-        if thread.state in ("answered", "expired"):
-            session = self._asked_by.get(tid) or ""
-            if not session:
-                queued = conn._queued.get(key)
-                sessions = sorted(queued["sessions"]) if queued and queued.get("sessions") else []
-                session = sessions[0] if len(sessions) == 1 else ANY
-            self._put(tid, session, repo, answer_context(plain), now)
-            print(f"hivelane: room {conn.room}: {answer_context(plain)}")
+        if thread.state == "answered":
+            if tid in self.held or plain.get("approved") or plain.get("routed_answer"):
+                return
+            plain["routed_answer"] = True
+            session = self._answer_session(tid, key)
+            kind = "yield" if thread.outcome == "yielded" else "reply"
+            level = self._level(thread.to_user, thread.to_bound)
+            self._route(plain, kind, thread.to_user, level, thread.to_bound, session, now)
+        elif thread.state in ("expired", "undelivered"):
+            session = self._answer_session(tid, key)
+            note = answer_context(plain) if thread.state == "expired" else undelivered_context(plain)
+            self._put(tid, session, repo, note, now)
+            print(f"hivelane: room {conn.room}: {note}")
+
+    def _route(
+        self, plain: dict[str, Any], kind: str, sender: str, level: str, bound: bool, session: str, now: float
+    ) -> None:
+        tid = plain["thread_id"]
+        conn = self.conn
+        repo = plain["repo_id"]
+        full = incoming_context(plain, now) if kind == "ask" else answer_context(plain)
+        has_text = bool(plain.get("text") if kind == "ask" else plain.get("reply"))
+        if level == "full":
+            self._put(tid, session, repo, full, now)
+            print(f"hivelane: room {conn.room}: {full}")
+            return
+        if level == "partial":
+            self._put(tid, session, repo, structured_context(plain, kind, held_text=has_text), now)
+            if not has_text:
+                return
+        self.held[tid] = {
+            "thread_id": tid,
+            "kind": kind,
+            "sender": sender,
+            "level": level,
+            "bound": bound,
+            "session": session,
+            "repo": repo,
+            "at": now,
+        }
+        while len(self.held) > MAX_THREADS:
+            self.held.popitem(last=False)
+        print(f"hivelane: room {conn.room}: a teammate's message awaits your approval (hivelane requests)")
+        try:
+            desktop.notify(f"Hivelane · {conn.room}", "A teammate's message awaits your approval: hivelane requests")
+        except Exception:  # noqa: BLE001 - a notification is never worth failing over
+            pass
+
+    def _drop_held(self, tid: str) -> None:
+        if self.held.pop(tid, None) is not None:
+            self._notified = min(self._notified, len(self.held))
+
+    # --- the user's decisions (never reachable from the agent: see docs) ------
+
+    def pending(self) -> list[dict[str, Any]]:
+        """Held messages with their content, for the person deciding
+        (`hivelane requests approve`, on a terminal). Never in status()."""
+        shown = []
+        for tid, held in reversed(self.held.items()):
+            thread = self.threads.get(tid) or {}
+            shown.append({**held, "file_path": thread.get("file_path"), "symbols": thread.get("symbols") or [],
+                          "text": thread.get("text") if held["kind"] == "ask" else thread.get("reply"),
+                          "state": thread.get("state"), "expires_at": thread.get("expires_at")})
+        return shown
+
+    def approve(self, tid: str, now: Optional[float] = None) -> Optional[dict[str, Any]]:
+        """Pass a held message to the agent's next hook response."""
+        held = self.held.pop(tid, None)
+        thread = self.threads.get(tid)
+        if held is None or thread is None:
+            return None
+        now = time.time() if now is None else now
+        thread["approved"] = True
+        text = incoming_context(thread, now) if held["kind"] == "ask" else answer_context(thread)
+        self._put(tid, held["session"], held["repo"], text, now)
+        self._notified = min(self._notified, len(self.held))
+        return self.public(thread)
+
+    async def deny(self, tid: str) -> Optional[dict[str, Any]]:
+        """Drop a held message; the sender only hears it was not delivered."""
+        held = self.held.pop(tid, None)
+        if held is None:
+            return None
+        self._context.pop(tid, None)
+        self._notified = min(self._notified, len(self.held))
+        thread = self.threads.get(tid) or {"thread_id": tid}
+        thread["denied"] = True
+        answer = await self.request("decline", thread_id=tid)
+        return {"thread": self.public(thread), "sender_told": bool(answer.get("ok"))}
+
+    def public(self, thread: dict[str, Any]) -> dict[str, Any]:
+        """thread as the agent may see it (CLI and MCP output reach the
+        agent): a held message's text is blanked, and one held at approve
+        shows nothing but that it is held."""
+        held = self.held.get(thread.get("thread_id", ""))
+        if held is None:
+            return dict(thread)
+        if held["level"] == "partial":
+            out = dict(thread)
+            out["text" if held["kind"] == "ask" else "reply"] = ""
+            out["held"] = "text"
+            return out
+        return {
+            "thread_id": thread.get("thread_id"),
+            "incoming": thread.get("incoming"),
+            "state": thread.get("state"),
+            "expires_at": thread.get("expires_at"),
+            "updated_at": thread.get("updated_at"),
+            "held": "message",
+        }
 
     def _put(self, tid: str, session: str, repo: str, text: str, now: float) -> None:
         self._context.pop(tid, None)
@@ -282,12 +459,23 @@ class NegotiationInbox:
         while len(self._context) > MAX_THREADS:
             self._context.popitem(last=False)
 
+    def has_context(self) -> bool:
+        return bool(self._context) or len(self.held) > self._notified
+
     def take_context(self, session_id: str, repo_id: str, now: Optional[float] = None) -> str:
-        """Context for session_id's hook ack (used up), "" when none."""
-        if not self._context:
+        """Context for session_id's hook ack (used up), "" when none. Held
+        messages add only a content-free count, once per new message."""
+        if not self.has_context():
             return ""
         now = time.time() if now is None else now
         taken: list[str] = []
+        if len(self.held) > self._notified:
+            self._notified = len(self.held)
+            count = len(self.held)
+            taken.append(
+                f"Hivelane: {count} message{'s' if count != 1 else ''} from teammates await{'s' if count == 1 else ''} "
+                "your user's approval before you can see them; tell your user (they can run: hivelane requests)."
+            )
         for tid, (session, repo, text, made_at) in list(self._context.items()):
             if repo and repo_id and repo != repo_id:
                 continue
@@ -312,5 +500,5 @@ class NegotiationInbox:
         for thread in reversed(self.threads.values()):
             if thread.get("state") == "open" and now >= float(thread.get("expires_at") or 0):
                 thread = {**thread, "state": "expired"}
-            shown.append(thread)
+            shown.append(self.public(thread))
         return shown[:20]

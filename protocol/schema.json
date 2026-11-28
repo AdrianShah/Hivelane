@@ -2306,7 +2306,7 @@
       "type": "object"
     },
     "NegotiateRequest": {
-      "description": "Member -> relay: one negotiation operation. Every request gets exactly\none negotiate_reply with the same request_id.\n\nask: file_path (+ symbols, text, optional to_user_id: one of the file's\nholders; the most recent holder when empty). reply / yield: thread_id\n(+ text), by the thread's to_user only. cancel: thread_id, by its\nfrom_user. list: the open and recent threads the sender is a party to.",
+      "description": "Member -> relay: one negotiation operation. Every request gets exactly\none negotiate_reply with the same request_id.\n\nask: file_path (+ symbols, text, optional to_user_id: one of the file's\nholders; the most recent holder when empty). reply / yield: thread_id\n(+ text), by the thread's to_user only. cancel: thread_id, by its\nfrom_user. list: the open and recent threads the sender is a party to.\ndecline: thread_id; the recipient's user would not pass the latest\nmessage to its agent (an open ask by to_user: state \"undelivered\"; an\nanswer by from_user: reply_undelivered). The other party only learns\nthat it was not delivered.",
       "properties": {
         "type": {
           "const": "negotiate",
@@ -2325,7 +2325,8 @@
             "reply",
             "yield",
             "cancel",
-            "list"
+            "list",
+            "decline"
           ],
           "title": "Op",
           "type": "string"
@@ -2469,7 +2470,8 @@
             "open",
             "answered",
             "expired",
-            "cancelled"
+            "cancelled",
+            "undelivered"
           ],
           "title": "State",
           "type": "string"
@@ -2516,6 +2518,21 @@
         "delivered": {
           "default": true,
           "title": "Delivered",
+          "type": "boolean"
+        },
+        "from_bound": {
+          "default": false,
+          "title": "From Bound",
+          "type": "boolean"
+        },
+        "to_bound": {
+          "default": false,
+          "title": "To Bound",
+          "type": "boolean"
+        },
+        "reply_undelivered": {
+          "default": false,
+          "title": "Reply Undelivered",
           "type": "boolean"
         }
       },
@@ -4015,6 +4032,11 @@
           "maxLength": 48,
           "title": "Worktree",
           "type": "string"
+        },
+        "name_bound": {
+          "default": false,
+          "title": "Name Bound",
+          "type": "boolean"
         }
       },
       "required": [

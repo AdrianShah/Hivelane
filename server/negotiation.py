@@ -276,6 +276,29 @@ class NegotiationBoard:
         self._threads.move_to_end(thread_id)
         return thread
 
+    def decline(self, thread_id: str, user_id: str, now: float) -> NegotiationThread:
+        """user_id's user would not pass the latest message to its agent: an
+        open ask (by its to_user) becomes "undelivered", an answer (by its
+        from_user) is marked reply_undelivered. No reason is kept."""
+        thread = self._threads.get(thread_id)
+        if thread is None:
+            raise NegotiationError("not_found")
+        if thread.state == "open" and thread.to_user == user_id:
+            thread.state = "undelivered"
+        elif thread.state == "answered" and thread.from_user == user_id:
+            if thread.reply_undelivered:
+                raise NegotiationError("closed")
+            thread.reply_undelivered = True
+        elif user_id in (thread.from_user, thread.to_user):
+            raise NegotiationError("closed")
+        else:
+            raise NegotiationError("not_party")
+        if not self._bucket(self._answer_buckets, user_id, ANSWERS_PER_MINUTE).take():
+            raise NegotiationError("rate_limited")
+        thread.updated_at = now
+        self._threads.move_to_end(thread_id)
+        return thread
+
     def cancel(self, thread_id: str, asker: str, now: float) -> NegotiationThread:
         thread = self._party_thread(thread_id, asker, "asker")
         thread.state = "cancelled"
@@ -400,6 +423,8 @@ async def handle(room: "Room", socket: "WebSocket", user_id: str, raw: dict) -> 
                     thread.repo_id, thread.file_path, user_id, thread.from_user, now, e2e=thread.e2e
                 )
                 log.debug("%s yielded a file to %s (position %s)", user_id, thread.from_user, position)
+        elif message.op == "decline":
+            thread = board.decline(message.thread_id, user_id, now)
         else:  # cancel
             thread = board.cancel(message.thread_id, user_id, now)
     except NegotiationError as refusal:
@@ -458,7 +483,7 @@ def _ask(
         target = holders[0]
     else:
         raise NegotiationError("no_holder")
-    return board.ask(
+    thread = board.ask(
         user_id,
         room.member_agent(user_id),
         target,
@@ -470,3 +495,6 @@ def _ask(
         text=text,
         e2e=message.e2e,
     )
+    thread.from_bound = room.is_name_bound(user_id)
+    thread.to_bound = room.is_name_bound(target)
+    return thread

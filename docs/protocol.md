@@ -619,8 +619,8 @@ in their catch-up.
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `request_id` | string (at most 128 chars) | required | Client-chosen id, echoed in the reply. |
-| `op` | `"ask"`, `"reply"`, `"yield"`, `"cancel"`, `"list"` | required | What to do. |
-| `thread_id` | string (at most 32 chars) | `""` | `reply`, `yield`, `cancel`: the thread. |
+| `op` | `"ask"`, `"reply"`, `"yield"`, `"cancel"`, `"list"`, `"decline"` | required | What to do. |
+| `thread_id` | string (at most 32 chars) | `""` | `reply`, `yield`, `cancel`, `decline`: the thread. |
 | `repo_id` | string (at most 64 chars) | `""` | `ask`: opaque repository id; holders are found only among equal ids. |
 | `file_path` | string | `""` | `ask`: the file, repo-relative (a keyed hash in an encrypted room). |
 | `symbols` | string[] | `[]` | `ask`: what the request is about. The relay keeps 8, each at most 128 chars. |
@@ -638,10 +638,18 @@ of the file pass the yielder's touches (they still warn) for 60 s, or the
 block window if that is longer. It also drops the yielder's claim and puts
 the asker in the file's [wait queue](#wait-queues), which releases the file to
 the asker once no one else holds it. A yield never overrides other members.
-`list` returns the threads the sender is a party to.
+`list` returns the threads the sender is a party to. `decline` means the
+recipient's person would not pass the latest message to their agent. On an
+open ask, sent by its `to_user`, the thread becomes `undelivered`. On an
+answer, sent by its `from_user`, `reply_undelivered` is set. The other party
+learns only that the message was not delivered. Delivering a message to an
+agent is decided by the recipient's daemon and its person
+([Trust and approval](negotiation.md#trust-and-approval)). The relay never
+carries an approval.
 
 Threads are `open` until answered (`state: "answered"`, `outcome`
-`"replied"` or `"yielded"`), cancelled, or `expired`. A thread expires when
+`"replied"` or `"yielded"`), cancelled, declined (`undelivered`) or
+`expired`. A thread expires when
 its TTL passes (300 s, `HIVELANE_NEGOTIATION_TTL_SECONDS`) or when either
 party leaves. A closed thread is kept for one more TTL, then forgotten.
 
@@ -947,6 +955,7 @@ Membership changes, broadcast. A joining member also receives a
 |-------|------|---------|-------------|
 | `user_id` | string | required | The member who joined (or, in catch-up, who is already here). |
 | `agent` | [agent kind](#agent-kinds) | `"unknown"` | The agent behind the member. Labelling only; never used for decisions. |
+| `name_bound` | boolean | `false` | The member's name is bound to a stable identity in this room. That means a member token used under the name its grant last had (and no other grant uses it), an owner's approval of this join, or the owner token (with no grant using the name). Daemons apply per-teammate [negotiation trust](negotiation.md#trust-needs-a-bound-name) only to bound names. |
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -1159,13 +1168,15 @@ dashboards as a feed event.
 | `from_user`, `from_agent` | string, [agent kind](#agent-kinds) | required, `"unknown"` | The asker. |
 | `to_user`, `to_agent` | string, [agent kind](#agent-kinds) | required, `"unknown"` | The holder asked. |
 | `text` | string | `""` | The request (`""` in an e2e room). |
-| `state` | `"open"`, `"answered"`, `"expired"`, `"cancelled"` | `"open"` | |
+| `state` | `"open"`, `"answered"`, `"expired"`, `"cancelled"`, `"undelivered"` | `"open"` | |
 | `outcome` | `""`, `"replied"`, `"yielded"` | `""` | How an answered thread was answered. |
 | `reply` | string | `""` | The holder's answer (`""` in an e2e room). |
 | `created_at`, `updated_at`, `expires_at` | number | required | Unix seconds. |
 | `e2e` | string | `""` | The asker's `"negotiate"` blob. |
 | `reply_e2e` | string | `""` | The holder's `"negotiate"` blob. |
 | `delivered` | boolean | `true` | `false` when the holder could not be reached when asked. |
+| `from_bound`, `to_bound` | boolean | `false` | Whether each party's name is bound (see `user_joined.name_bound`) when asked. |
+| `reply_undelivered` | boolean | `false` | The asker's person declined to pass the answer to their agent. |
 
 ### history_chunk
 

@@ -62,5 +62,6 @@ export function threadActivity(thread: NegotiationThread, nowSeconds: number): s
   if (state === 'yielded') return `${thread.to_user} yielded ${thread.file_path} to ${thread.from_user}`;
   if (state === 'replied') return `${thread.to_user} answered ${thread.from_user} about ${thread.file_path}`;
   if (state === 'cancelled') return `${thread.from_user} withdrew a request about ${thread.file_path}`;
+  if (state === 'undelivered') return `${thread.from_user}'s request to ${thread.to_user} was not delivered`;
   return `${thread.from_user}'s request to ${thread.to_user} expired`;
 }

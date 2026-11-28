@@ -67,4 +67,5 @@ test('states, order and labels', () => {
     threadActivity(thread('a', { state: 'answered', outcome: 'yielded' }), T0),
     'ana yielded net/client.py to ben',
   );
+  assert.equal(threadActivity(thread('a', { state: 'undelivered' }), T0), "ben's request to ana was not delivered");
 });

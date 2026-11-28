@@ -64,3 +64,27 @@ def test_check_file_shows_context(stub: StubDaemon, tmp_path: Path) -> None:  # 
     stub.ack = {"decision": "allow", "others": [], "context": "Hivelane request abcd from sam: timeout please"}
     text = call(server, "check_file", {"path": "a.py"})["content"][0]["text"]
     assert text.startswith("OK") and "Hivelane request abcd" in text
+
+
+def test_the_mcp_server_offers_no_way_to_approve_deny_or_trust(stub: StubDaemon, tmp_path: Path) -> None:  # noqa: F811
+    names = {tool["name"] for tool in mcp_server.TOOLS}
+    server = server_for(stub, tmp_path)
+    assert names == set(server.handlers)
+    for name in names:
+        assert not any(word in name for word in ("approve", "deny", "trust", "decide"))
+    # Nor does any tool reach the daemon's approvals endpoint.
+    source = Path(mcp_server.__file__).read_text(encoding="utf-8")
+    assert "/approvals" not in source and "set_level" not in source
+    # An agent asking for an approval tool by name gets nothing.
+    from hivelane.tests.test_fallbacks import rpc
+
+    [reply] = rpc(server, [{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                            "params": {"name": "approve_request", "arguments": {"request_id": "x"}}}])
+    assert reply["error"]["code"] == -32602
+
+
+def test_held_messages_show_only_as_a_count(stub: StubDaemon, tmp_path: Path) -> None:  # noqa: F811
+    server = server_for(stub, tmp_path)
+    stub.ack = {"ok": True, "threads": [{"thread_id": "abcd", "incoming": True, "state": "open", "held": "message"}]}
+    text = call(server, "list_requests")["content"][0]["text"]
+    assert text == "1 message from teammates awaits your user's approval; ask your user to review them (hivelane requests)."

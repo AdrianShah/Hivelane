@@ -81,6 +81,7 @@ _PERSONAL_KEYS = (
     "invite_secrets",
     "member_tokens",
     "rooms",
+    "trust",
 )
 # Secrets: personal file only. One found in the committed project file has
 # already leaked to everyone with the repo, so it is an error, not ignored.
@@ -384,6 +385,13 @@ def _apply(base: dict[str, Any], data: dict[str, Any], path: Path, *, project: b
                 f"{path}: {', '.join(leaked)} must never be in the committed project file "
                 f"(anyone with the repo can read it). Remove it, rotate the secret, and keep it "
                 f"in {personal_config_path()} or the {ROOM_KEY_ENV} environment variable instead"
+            )
+        if "trust" in data:
+            # Whom you trust is yours to decide, never a repository's.
+            raise ConfigFileError(
+                f"{path}: trust must never be in the committed project file: a repository "
+                f"cannot decide whose messages reach your agent. Remove it, and set levels "
+                f"with `hivelane trust NAME LEVEL` (kept in {personal_config_path()})"
             )
     for key in ("room", "relay", "name", "agent"):
         if key in data:

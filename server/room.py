@@ -794,6 +794,8 @@ class Room:
         # asker) -> {holder: until when}; the holder's touches of the file
         # stop blocking the asker, nobody else's do.
         self._yields: dict[tuple[str, str, str], dict[str, float]] = {}
+        # Members whose name is bound to a stable identity (set_name_bound).
+        self._bound_names: set[str] = set()
         self.negotiations = NegotiationBoard()
         # (user_id, repo_id) -> that member's unpushed files (record_pending),
         # least recently reported first: the eviction order for the bounds.
@@ -848,7 +850,33 @@ class Room:
         self._members[user_id] = socket
         self._member_agents[user_id] = agent
         self._member_meta[user_id] = {k: v for k, v in (meta or {}).items() if v}
+        self._bound_names.discard(user_id)
         self.ever_joined = True
+
+    def set_name_bound(self, user_id: str, bound: bool) -> None:
+        """Record whether user_id's name is bound to who it is (see
+        name_binding in server/main.py); negotiation threads carry it so
+        each daemon can cap its trust in names the relay cannot vouch for."""
+        if bound and user_id in self._members:
+            self._bound_names.add(user_id)
+        else:
+            self._bound_names.discard(user_id)
+
+    def is_name_bound(self, user_id: str) -> bool:
+        return user_id in self._bound_names
+
+    def grant_name(self, member_id: str) -> Optional[str]:
+        """The name a remembered member's grant was last used under."""
+        grant = self._remembered.get(member_id)
+        name = grant.get("name") if grant else None
+        return name if isinstance(name, str) else None
+
+    def name_has_grant(self, name: str, *, exclude: str = "") -> bool:
+        """True when some remembered grant (other than exclude) uses name."""
+        return any(
+            member_id != exclude and grant.get("name") == name
+            for member_id, grant in self._remembered.items()
+        )
 
     def member_agent(self, user_id: str) -> AgentKind:
         return self._member_agents.get(user_id, "unknown")
@@ -898,6 +926,7 @@ class Room:
             if self._members.get(user_id) is not socket:
                 return False
         current = self._members.pop(user_id, None)
+        self._bound_names.discard(user_id)
         if current is not None:
             self._owner_sockets.discard(current)
             self._socket_grants.pop(current, None)

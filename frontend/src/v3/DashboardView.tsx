@@ -122,6 +122,7 @@ const THREAD_DOT: Record<string, string> = {
   yielded: 'is-live',
   expired: 'is-idle',
   cancelled: 'is-idle',
+  undelivered: 'is-idle',
 };
 
 /** Agent-to-agent requests: who asked whom about which file, and the answer. */

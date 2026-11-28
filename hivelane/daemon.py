@@ -1258,6 +1258,8 @@ class RoomConnection:
         self._pull_hinted: set[tuple[str, str]] = set()
         # Agent-to-agent negotiation threads (hivelane/negotiate.py).
         self.negotiation = NegotiationInbox(self)
+        # Teammate name -> whether the relay binds it (user_joined.name_bound).
+        self.peer_bound: dict[str, bool] = {}
 
     @property
     def ws_url(self) -> str:
@@ -2829,6 +2831,10 @@ class RoomConnection:
             return
         if user_id and user_id not in self._self_ids:
             self._peers.add(user_id)
+            if event.get("type") == "user_joined":
+                # Whether the relay binds the name (hivelane/trust.py caps
+                # trust for names it does not).
+                self.peer_bound[user_id] = event.get("name_bound") is True
         users = event.get("users")
         for other in users if isinstance(users, list) else []:
             if isinstance(other, str) and other and other not in self._self_ids:
@@ -3336,6 +3342,17 @@ class NegotiateOp(BaseModel):
     session_id: str = Field(default="", max_length=256)
 
 
+class ApprovalOp(BaseModel):
+    """POST /approvals body (`hivelane requests approve|deny`, `hivelane
+    trust --list`): the user's decisions about held negotiation messages.
+    Deliberately not in the MCP server (hivelane/mcp_server.py) and never
+    taken from hook payloads or the relay; see docs/negotiation.md."""
+
+    cwd: str
+    op: str
+    thread_id: str = Field(default="", max_length=32)
+
+
 class WaitRequest(BaseModel):
     """POST /wait body (`hivelane wait`): wait up to timeout seconds for
     file_path (absolute, cwd-relative, or repo-relative) to be free."""
@@ -3779,6 +3796,11 @@ class Daemon:
             _reject_cross_origin(request)
             return await self.negotiate_op(body)
 
+        @app.post("/approvals")
+        async def approvals(body: ApprovalOp, request: Request) -> dict[str, Any]:
+            _reject_cross_origin(request)
+            return await self.approval_op(body)
+
         @app.post("/wait")
         async def wait(body: WaitRequest, request: Request) -> dict[str, Any]:
             _reject_cross_origin(request)
@@ -3923,6 +3945,40 @@ class Daemon:
             own_names=self._own_names(primary),
         )
 
+    async def approval_op(self, body: ApprovalOp) -> dict[str, Any]:
+        """The user's side of negotiation trust: list held messages (with
+        their content), approve or deny one, or list teammates and whether
+        the relay binds their names."""
+        binding = await self.binding_for(body.cwd)
+        if binding is None:
+            return {"ok": False, "reason": "uncoordinated"}
+        conns = self._negotiation_conns(binding)
+        primary = binding.connection
+        info = {"room": primary.room, "relay": primary.server, "me": primary.name}
+        if body.op == "list":
+            return {"ok": True, **info, "held": [h for c in conns for h in c.negotiation.pending()]}
+        if body.op == "senders":
+            bound: dict[str, bool] = {}
+            for c in conns:
+                bound.update(c.peer_bound)
+                for thread in c.negotiation.threads.values():
+                    if thread.get("incoming"):
+                        bound[thread["from_user"]] = bool(thread.get("from_bound"))
+                    else:
+                        bound[thread["to_user"]] = bool(thread.get("to_bound"))
+            own = set(self._own_names(primary))
+            return {"ok": True, **info, "senders": {n: b for n, b in sorted(bound.items()) if n not in own}}
+        if body.op not in ("approve", "deny"):
+            return {"ok": False, "reason": "invalid"}
+        for conn in conns:
+            tid = conn.negotiation.resolve(body.thread_id)
+            if tid in conn.negotiation.held:
+                if body.op == "approve":
+                    return {"ok": True, **info, "thread": conn.negotiation.approve(tid)}
+                denied = await conn.negotiation.deny(tid)
+                return {"ok": True, **info, **(denied or {})}
+        return {"ok": False, "reason": "not_held", **info}
+
     async def wait_for_file(self, cwd: str, file_path: str, timeout: float) -> dict[str, Any]:
         binding = await self.binding_for(cwd)
         if binding is None:
@@ -4008,6 +4064,9 @@ class Daemon:
                 for c in self._negotiation_conns(binding)
                 for thread in c.negotiation.status()
             ][:20],
+            # Teammates' messages held for the user's approval: a count only
+            # (the content is shown by `hivelane requests` on a terminal).
+            "approvals_pending": sum(len(c.negotiation.held) for c in self._negotiation_conns(binding)),
             # Teammates' files this connection is waiting in line for.
             "queued": [
                 {"file_path": rel, "position": queued.get("position", 0)}
@@ -4483,7 +4542,7 @@ class Daemon:
             # next hook that can show it.
             return ack
         conns = [conn] if conn is binding.connection else [conn, binding.connection]
-        if not any(c.negotiation._context for c in conns):
+        if not any(c.negotiation.has_context() for c in conns):
             return ack
         repo_id = await binding.connection.repo_id_for_cwd(event.cwd, binding)
         context = " | ".join(

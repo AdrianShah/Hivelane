@@ -307,3 +307,93 @@ def _next(socket: Any, kind: str) -> dict[str, Any]:
                 if event.get("type") == kind:
                     return event
     raise AssertionError(f"no {kind}")
+
+
+# --- name binding (who per-teammate trust can be attached to) ---------------------------
+
+
+def _main() -> Any:
+    try:
+        from server import main
+    except ImportError:  # Render rootDir=server
+        import main  # type: ignore[no-redef]
+    return main
+
+
+def test_name_binding_rules() -> None:
+    main = _main()
+    room, _ = make_room()
+    grant, _token = room.remember_member("sam")
+    # A token kept under the same name binds it; under a new name it does not.
+    assert main.name_binding(room, "sam", is_owner=False, grant=grant, approved=False)
+    assert not main.name_binding(room, "samuel", is_owner=False, grant=grant, approved=False)
+    # Two grants claiming one name: neither binds it.
+    other, _ = room.remember_member("eve")
+    room.rename_member(other, "sam")
+    assert not main.name_binding(room, "sam", is_owner=False, grant=grant, approved=False)
+    # An owner's approval binds; a code-only or first invite join does not.
+    assert main.name_binding(room, "priya", is_owner=False, grant=None, approved=True)
+    assert not main.name_binding(room, "priya", is_owner=False, grant=None, approved=False)
+    # The owner token binds a name no grant uses.
+    assert main.name_binding(room, "owner", is_owner=True, grant=None, approved=False)
+    assert not main.name_binding(room, "sam", is_owner=True, grant=None, approved=False)
+
+
+def test_threads_carry_whether_each_name_is_bound() -> None:
+    room, sockets = make_room("ana", "ben")
+    room.set_name_bound("ana", True)
+    touch(room, "ana")
+    thread = ask(room, sockets)["thread"]
+    assert (thread["from_bound"], thread["to_bound"]) == (False, True)
+    room.remove_member("ana")
+    assert not room.is_name_bound("ana")
+
+
+def test_decline_tells_the_sender_only_not_delivered() -> None:
+    room, sockets = make_room("ana", "ben", "cy")
+    touch(room, "ana")
+    tid = ask(room, sockets)["thread"]["thread_id"]
+    assert send(room, sockets, "cy", op="decline", thread_id=tid)["reason"] == "not_party"
+    assert send(room, sockets, "ben", op="decline", thread_id=tid)["reason"] == "closed"  # asker, open ask
+    declined = send(room, sockets, "ana", op="decline", thread_id=tid)
+    assert declined["thread"]["state"] == "undelivered"
+    update = sockets["ben"].of_type("negotiation_update")[-1]["thread"]
+    assert update["state"] == "undelivered" and update["reply"] == "" and set(update) == set(declined["thread"])
+    # An answer the asker's user declines.
+    touch(room, "ana", path="other.py")
+    tid2 = ask(room, sockets, file_path="other.py")["thread"]["thread_id"]
+    send(room, sockets, "ana", op="reply", thread_id=tid2, text="sure")
+    assert send(room, sockets, "ben", op="decline", thread_id=tid2)["thread"]["reply_undelivered"]
+    assert sockets["ana"].of_type("negotiation_update")[-1]["thread"]["reply_undelivered"]
+
+
+@pytest.mark.invite_links
+def test_invite_link_then_member_token_binds_the_name_over_the_wire() -> None:
+    client = _client()
+    created = client.post("/rooms").json()
+    room_id, invite = created["room_id"], created.get("invite_secret")
+    with client.websocket_connect(f"/ws/{room_id}") as owner:
+        owner.send_json({"type": "join", "name": "own", "agent": "codex", "protocol_version": 3,
+                         "owner_token": created["owner_token"]})
+        assert _next(owner, "user_joined")["name_bound"] is True
+        with client.websocket_connect(f"/ws/{room_id}") as sam:
+            sam.send_json({"type": "join", "name": "sam", "agent": "codex", "protocol_version": 3,
+                           "invite_secret": invite})
+            token = _next(sam, "member_token")["token"]
+            joined = [e for e in _feed_events(owner, "user_joined") if e["user_id"] == "sam"]
+            assert joined and joined[0]["name_bound"] is False  # a first claim
+        with client.websocket_connect(f"/ws/{room_id}") as sam:
+            sam.send_json({"type": "join", "name": "sam", "agent": "codex", "protocol_version": 3,
+                           "member_token": token})
+            joined = [e for e in _feed_events(owner, "user_joined") if e["user_id"] == "sam"]
+            assert joined and joined[0]["name_bound"] is True
+
+
+def _feed_events(socket: Any, kind: str) -> list[dict[str, Any]]:
+    for _ in range(50):
+        frame = socket.receive_json()
+        events = frame.get("events") if frame.get("type") == "hivelane_feed" else [frame]
+        found = [e for e in events or [] if e.get("type") == kind]
+        if found:
+            return found
+    return []

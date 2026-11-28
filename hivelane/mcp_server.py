@@ -825,9 +825,16 @@ class McpServer:
         threads = reply.get("threads") or []
         if not reply.get("ok") and not threads:
             return self._negotiation_refusal(reply)
-        if not threads:
-            return "No negotiation requests."
-        return "\n".join(negotiate_cli.thread_line(t) for t in threads)
+        # Messages held for the user's approval show as a count only: the
+        # agent learns of them, never their content, and cannot approve them.
+        held = sum(1 for t in threads if t.get("held") == "message")
+        lines = [negotiate_cli.thread_line(t) for t in threads if t.get("held") != "message"]
+        if held:
+            lines.append(
+                f"{held} message{'s' if held != 1 else ''} from teammates await{'s' if held == 1 else ''} "
+                "your user's approval; ask your user to review them (hivelane requests)."
+            )
+        return "\n".join(lines) if lines else "No negotiation requests."
 
     # --- JSON-RPC ------------------------------------------------------------
 

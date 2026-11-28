@@ -447,6 +447,9 @@ class Admission:
     agent: AgentKind
     settings: Optional[RoomSettings]
     is_owner: bool = False
+    # The name is bound to a stable identity (name_binding): teammates'
+    # daemons honour per-teammate negotiation trust only for bound names.
+    name_bound: bool = False
 
     @property
     def is_spectator(self) -> bool:
@@ -926,6 +929,26 @@ def _needs_approval(room: Room, join: JoinMessage, *, trusted: bool, by_invite: 
     return room.invite_required or room.has_repo_binding or join.via_repo_lookup
 
 
+def name_binding(
+    room: Room, name: str, *, is_owner: bool, grant: Optional[str], approved: bool
+) -> bool:
+    """Whether name is bound to who is joining, as far as the relay can tell
+    (it cannot authenticate people; see docs/security.md):
+
+    - a member token whose grant was last used under this same name, and no
+      other remembered grant uses it (the token keeps the name);
+    - an owner's approval of this join under this name (a person looked);
+    - the owner token, while no remembered grant uses the name.
+
+    A code-only join, a first join by invite link (its name is a first
+    claim) and a token used under a new name are not bound."""
+    if grant is not None:
+        return room.grant_name(grant) == name and not room.name_has_grant(name, exclude=grant)
+    if is_owner:
+        return not room.name_has_grant(name)
+    return approved
+
+
 async def _remember_joiner(
     socket: WebSocket, room: Room, name: str, kind: str, grant: Optional[str]
 ) -> None:
@@ -1156,9 +1179,13 @@ async def handshake(socket: WebSocket, room: Room) -> Admission:
                 await reject("Room full")
                 continue
 
+        bound = name_binding(
+            room, user_id, is_owner=is_owner, grant=grant, approved=needs_approval and approved is not None
+        )
         # Every check passed: take the name now, with no await since the
         # checks, so a concurrent join under the same name sees it taken.
         room.add_member(user_id, socket, join.agent, member_meta(join))
+        room.set_name_bound(user_id, bound)
         room.begin_catch_up(socket)
         try:
             if approved is not None:
@@ -1168,7 +1195,7 @@ async def handshake(socket: WebSocket, room: Room) -> Admission:
         except BaseException:
             room.remove_member(user_id, socket)
             raise
-        return Admission(user_id, join.agent, join.settings, is_owner)
+        return Admission(user_id, join.agent, join.settings, is_owner, bound)
 
 
 def member_meta(join: JoinMessage) -> dict[str, str]:
@@ -1177,7 +1204,8 @@ def member_meta(join: JoinMessage) -> dict[str, str]:
 
 
 def user_joined(room: Room, user_id: str) -> UserJoined:
-    """How a member is announced: its agent plus its lane metadata."""
+    """How a member is announced: its agent, its lane metadata and whether its
+    name is bound to a stable identity (negotiation trust)."""
     meta = room.member_meta(user_id)
     return UserJoined(
         user_id=user_id,
@@ -1185,6 +1213,7 @@ def user_joined(room: Room, user_id: str) -> UserJoined:
         parent=meta.get("parent", ""),
         subagent_type=meta.get("subagent_type", ""),
         worktree=meta.get("worktree", ""),
+        name_bound=room.is_name_bound(user_id),
     )
 
 

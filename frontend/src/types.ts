@@ -359,9 +359,12 @@ export interface NegotiationThread {
   e2e?: string;
   reply_e2e?: string;
   delivered?: boolean;
+  from_bound?: boolean;
+  to_bound?: boolean;
+  reply_undelivered?: boolean;
 }
 
-export type NegotiationState = 'open' | 'answered' | 'expired' | 'cancelled';
+export type NegotiationState = 'open' | 'answered' | 'expired' | 'cancelled' | 'undelivered';
 
 /** A negotiation thread opened, was answered, expired or was cancelled (also in catch-up). */
 export interface NegotiationUpdate {
@@ -512,6 +515,8 @@ export interface UserJoined {
   subagent_type?: string;
   /** The linked git worktree it works in ("" for the main checkout). */
   worktree?: string;
+  /** The name is bound to a stable identity in this room (negotiation trust). */
+  name_bound?: boolean;
 }
 
 export interface UserLeft {

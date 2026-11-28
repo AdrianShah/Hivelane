@@ -788,6 +788,11 @@ class UserJoined(BaseModel):
     parent: MemberName = ""
     subagent_type: MemberLabel = ""
     worktree: MemberLabel = ""
+    # The member's name is bound to a stable identity in this room (a member
+    # token kept under the same name, an owner's approval, or the owner
+    # token; see name_binding in server/main.py). Informational: daemons cap
+    # per-teammate negotiation trust for names that are not.
+    name_bound: bool = False
 
 
 class MemberUpdate(BaseModel):
@@ -1058,8 +1063,9 @@ class QueueReordered(BaseModel):
 # the holder's touches and works the file's wait queue). In an e2e room the
 # file path and symbols are h: hashes and the text travels only in e2e blobs.
 
-NegotiationOp = Literal["ask", "reply", "yield", "cancel", "list"]
-NegotiationState = Literal["open", "answered", "expired", "cancelled"]
+NegotiationOp = Literal["ask", "reply", "yield", "cancel", "list", "decline"]
+# undelivered: the holder's user declined to pass the request to its agent.
+NegotiationState = Literal["open", "answered", "expired", "cancelled", "undelivered"]
 NegotiationOutcome = Literal["", "replied", "yielded"]
 # What one request or answer may say: a sentence or two, not a patch.
 NEGOTIATION_TEXT_MAX = 500
@@ -1092,6 +1098,14 @@ class NegotiationThread(BaseModel):
     # False when to_user's daemon could not be reached when the request was
     # made (it still sees it on its next list).
     delivered: bool = True
+    # Whether each party's name is bound to a stable identity in this room
+    # (a member token kept under the same name, an owner's approval, or the
+    # owner token). Daemons cap per-teammate trust for unbound names.
+    from_bound: bool = False
+    to_bound: bool = False
+    # The asker's user declined to pass the answer to its agent ("decline"
+    # on an answered thread). Never carries a reason.
+    reply_undelivered: bool = False
 
 
 class NegotiateRequest(BaseModel):
@@ -1101,7 +1115,11 @@ class NegotiateRequest(BaseModel):
     ask: file_path (+ symbols, text, optional to_user_id: one of the file's
     holders; the most recent holder when empty). reply / yield: thread_id
     (+ text), by the thread's to_user only. cancel: thread_id, by its
-    from_user. list: the open and recent threads the sender is a party to."""
+    from_user. list: the open and recent threads the sender is a party to.
+    decline: thread_id; the recipient's user would not pass the latest
+    message to its agent (an open ask by to_user: state "undelivered"; an
+    answer by from_user: reply_undelivered). The other party only learns
+    that it was not delivered."""
 
     type: Literal["negotiate"] = "negotiate"
     request_id: str = Field(..., max_length=128)

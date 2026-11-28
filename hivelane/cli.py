@@ -2003,8 +2003,15 @@ def _format_repo(repo: dict[str, Any]) -> list[str]:
     import time
 
     now = time.time()
+    pending = repo.get("approvals_pending")
+    if isinstance(pending, int) and pending > 0:
+        noun = "message" if pending == 1 else "messages"
+        lines.append(
+            f"      {mark('info')} {pending} teammate {noun} await your approval before your agent sees them: "
+            "`hivelane requests` (approve or deny there)"
+        )
     for thread in repo.get("negotiations") or []:
-        if not isinstance(thread, dict) or thread.get("state") != "open":
+        if not isinstance(thread, dict) or thread.get("state") != "open" or thread.get("held") == "message":
             continue
         if float(thread.get("expires_at") or 0) <= now:
             continue
@@ -2862,6 +2869,7 @@ def cmd_negotiate(args: argparse.Namespace) -> int:
         args,
         call=lambda body: _daemon_call(port, "/negotiate", body, timeout=negotiate_cli.REQUEST_TIMEOUT),
         say=say,
+        decide=lambda body: _daemon_call(port, "/approvals", body, timeout=negotiate_cli.REQUEST_TIMEOUT),
     )
 
 
