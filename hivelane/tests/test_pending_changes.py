@@ -227,7 +227,9 @@ def test_report_is_sent_only_when_it_changes() -> None:
         assert conn.report_pending("repo", snap, now=0.0)
         frames = _sent(conn)
         assert [f["type"] for f in frames] == ["pending_changes"]
-        assert frames[0]["files"] == [{"path": "web/Header.tsx", "symbols": ["renderNav"], "since": 100.0}]
+        assert frames[0]["files"] == [
+            {"path": "web/Header.tsx", "symbols": ["renderNav"], "since": 100.0, "line_ranges": []}
+        ]
         assert frames[0]["base"] == "origin/main"
 
         assert not conn.report_pending("repo", snap, now=10.0)

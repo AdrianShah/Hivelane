@@ -11,7 +11,10 @@ cheap, bounded git calls in one repo:
 
 with, where it is affordable, the definitions each file's unpushed changes
 touch (one `git diff -U0 <merge-base>` for the hunk positions, the daemon's
-own symbol extraction for the names; cached per file version). A file is
+own symbol extraction for the names; cached per file version) and the lines
+of the merge-base version those hunks replace, numbered in that commit, so
+two teammates' reports against the same merge-base compare line by line
+(merge order advice, server/merge_order.py). A file is
 "pending since" its oldest unpushed commit, or since the daemon first saw it
 changed (its mtime on first sight).
 
@@ -50,6 +53,8 @@ MAX_SYMBOL_FILES = 60
 MAX_DIFF_BYTES = 2 * 1024 * 1024
 SYMBOL_CACHE_SIZE = 512
 MAX_SYMBOLS_PER_FILE = 32
+# Base line ranges per file (nearest hunks merged beyond this).
+MAX_RANGES_PER_FILE = 32
 # Upstream files a pull hint can name.
 MAX_UPSTREAM_FILES = 500
 
@@ -70,6 +75,10 @@ class PendingSnapshot:
     # Commits the base has that HEAD does not, and the files they change.
     behind: int = 0
     upstream_files: list[str] = field(default_factory=list)
+    # The merge-base commit, and per file the base lines its unpushed hunks
+    # replace (numbered in that commit; absent: unknown, judged by file).
+    base_rev: str = ""
+    line_ranges: dict[str, list[tuple[int, int]]] = field(default_factory=dict)
 
     def signature(self) -> tuple:
         """What a report says, minus timestamps: equal signatures need not
@@ -77,8 +86,12 @@ class PendingSnapshot:
         return (
             self.branch,
             self.base,
+            self.base_rev,
             self.truncated,
-            tuple((path, tuple(names)) for path, _, names in self.files),
+            tuple(
+                (path, tuple(names), tuple(self.line_ranges.get(path, ())))
+                for path, _, names in self.files
+            ),
         )
 
 
@@ -183,6 +196,62 @@ def parse_diff_ranges(output: str) -> dict[str, list[tuple[int, int]]]:
     return ranges
 
 
+def parse_diff_base_ranges(output: str) -> dict[str, list[tuple[int, int]]]:
+    """path -> old-side (base) line ranges from `git diff -U0` hunk headers:
+    the base lines each hunk replaces; a pure insertion maps to the line it
+    follows (or line 1). Added and deleted files have none (whole files)."""
+    ranges: dict[str, list[tuple[int, int]]] = {}
+    current: Optional[str] = None
+    added = False
+    for line in output.splitlines():
+        if line.startswith("--- "):
+            added = line[4:].strip() == "/dev/null"
+            continue
+        if line.startswith("+++ "):
+            target = line[4:]
+            current = target[2:] if target.startswith("b/") and not added else None
+            continue
+        if current is None or not line.startswith("@@"):
+            continue
+        try:
+            old = line.split("-", 1)[1].split(" ", 1)[0]
+            start_text, _, count_text = old.partition(",")
+            start = int(start_text)
+            count = int(count_text) if count_text else 1
+        except (IndexError, ValueError):
+            continue
+        end = start + count - 1 if count > 0 else start
+        ranges.setdefault(current, []).append((max(1, start), max(1, end)))
+    return ranges
+
+
+def coalesce_ranges(ranges: list[tuple[int, int]], cap: int = MAX_RANGES_PER_FILE) -> list[tuple[int, int]]:
+    """ranges sorted and merged, then, past cap, the hunks closest together
+    merged until cap remain (a few wider ranges, never dropped lines)."""
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(ranges):
+        if merged and start <= merged[-1][1] + 1:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    if cap <= 0 or len(merged) <= cap:
+        return merged
+    gaps = sorted(merged[k + 1][0] - merged[k][1] for k in range(len(merged) - 1))
+    closing = len(merged) - cap
+    threshold = gaps[closing - 1]
+    # Every gap below the threshold closes, and as many equal to it as needed.
+    at_threshold = closing - sum(1 for gap in gaps if gap < threshold)
+    out = [merged[0]]
+    for start, end in merged[1:]:
+        gap = start - out[-1][1]
+        if gap < threshold or (gap == threshold and at_threshold > 0):
+            at_threshold -= gap == threshold
+            out[-1] = (out[-1][0], end)
+        else:
+            out.append((start, end))
+    return out
+
+
 class PendingScanner:
     """Scans one repo; remembers when each file was first seen pending and
     the symbols of each file version, so a rescan costs a few git calls."""
@@ -251,25 +320,44 @@ class PendingScanner:
         if len(paths) > max_files:
             snapshot.truncated = True
             paths = paths[:max_files]
-        names = self._symbols_for(root, merge_base, paths, set(dirty))
+        names, base_ranges = self._hunks_for(root, merge_base, paths)
         snapshot.files = [(p, seen[p], names.get(p, [])) for p in paths]
+        if merge_base:
+            snapshot.base_rev = merge_base
+            snapshot.line_ranges = {
+                p: coalesce_ranges(base_ranges[p]) for p in paths if base_ranges.get(p)
+            }
         return snapshot
 
-    def _symbols_for(
-        self, root: Path, merge_base: str, paths: list[str], dirty: set[str]
-    ) -> dict[str, list[str]]:
-        """path -> definitions its unpushed changes touch, for the paths the
-        symbol extractor knows a language for; best effort."""
-        wanted = [p for p in paths if symbols.language_for(p)]
-        if not wanted:
-            return {}
-        against = merge_base or "HEAD"
+    def _diff(self, root: Path, against: str, paths: list[str]) -> Optional[str]:
+        if not paths:
+            return None
         diff = self._git(
-            root, "diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames", against, "--", *wanted,
+            root, "diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames", against, "--", *paths,
         )
-        if diff is None or len(diff) > MAX_DIFF_BYTES:
-            return {}
-        ranges = parse_diff_ranges(diff)
+        return None if diff is None or len(diff) > MAX_DIFF_BYTES else diff
+
+    def _hunks_for(
+        self, root: Path, merge_base: str, paths: list[str]
+    ) -> tuple[dict[str, list[str]], dict[str, list[tuple[int, int]]]]:
+        """(path -> definitions its unpushed changes touch, for the paths the
+        symbol extractor knows a language for; path -> base lines they
+        replace, with a merge-base only). One diff of every path; when that
+        is too big, one of the code files alone. Best effort."""
+        wanted = [p for p in paths if symbols.language_for(p)]
+        against = merge_base or "HEAD"
+        diff = self._diff(root, against, paths) if merge_base else None
+        if diff is None and wanted:
+            diff = self._diff(root, against, wanted)
+        if diff is None:
+            return {}, {}
+        base_ranges = parse_diff_base_ranges(diff) if merge_base else {}
+        return self._symbols_for(root, wanted, parse_diff_ranges(diff)), base_ranges
+
+    def _symbols_for(
+        self, root: Path, wanted: list[str], ranges: dict[str, list[tuple[int, int]]]
+    ) -> dict[str, list[str]]:
+        """path -> definitions its unpushed hunks (new-side ranges) touch."""
         out: dict[str, list[str]] = {}
         parsed = 0
         for path in wanted:

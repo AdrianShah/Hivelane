@@ -22,7 +22,8 @@
     "pending_changes": "#/$defs/PendingChanges",
     "invite_rotate": "#/$defs/InviteRotate",
     "member_revoke": "#/$defs/MemberRevoke",
-    "member_update": "#/$defs/MemberUpdate"
+    "member_update": "#/$defs/MemberUpdate",
+    "merge_order_request": "#/$defs/MergeOrderRequest"
   },
   "x-relay-to-client": {
     "edit_check_response": "#/$defs/EditCheckResponse",
@@ -55,7 +56,8 @@
     "queue_reordered": "#/$defs/QueueReordered",
     "pending_update": "#/$defs/PendingUpdate",
     "member_token": "#/$defs/MemberToken",
-    "room_access": "#/$defs/RoomAccess"
+    "room_access": "#/$defs/RoomAccess",
+    "merge_order": "#/$defs/MergeOrder"
   },
   "oneOf": [
     {
@@ -111,6 +113,9 @@
     },
     {
       "$ref": "#/$defs/MemberUpdate"
+    },
+    {
+      "$ref": "#/$defs/MergeOrderRequest"
     },
     {
       "$ref": "#/$defs/EditCheckResponse"
@@ -204,6 +209,9 @@
     },
     {
       "$ref": "#/$defs/RoomAccess"
+    },
+    {
+      "$ref": "#/$defs/MergeOrder"
     }
   ],
   "$defs": {
@@ -1546,6 +1554,285 @@
       "title": "MemberUpdate",
       "type": "object"
     },
+    "MergeOrder": {
+      "description": "Relay -> requester: the answer to merge_order_request. reason is\n\"rate_limited\" (ask again shortly), \"invalid\" or \"disabled\" (the relay\nruns with HIVELANE_MERGE_ORDER=0) when there is no plan.",
+      "properties": {
+        "type": {
+          "const": "merge_order",
+          "default": "merge_order",
+          "title": "Type",
+          "type": "string"
+        },
+        "request_id": {
+          "default": "",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "plans": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/MergePlan"
+          },
+          "title": "Plans",
+          "type": "array"
+        },
+        "reason": {
+          "default": "",
+          "title": "Reason",
+          "type": "string"
+        },
+        "timestamp": {
+          "title": "Timestamp",
+          "type": "number"
+        }
+      },
+      "title": "MergeOrder",
+      "type": "object"
+    },
+    "MergeOrderRequest": {
+      "description": "Member or dashboard -> relay: suggest a landing order for the room's\nunpushed work in repo_id (\"\" = every repo with pending reports).",
+      "properties": {
+        "type": {
+          "const": "merge_order_request",
+          "default": "merge_order_request",
+          "title": "Type",
+          "type": "string"
+        },
+        "request_id": {
+          "default": "",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "repo_id": {
+          "default": "",
+          "maxLength": 64,
+          "title": "Repo Id",
+          "type": "string"
+        }
+      },
+      "title": "MergeOrderRequest",
+      "type": "object"
+    },
+    "MergeOverlap": {
+      "description": "One file two members' unpushed work both change.\n\nscope: \"symbol\" (shared definitions), \"imports\" (both only change the\nimport block), \"lines\" (overlapping or adjacent lines of the same base\ncommit), \"file\" (nothing finer to compare), \"disjoint\" (same file,\ndifferent definitions or distant lines: expected to merge cleanly).",
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "symbol",
+            "imports",
+            "lines",
+            "file",
+            "disjoint"
+          ],
+          "title": "Scope",
+          "type": "string"
+        },
+        "symbols": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Symbols",
+          "type": "array"
+        },
+        "lines": {
+          "default": 0,
+          "title": "Lines",
+          "type": "integer"
+        },
+        "weight": {
+          "default": 0,
+          "title": "Weight",
+          "type": "number"
+        }
+      },
+      "required": [
+        "path",
+        "scope"
+      ],
+      "title": "MergeOverlap",
+      "type": "object"
+    },
+    "MergePair": {
+      "description": "Two members whose unpushed work changes the same files. cost_a_first\nis the rebase work left to b when a lands first (and the reverse).",
+      "properties": {
+        "a": {
+          "title": "A",
+          "type": "string"
+        },
+        "b": {
+          "title": "B",
+          "type": "string"
+        },
+        "score": {
+          "default": 0,
+          "title": "Score",
+          "type": "number"
+        },
+        "cost_a_first": {
+          "default": 0,
+          "title": "Cost A First",
+          "type": "number"
+        },
+        "cost_b_first": {
+          "default": 0,
+          "title": "Cost B First",
+          "type": "number"
+        },
+        "files": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/MergeOverlap"
+          },
+          "title": "Files",
+          "type": "array"
+        },
+        "summary": {
+          "default": "",
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "a",
+        "b"
+      ],
+      "title": "MergePair",
+      "type": "object"
+    },
+    "MergePlan": {
+      "description": "The suggested landing order for one repo.",
+      "properties": {
+        "repo_id": {
+          "default": "",
+          "maxLength": 64,
+          "title": "Repo Id",
+          "type": "string"
+        },
+        "steps": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/MergeStep"
+          },
+          "title": "Steps",
+          "type": "array"
+        },
+        "pairs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/MergePair"
+          },
+          "title": "Pairs",
+          "type": "array"
+        },
+        "cost": {
+          "default": 0,
+          "title": "Cost",
+          "type": "number"
+        },
+        "worst_cost": {
+          "default": 0,
+          "title": "Worst Cost",
+          "type": "number"
+        },
+        "exact": {
+          "default": true,
+          "title": "Exact",
+          "type": "boolean"
+        },
+        "summary": {
+          "default": "",
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "title": "MergePlan",
+      "type": "object"
+    },
+    "MergeStep": {
+      "description": "One member's place in the landing order.",
+      "properties": {
+        "user_id": {
+          "title": "User Id",
+          "type": "string"
+        },
+        "agent": {
+          "default": "unknown",
+          "enum": [
+            "cursor",
+            "claude-code",
+            "codex",
+            "antigravity",
+            "gemini-cli",
+            "devin",
+            "grok",
+            "aider",
+            "human",
+            "unknown"
+          ],
+          "title": "Agent",
+          "type": "string"
+        },
+        "branch": {
+          "default": "",
+          "title": "Branch",
+          "type": "string"
+        },
+        "online": {
+          "default": true,
+          "title": "Online",
+          "type": "boolean"
+        },
+        "files": {
+          "default": 0,
+          "title": "Files",
+          "type": "integer"
+        },
+        "truncated": {
+          "default": false,
+          "title": "Truncated",
+          "type": "boolean"
+        },
+        "group": {
+          "default": -1,
+          "title": "Group",
+          "type": "integer"
+        },
+        "rebase_onto": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Rebase Onto",
+          "type": "array"
+        },
+        "cost": {
+          "default": 0,
+          "title": "Cost",
+          "type": "number"
+        },
+        "reason": {
+          "default": "",
+          "title": "Reason",
+          "type": "string"
+        },
+        "e2e": {
+          "default": "",
+          "maxLength": 262144,
+          "title": "E2E",
+          "type": "string"
+        }
+      },
+      "required": [
+        "user_id"
+      ],
+      "title": "MergeStep",
+      "type": "object"
+    },
     "NameRejected": {
       "properties": {
         "type": {
@@ -1738,6 +2025,11 @@
           "title": "Base",
           "type": "string"
         },
+        "base_rev": {
+          "default": "",
+          "title": "Base Rev",
+          "type": "string"
+        },
         "files": {
           "default": [],
           "items": {
@@ -1779,6 +2071,24 @@
           "default": 0,
           "title": "Since",
           "type": "number"
+        },
+        "line_ranges": {
+          "default": [],
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Line Ranges",
+          "type": "array"
         }
       },
       "required": [
@@ -1831,6 +2141,11 @@
         "base": {
           "default": "",
           "title": "Base",
+          "type": "string"
+        },
+        "base_rev": {
+          "default": "",
+          "title": "Base Rev",
           "type": "string"
         },
         "files": {

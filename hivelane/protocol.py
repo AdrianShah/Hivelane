@@ -372,6 +372,10 @@ class PendingFile(BaseModel):
     # Unix seconds the file has been pending since: its oldest unpushed
     # commit, or when the client first saw it changed. 0 when unknown.
     since: float = 0
+    # Lines of the base (merge-base) version the unpushed changes replace,
+    # 1-based and inclusive; a pure insertion is the line it follows. Only
+    # compared between reports with the same base_rev. Empty: unknown.
+    line_ranges: list[tuple[int, int]] = []
 
 
 class PendingChanges(BaseModel):
@@ -386,6 +390,8 @@ class PendingChanges(BaseModel):
     # ("origin/main"); "" when unknown.
     branch: str = ""
     base: str = ""
+    # The merge-base commit line_ranges are numbered in ("" = unknown).
+    base_rev: str = ""
     files: list[PendingFile] = []
     # More files were pending than the report carries.
     truncated: bool = False
@@ -403,11 +409,107 @@ class PendingUpdate(BaseModel):
     repo_id: RepoId = ""
     branch: str = ""
     base: str = ""
+    base_rev: str = ""
     files: list[PendingFile] = []
     truncated: bool = False
     timestamp: float
     online: bool = True
     e2e: E2EBlob = ""
+
+# --- merge order advice --------------------------------------------------------
+# From the pending reports it holds, the relay suggests the order in which
+# members' unpushed work should land so the fewest rebases conflict
+# (server/merge_order.py). Asked for, never broadcast: a member or dashboard
+# sends merge_order_request and gets one merge_order back. In an e2e room
+# every path, symbol and branch in the answer is an h: hash (overlaps are
+# found by equality alone) and each step carries its member's pending blob,
+# so key holders can turn the hashes back into names.
+
+
+class MergeOrderRequest(BaseModel):
+    """Member or dashboard -> relay: suggest a landing order for the room's
+    unpushed work in repo_id ("" = every repo with pending reports)."""
+
+    type: Literal["merge_order_request"] = "merge_order_request"
+    request_id: str = ""
+    repo_id: RepoId = ""
+
+
+class MergeOverlap(BaseModel):
+    """One file two members' unpushed work both change.
+
+    scope: "symbol" (shared definitions), "imports" (both only change the
+    import block), "lines" (overlapping or adjacent lines of the same base
+    commit), "file" (nothing finer to compare), "disjoint" (same file,
+    different definitions or distant lines: expected to merge cleanly)."""
+
+    path: str
+    scope: Literal["symbol", "imports", "lines", "file", "disjoint"]
+    symbols: list[str] = []
+    # Overlapping base lines (scope "lines").
+    lines: int = 0
+    # The file's share of the pair's conflict score.
+    weight: float = 0
+
+
+class MergePair(BaseModel):
+    """Two members whose unpushed work changes the same files. cost_a_first
+    is the rebase work left to b when a lands first (and the reverse)."""
+
+    a: str
+    b: str
+    score: float = 0
+    cost_a_first: float = 0
+    cost_b_first: float = 0
+    files: list[MergeOverlap] = []
+    summary: str = ""
+
+
+class MergeStep(BaseModel):
+    """One member's place in the landing order."""
+
+    user_id: str
+    agent: AgentKind = "unknown"
+    branch: str = ""
+    online: bool = True
+    # Files in the member's pending report (and whether it was cut).
+    files: int = 0
+    truncated: bool = False
+    # Members of the same overlap group, 0-based; -1 = overlaps nobody.
+    group: int = -1
+    # Earlier steps this one overlaps and has to rebase onto.
+    rebase_onto: list[str] = []
+    # Rebase work this step is left with in this order.
+    cost: float = 0
+    reason: str = ""
+    # The member's pending_changes blob (e2e rooms): its real names.
+    e2e: E2EBlob = ""
+
+
+class MergePlan(BaseModel):
+    """The suggested landing order for one repo."""
+
+    repo_id: RepoId = ""
+    steps: list[MergeStep] = []
+    pairs: list[MergePair] = []
+    # Total rebase work in this order, and in the worst order considered.
+    cost: float = 0
+    worst_cost: float = 0
+    # False when a group was too large to search exhaustively (greedy order).
+    exact: bool = True
+    summary: str = ""
+
+
+class MergeOrder(BaseModel):
+    """Relay -> requester: the answer to merge_order_request. reason is
+    "rate_limited" (ask again shortly), "invalid" or "disabled" (the relay
+    runs with HIVELANE_MERGE_ORDER=0) when there is no plan."""
+
+    type: Literal["merge_order"] = "merge_order"
+    request_id: str = ""
+    plans: list[MergePlan] = []
+    reason: str = ""
+    timestamp: float = Field(default_factory=time.time)
 
 # --- room tasks ----------------------------------------------------------------
 # A shared task list per room: members create tasks, claim them under a lease,
@@ -849,6 +951,7 @@ CLIENT_TO_RELAY: tuple[type[BaseModel], ...] = (
     InviteRotate,
     MemberRevoke,
     MemberUpdate,
+    MergeOrderRequest,
 )
 
 RELAY_TO_CLIENT: tuple[type[BaseModel], ...] = (
@@ -883,4 +986,5 @@ RELAY_TO_CLIENT: tuple[type[BaseModel], ...] = (
     PendingUpdate,
     MemberToken,
     RoomAccess,
+    MergeOrder,
 )

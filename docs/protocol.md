@@ -161,6 +161,7 @@ arrived on its own.
 | [`invite_rotate`](#invite_rotate-member_revoke) | owners | `room_access` to every owner |
 | [`member_revoke`](#invite_rotate-member_revoke) | owners | `room_rejected` and close 4403 to the revoked member's sockets; `room_access` to every owner |
 | [`history_request`](#history_request) | members and spectators | `history_chunk` frames to the sender |
+| [`merge_order_request`](#merge_order_request) | members and spectators | one `merge_order` to the sender |
 | [`task`](#task) | members; spectators (`create` and `cancel` only) | `task_reply` to the sender; a `task_update` to dashboards when a task changes |
 
 The relay ignores fields it does not know, frames that are not JSON objects,
@@ -315,6 +316,20 @@ only hashes and ciphertext.
 |-------|------|---------|-------------|
 | `since` | number | `0` | Unix time; only events newer than this. `0` for everything kept. |
 
+### merge_order_request
+
+Ask for a suggested landing order of the room's unpushed work
+([merge order advice](merge-order.md)). Answered, to the sender only, with one
+[`merge_order`](#merge_order), never through the feed. Any socket admitted to
+the room may ask (members and dashboards); one request per socket per 2 s
+(`HIVELANE_MERGE_ORDER_INTERVAL_SECONDS`), faster ones are answered with
+`reason: "rate_limited"`.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `request_id` | string | `""` | Client-chosen id, echoed in the answer (cut to 128 chars). |
+| `repo_id` | string (at most 64 chars) | `""` | The repo to order; `""` for every repo with pending reports. |
+
 ### plan
 
 A member's plan: the files and symbols it expects to touch. The relay
@@ -357,6 +372,7 @@ ones are dropped), and may re-send it unchanged as a refresh.
 | `repo_id` | string (at most 64 chars) | `""` | Opaque repository id; the relay only compares overlaps between equal ids. `""` means unknown and matches only other `""`. |
 | `branch` | string | `""` | The local branch; `""` if unknown. A different known branch turns the reason into a merge-conflict warning. |
 | `base` | string | `""` | The ref the work is measured against (`"origin/main"`); `""` when there is none. Display only. |
+| `base_rev` | string | `""` | The merge-base commit the files' `line_ranges` are numbered in (an `h:` hash in e2e rooms); `""` when unknown. Added without a protocol bump: older relays ignore it. |
 | `files` | [PendingFile](#pendingfile)[] | `[]` | The pending files, oldest work first. The relay keeps the first 200. |
 | `truncated` | boolean | `false` | More files were pending than the report carries. |
 | `e2e` | string (at most 262,144 chars) | `""` | In an e2e room: a `"pending"` envelope with `files` (`{path, symbols}`), `branch` and `base`. |
@@ -368,11 +384,13 @@ ones are dropped), and may re-send it unchanged as a refresh.
 | `path` | string | required | Repo-relative path. Paths longer than the relay's path cap are dropped. |
 | `symbols` | string[] | `[]` | Definitions the unpushed changes touch; `[]` means the whole file. The relay keeps 32. When both a report and an `edit_check` name symbols, only shared ones warn. |
 | `since` | number | `0` | Unix time the file has been pending since: its oldest unpushed commit, or when the client first saw it changed. `0` if unknown. |
+| `line_ranges` | [int, int][] | `[]` | Lines of the `base_rev` version the unpushed changes replace (old side of the diff), 1-based and inclusive; a pure insertion is the line it follows. The relay keeps 32 and drops invalid ranges; used only by [merge order advice](merge-order.md), and only between reports with equal `base_rev`. `[]`: unknown (new, deleted or untracked files; always-warn files in e2e rooms). |
 
 ```json
 {"type": "pending_changes", "repo_id": "3f9c0a1b2d4e5f60", "branch": "main",
- "base": "origin/main", "truncated": false,
- "files": [{"path": "web/Header.tsx", "symbols": ["renderNav"], "since": 1764100000.0}]}
+ "base": "origin/main", "base_rev": "9b1f0c2e", "truncated": false,
+ "files": [{"path": "web/Header.tsx", "symbols": ["renderNav"], "since": 1764100000.0,
+            "line_ranges": [[40, 52]]}]}
 ```
 
 ### decision_feedback
@@ -545,6 +563,41 @@ The answer to a `task`, sent only to the member or dashboard that asked.
 | `task` | [Task](#task_update) or `null` | `null` | The task after the operation. |
 | `tasks` | Task[] | `[]` | `list`: the tasks of `repo_id`. |
 
+### merge_order
+
+The answer to a [`merge_order_request`](#merge_order_request): one plan per
+repo, computed from the relay's [pending reports](#pending_changes) by
+`server/merge_order.py` (see [Merge order](merge-order.md) for the rules).
+In an e2e room every path, symbol and branch is an `h:` hash and the reason
+text names hashes; each step carries its member's `pending` blob so key
+holders can show names.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `request_id` | string | `""` | The request's id. |
+| `plans` | MergePlan[] | `[]` | One per repo, in `repo_id` order. A requested repo nobody reports in gets an empty plan. |
+| `reason` | string | `""` | `rate_limited`, `invalid` or `disabled` (relay runs with `HIVELANE_MERGE_ORDER=0`) when there are no plans. |
+| `timestamp` | number | server time | When it was computed. |
+
+**MergePlan**: `repo_id`; `steps` (MergeStep[], in landing order: ordered
+groups first, then people who overlap nobody); `pairs` (MergePair[], heaviest
+first); `cost` and `worst_cost` (summed rebase work of this order and of the
+worst one considered); `exact` (`false` when a group of more than 10 was
+ordered greedily); `summary` (one paragraph).
+
+**MergeStep**: `user_id`, `agent`, `branch`, `online`, `files` (count),
+`truncated`, `group` (0-based overlap group, `-1` for nobody), `rebase_onto`
+(earlier people it conflicts with), `cost` (its rebase work in this order),
+`reason`, `e2e` (the member's pending blob, e2e rooms).
+
+**MergePair**: `a`, `b` (user ids), `score` (the pair's weight),
+`cost_a_first` (b's rebase work if a lands first), `cost_b_first`, `files`
+(MergeOverlap[], at most 20), `summary`.
+
+**MergeOverlap**: `path`, `scope` (`symbol`, `imports`, `lines`, `file` or
+`disjoint`), `symbols` (shared ones), `lines` (overlapping base lines),
+`weight`.
+
 ### task_update
 
 A task changed. Sent to **dashboards only** (members ask with `list`), and
@@ -650,6 +703,7 @@ every report the relay still keeps, including those of members who have left
 | `repo_id` | string (at most 64 chars) | `""` | Opaque repository id. |
 | `branch` | string | `""` | The member's local branch. |
 | `base` | string | `""` | The ref its work is measured against. |
+| `base_rev` | string | `""` | The merge-base commit its `line_ranges` are numbered in. |
 | `files` | [PendingFile](#pendingfile)[] | `[]` | As reported, after the relay's caps. |
 | `truncated` | boolean | `false` | More files were pending than listed. |
 | `timestamp` | number | required | Server time of the report. |

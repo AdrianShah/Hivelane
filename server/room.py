@@ -2006,6 +2006,7 @@ class Room:
             repo_id=message.repo_id,
             branch=message.branch,
             base=message.base,
+            base_rev=message.base_rev,
             files=[f.model_copy() for f in message.files],
             truncated=message.truncated,
             timestamp=now,
@@ -2017,8 +2018,11 @@ class Room:
         self._prune_pending(now)
         if not update.files:
             return update
-        cost = 256 + len(update.e2e) + len(update.branch) + len(update.base)
-        cost += sum(64 + len(f.path) + sum(len(s) for s in f.symbols) for f in update.files)
+        cost = 256 + len(update.e2e) + len(update.branch) + len(update.base) + len(update.base_rev)
+        cost += sum(
+            64 + len(f.path) + sum(len(s) for s in f.symbols) + 16 * len(f.line_ranges)
+            for f in update.files
+        )
         self._pending_work[key] = PendingRecord(
             update=update, by_path={f.path: f for f in update.files}, cost=cost
         )

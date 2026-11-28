@@ -1939,3 +1939,11 @@
   }
 }
 } /* @layer components */
+
+/* Merge order card (MergeOrderCard.tsx): summary above the numbered steps. */
+.v3-merge-order + .v3-merge-order {
+  margin-top: 14px;
+}
+.v3-merge-order .v3-feed {
+  margin-top: 10px;
+}

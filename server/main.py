@@ -30,7 +30,7 @@ from pydantic import BaseModel, ValidationError, model_validator
 try:
     from . import config, limits, logging_config, metrics
     from . import dashboard, directory
-    from . import history, webhooks
+    from . import history, merge_order_relay, webhooks
     from .headers import SecurityHeadersMiddleware
     from .limits import (
         check_repo_lookup_async,
@@ -132,6 +132,7 @@ except ImportError:  # Render runs with rootDir=server as a flat module tree
     import history  # type: ignore[no-redef]
     import limits  # type: ignore[no-redef]
     import logging_config  # type: ignore[no-redef]
+    import merge_order_relay  # type: ignore[no-redef]
     import metrics  # type: ignore[no-redef]
     import webhooks  # type: ignore[no-redef]
     from headers import SecurityHeadersMiddleware  # type: ignore[no-redef]
@@ -2274,6 +2275,8 @@ async def serve_spectator(
                 await handle_member_revoke(room, room_id, socket, raw)
             elif kind == "history_request":  # server/history.py
                 await history.handle_request(room, socket, raw)
+            elif kind == "merge_order_request":  # server/merge_order.py
+                await merge_order_relay.handle_request(room, socket, raw)
             elif kind == "hold_release":
                 await handle_hold_release(room, socket, raw)
             elif kind == "queue_order":
@@ -2384,6 +2387,8 @@ async def serve_member(
                 await history.handle_request(room, socket, raw)
             elif kind == "member_update":
                 await handle_member_update(room, user_id, raw)
+            elif kind == "merge_order_request":  # server/merge_order.py
+                await merge_order_relay.handle_request(room, socket, raw)
             else:
                 log.debug("Unhandled message type from %s: %.40r", user_id, kind)
     except FrameTooLarge:

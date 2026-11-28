@@ -507,6 +507,14 @@ export class E2EDecoder {
     }
   }
 
+  /**
+   * Open blobs only to learn their names (a merge_order answer carries each
+   * step's pending blob); name() and text() then show them. Never throws.
+   */
+  async learnFrom(blobs: readonly unknown[]): Promise<void> {
+    for (const blob of blobs) if (typeof blob === 'string' && blob) await this.open(blob);
+  }
+
   /** The frame with its blob opened and every hash shown as a real name (or a placeholder). */
   async decode<T>(item: T): Promise<T> {
     const frame = item as unknown as Frame;

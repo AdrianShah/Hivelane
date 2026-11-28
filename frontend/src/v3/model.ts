@@ -15,6 +15,7 @@ import type {
   ConflictAlert,
   EditDecision,
   FileChange,
+  MergeOrder,
   PendingFile,
   PlanUpdate,
   RoomAccess,
@@ -109,6 +110,8 @@ export interface V3Actions {
   showLane: (userId: string) => void;
   vote: (decisionId: string, vote: Vote) => void;
   retryJoin: () => void;
+  /** Ask the relay for a fresh merge order now. */
+  refreshMergeOrder: () => void;
 }
 
 export interface V3Model {
@@ -144,6 +147,8 @@ export interface V3Model {
   /** "now" in coarse steps, for memoised derivations. */
   laneNow: number;
   tasks: Record<string, Task>;
+  /** The relay's suggested landing order for unpushed work; null until answered. */
+  mergeOrder: MergeOrder | null;
   highlightFile: string | null;
   actions: V3Actions;
 }

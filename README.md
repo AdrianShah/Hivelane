@@ -143,6 +143,7 @@ See [docs/cli.md](docs/cli.md) for every flag and configuration option.
 | Wire protocol (HTTP and WebSocket) | [docs/protocol.md](docs/protocol.md) |
 | Conflict detection | [docs/conflict-detection.md](docs/conflict-detection.md) |
 | Room tasks | [docs/tasks.md](docs/tasks.md) |
+| Merge order advice | [docs/merge-order.md](docs/merge-order.md) |
 | Agent adapters | [docs/adapters.md](docs/adapters.md) |
 | Self-hosting a relay | [docs/self-hosting.md](docs/self-hosting.md) |
 | Security model | [docs/security.md](docs/security.md) |

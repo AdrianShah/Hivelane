@@ -185,6 +185,8 @@ def cap_task(message: TaskRequest) -> None:
 MAX_PENDING_FILES = 200
 MAX_PENDING_SYMBOLS = 32
 MAX_PENDING_REF_CHARS = 256
+# Base line ranges per pending file (merge order advice, server/merge_order.py).
+MAX_PENDING_LINE_RANGES = 32
 
 
 def cap_pending(message: PendingChanges) -> None:
@@ -198,5 +200,9 @@ def cap_pending(message: PendingChanges) -> None:
     for pending in message.files:
         pending.symbols = [s for s in pending.symbols if s][:MAX_PENDING_SYMBOLS]
         _trim(pending.symbols, MAX_SYMBOLS)
+        pending.line_ranges = [
+            (start, end) for start, end in pending.line_ranges if 0 < start <= end
+        ][:MAX_PENDING_LINE_RANGES]
     message.branch = message.branch[:MAX_PENDING_REF_CHARS]
     message.base = message.base[:MAX_PENDING_REF_CHARS]
+    message.base_rev = message.base_rev[:MAX_PENDING_REF_CHARS]

@@ -385,6 +385,21 @@ skipping issues already on the list. `list` marks the steps of agents' own
 plans (`[step of adrian-claude's plan, current step]`). Details and rules are
 in [Room tasks](tasks.md).
 
+## hivelane order
+
+```text
+hivelane order [--all] [--json] [--no-prs] [--port PORT]
+```
+
+Suggests the order in which everyone's unpushed work in this repo should land
+so the others have the least to resolve when they rebase, and says why (who
+rebases onto whom, over which files and definitions). Asks the daemon, which
+asks the room's relay. `--all` covers every repo of the room; `--json` prints
+the answer (plans, steps, pairs) for scripts. With the GitHub CLI (`gh`)
+installed, each branch is matched to an open pull request; `--no-prs` skips
+that. Exit status is 0 with an answer and 1 when there is none (daemon
+offline, relay rate limit). Details in [Merge order](merge-order.md).
+
 ## hivelane relay
 
 ```text

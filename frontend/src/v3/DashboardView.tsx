@@ -8,6 +8,7 @@ import { formatDuration } from '../dashboard/stats';
 import { rttLabel } from '../dashboard/roomLife';
 import { EditsChart, Sparkline } from './Charts';
 import { LaneRow } from './LaneRow';
+import MergeOrderCard from './MergeOrderCard';
 import SetupGuide from './SetupGuide';
 import { CONN_LABEL, type ActivityItem, type LaneView, type V3Model } from './model';
 
@@ -270,6 +271,7 @@ export default function DashboardView({ model }: { model: V3Model }) {
         )}
       </div>
       <aside className="v3-rail" aria-label="Room activity">
+        <MergeOrderCard model={model} />
         <ActivityRail model={model} />
         <PreventedCard model={model} />
       </aside>

@@ -786,6 +786,13 @@ the repo reports a clear error and sends nothing; if a teammate's
 coordinating that repo instead of sending them cleartext. A join never
 switches the room's e2e flag off.
 
+**Merge order advice.** The relay orders unpushed work by equality of hashes
+alone, so `merge_order` answers are the same in e2e rooms but name hashes; each
+step carries that member's `pending` blob so key holders (`hivelane order`,
+the dashboard with the key) show names. Pending reports add base line numbers
+(cleartext, like edit line ranges) and the merge-base commit (hashed). See
+[Merge order](merge-order.md#end-to-end-encrypted-rooms).
+
 **Always-warn files.** The relay judges manifests, lockfiles and config
 (`package.json`, `pyproject.toml`, `*.lock`, `.env*`, `Dockerfile`, CI
 workflows...) at file level whatever symbols an edit touches. It recognises
