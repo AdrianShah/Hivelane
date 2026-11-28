@@ -28,7 +28,7 @@ import re
 import time
 import uuid
 from collections import OrderedDict
-from typing import TYPE_CHECKING, Any, Optional
+from typing import Any, Optional
 
 from hivelane import desktop
 from hivelane.trust import TrustStore
@@ -38,9 +38,6 @@ from hivelane.protocol import (
     NegotiateRequest,
     NegotiationThread,
 )
-
-if TYPE_CHECKING:  # pragma: no cover
-    from hivelane.daemon import RoomConnection
 
 # Per-thread decisions this daemon made, kept across updates of the thread.
 LOCAL_FLAGS = ("approved", "denied", "routed_answer", "seen_by_agent")
@@ -137,7 +134,9 @@ def undelivered_context(thread: dict[str, Any]) -> str:
 
 
 class NegotiationInbox:
-    def __init__(self, conn: "RoomConnection") -> None:
+    def __init__(self, conn: Any) -> None:
+        # conn: the hivelane.daemon.RoomConnection this inbox belongs to (not
+        # imported: the daemon imports this module).
         self.conn = conn
         self.threads: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self._waiters: dict[str, asyncio.Future[NegotiateReply]] = {}

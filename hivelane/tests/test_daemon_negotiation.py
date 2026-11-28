@@ -133,7 +133,8 @@ def test_asks_and_answers_are_sealed_in_an_e2e_room() -> None:
     kind, envelope = key.open(sealed.e2e)
     assert (kind, envelope["file_path"], envelope["symbols"], envelope["text"]) == ("negotiate", REL, ["connect"], "secret")
     reply = conn._seal(NegotiateRequest(request_id="r", op="reply", thread_id="t", text="ok then"))
-    assert reply.text == "" and key.open(reply.e2e)[1]["text"] == "ok then"
+    _, opened = key.open(reply.e2e)
+    assert reply.text == "" and opened["text"] == "ok then"
 
 
 def test_an_e2e_thread_is_opened_from_its_blobs(full_trust: None) -> None:

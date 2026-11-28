@@ -43,7 +43,7 @@ import re
 import time
 import uuid
 from collections import OrderedDict
-from typing import TYPE_CHECKING, Callable, Optional
+from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from pydantic import ValidationError
 
@@ -71,7 +71,8 @@ except ImportError:  # Render rootDir=server
 if TYPE_CHECKING:  # pragma: no cover
     from fastapi import WebSocket
 
-    from .room import Room
+# `room` arguments are server.room.Room, typed Any like server/ledger.py's:
+# room.py imports this module, so importing it back would be a cycle.
 
 log = logging.getLogger("hivelane.negotiation")
 
@@ -333,17 +334,17 @@ class NegotiationBoard:
 # --- the relay handler ---------------------------------------------------------
 
 
-async def _reply(room: "Room", socket: "WebSocket", reply: NegotiateReply) -> None:
+async def _reply(room: Any, socket: "WebSocket", reply: NegotiateReply) -> None:
     await room.send(socket, reply)
 
 
-async def refuse(room: "Room", socket: "WebSocket", raw: dict, reason: str) -> None:
+async def refuse(room: Any, socket: "WebSocket", raw: dict, reason: str) -> None:
     request_id = raw.get("request_id") if isinstance(raw, dict) else None
     if isinstance(request_id, str) and request_id:
         await _reply(room, socket, NegotiateReply(request_id=request_id[:128], ok=False, reason=reason))
 
 
-async def notify(room: "Room", thread: NegotiationThread, *, skip: str = "") -> bool:
+async def notify(room: Any, thread: NegotiationThread, *, skip: str = "") -> bool:
     """Both parties (point to point; skip is told by its reply instead) and
     the dashboards. True when to_user's connection took the frame."""
     frame = NegotiationUpdate(thread=thread)
@@ -358,7 +359,7 @@ async def notify(room: "Room", thread: NegotiationThread, *, skip: str = "") -> 
     return delivered
 
 
-async def sweep(room: "Room", now: Optional[float] = None) -> None:
+async def sweep(room: Any, now: Optional[float] = None) -> None:
     board: NegotiationBoard = room.negotiations
     if not board:
         return
@@ -366,7 +367,7 @@ async def sweep(room: "Room", now: Optional[float] = None) -> None:
         await notify(room, thread)
 
 
-def ensure_sweeper(room: "Room") -> None:
+def ensure_sweeper(room: Any) -> None:
     """Expire threads once a second while there are any."""
     board: NegotiationBoard = room.negotiations
     if not board or (board.sweeper is not None and not board.sweeper.done()):
@@ -387,7 +388,7 @@ def ensure_sweeper(room: "Room") -> None:
     board.sweeper = loop.create_task(run())
 
 
-async def handle(room: "Room", socket: "WebSocket", user_id: str, raw: dict) -> None:
+async def handle(room: Any, socket: "WebSocket", user_id: str, raw: dict) -> None:
     """One `negotiate` from member user_id: exactly one negotiate_reply to
     it, and a negotiation_update to both parties and the dashboards for
     every thread that changed."""
@@ -456,7 +457,7 @@ async def handle(room: "Room", socket: "WebSocket", user_id: str, raw: dict) -> 
 
 
 def _ask(
-    room: "Room",
+    room: Any,
     board: NegotiationBoard,
     user_id: str,
     message: NegotiateRequest,
