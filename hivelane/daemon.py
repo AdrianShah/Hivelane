@@ -51,7 +51,9 @@ from hivelane import pending as pending_work
 from hivelane import provenance
 from hivelane.depgraph import DepTracker
 from hivelane.config import (
+    DEFAULT_SHELL_EDITS,
     PROJECT_FILE,
+    SHELL_EDIT_MODES,
     ConfigFileError,
     HivelaneConfig,
     load_config,
@@ -64,6 +66,7 @@ from hivelane.events import EventAck, NormalizedEvent
 from hivelane import merge_order as merge_order_view
 from hivelane.outcome_book import OutcomeBook
 from hivelane.plan_tasks import PlanTasks
+from hivelane.shell_watch import ShellWatch
 from hivelane.protocol import (
     AGENT_KINDS,
     E2E_MAX_CHARS,
@@ -1015,6 +1018,8 @@ class RepoBinding:
     redactor: redact.Redactor = field(default_factory=redact.Redactor)
     # Agents' plans become room tasks (`plan_tasks`, hivelane/plan_tasks.py).
     plan_tasks: bool = True
+    # Shell commands as edits (`shell_edits`, hivelane/shell_watch.py).
+    shell_edits: str = DEFAULT_SHELL_EDITS
 
 
 @dataclass(eq=False)
@@ -3180,6 +3185,7 @@ class RepoRegistration(BaseModel):
     ignore: list[str] = []
     share_diffs: bool = True
     plan_tasks: bool = True
+    shell_edits: str = DEFAULT_SHELL_EDITS
     redact: bool = True
     redact_patterns: list[str] = []
     # The e2e room passphrase (settings.e2e rooms), resolved by the CLI from
@@ -3468,6 +3474,8 @@ class Daemon:
         self.plan_tasks = PlanTasks()
         # Warn/block outcomes, calibration and the ledger (hivelane/outcome_book.py).
         self.outcomes = OutcomeBook()
+        # Shell commands' snapshots, waiting for the command to finish.
+        self.shell = ShellWatch()
         # Repo routing beyond the cwd (agents started above their repo):
         # session_id -> repo root, intents waiting for one, nested lookups.
         self._session_roots: OrderedDict[str, Path] = OrderedDict()
@@ -3616,6 +3624,7 @@ class Daemon:
                     ignore=body.ignore,
                     share_diffs=body.share_diffs,
                     plan_tasks=body.plan_tasks,
+                    shell_edits=body.shell_edits,
                     redact=body.redact,
                     redact_patterns=body.redact_patterns,
                     room_key=body.room_key,
@@ -3822,6 +3831,7 @@ class Daemon:
             ),
             "ignore": list(binding.ignore.patterns),
             "share_diffs": binding.share_diffs,
+            "shell_edits": binding.shell_edits,
             "auto": binding.auto,
             "redact": binding.redactor.enabled,
             # Whether, never what: the key and the owner token stay in here.
@@ -3990,6 +4000,7 @@ class Daemon:
                 ignore=config.ignore,
                 share_diffs=config.share_diffs,
                 plan_tasks=config.plan_tasks,
+                shell_edits=config.shell_edits,
                 redact=config.redact,
                 redact_patterns=config.redact_patterns,
                 # Never the bare HIVELANE_ROOM_KEY of whoever started the
@@ -4042,6 +4053,7 @@ class Daemon:
         plan_tasks: bool = True,
         invite_secret: Optional[str] = None,
         member_token: Optional[str] = None,
+        shell_edits: str = DEFAULT_SHELL_EDITS,
     ) -> RepoBinding:
         """Coordinate the repo at root in room (replacing any earlier
         registration of it). Raises ValueError for an unusable registration.
@@ -4061,6 +4073,8 @@ class Daemon:
             raise ValueError("a room is required")
         if agent not in AGENT_KINDS:
             raise ValueError(f"unknown agent {agent!r}")
+        if shell_edits not in SHELL_EDIT_MODES:
+            raise ValueError(f"shell_edits must be one of {', '.join(SHELL_EDIT_MODES)}")
         try:
             room_settings = _room_settings(settings)
         except ValidationError as exc:
@@ -4096,6 +4110,7 @@ class Daemon:
             hashlib.sha256(owner_token.encode("utf-8")).hexdigest() if owner_token else None,
             via_repo_lookup,
             plan_tasks,
+            shell_edits,
         )
         existing = self._bindings.get(key)
         if existing is not None and existing.spec == spec and existing.connection.fatal is None:
@@ -4173,6 +4188,7 @@ class Daemon:
             spec=spec,
             redactor=redactor,
             plan_tasks=plan_tasks,
+            shell_edits=shell_edits,
         )
         self._bindings[key] = binding
         self._route_cache.clear()
@@ -4226,6 +4242,8 @@ class Daemon:
         # Before routing: a session's first prompt often comes before the
         # event that reveals its repo, and prompt blame needs it then.
         self.provenance.observe(event)
+        if event.kind in ("pre_shell", "post_shell"):
+            return await self._handle_shell(event)
         binding = await self._route(event)
         if binding is None:
             # Nobody coordinates this repo (yet): fail open. An intent is
@@ -4237,6 +4255,8 @@ class Daemon:
             return EventAck()
         if binding.root is not None and event.session_id:
             _bounded_put(self._session_roots, event.session_id, binding.root, SESSION_ROOT_MEMORY)
+        if event.kind == "post_edit" and event.file_path:
+            self.shell.note_edit(binding.root or repo_root(event.cwd), event.file_path)
         if event.kind == "delegate":
             # The task travels to the subagent's own lane once it starts.
             self._note_delegation(event)
@@ -4273,6 +4293,18 @@ class Daemon:
         elif event.kind == "pre_edit":
             ack = await self._with_pull_note(event, binding, ack)
         return ack
+
+    async def _handle_shell(self, event: NormalizedEvent) -> EventAck:
+        """A shell command about to run or just finished (hivelane/shell_watch.py)."""
+        binding = await self._route(event)
+        if binding is None or binding.shell_edits == "off":
+            return EventAck()
+        root = binding.root if binding.root is not None else repo_root(event.cwd)
+        if root is None:
+            return EventAck()
+        if event.kind == "pre_shell":
+            return await self.shell.pre_shell(event, binding, root, self.handle_event, binding.shell_edits)
+        return self.shell.post_shell(event, self.handle_event)
 
     # --- pending (unpushed) work -------------------------------------------------
 

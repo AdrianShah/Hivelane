@@ -16,7 +16,11 @@ fetched 2026-10-04. What the docs say, and what this module relies on:
 - File edits go through the `apply_patch` tool; `tool_input.command` holds the
   patch text (`*** Begin Patch` / `*** Add File:` / `*** Update File:` /
   `*** Delete File:` / `*** Move to:`). One patch can touch several files, so
-  normalize returns one event per file. Shell (`Bash`) edits are invisible.
+  normalize returns one event per file.
+- Shell commands run as `Bash` (unified exec, `exec_command`, matches as
+  `Bash` too) with the command line in `tool_input.command`, and every
+  PreToolUse / PostToolUse carries `tool_use_id`. They become `pre_shell` /
+  `post_shell` (hivelane/shell_watch.py); `tool_response` is never read.
   The matcher also accepts `Edit` / `Write` as aliases for apply_patch.
 - PreToolUse can block: exit 2 + stderr, or JSON
   `hookSpecificOutput.permissionDecision = "deny"` with
@@ -49,7 +53,9 @@ EDIT_MATCHER = "^(" + "|".join(EDIT_TOOLS) + ")$"
 # per tool name, but whether it runs them for update_plan is not confirmed:
 # if it does not, this matcher simply never fires.
 PLAN_TOOL = "update_plan"
-POST_MATCHER = "^(" + "|".join((*EDIT_TOOLS, PLAN_TOOL)) + ")$"
+SHELL_TOOLS: tuple[str, ...] = ("Bash",)
+SHELL_MATCHER = "^(" + "|".join(SHELL_TOOLS) + ")$"
+POST_MATCHER = "^(" + "|".join((*EDIT_TOOLS, PLAN_TOOL, *SHELL_TOOLS)) + ")$"
 
 PRE_TOOL_TIMEOUT = 5
 OTHER_TIMEOUT = 10
@@ -73,7 +79,11 @@ def hook_settings(command: str = HOOK_COMMAND) -> dict[str, list[dict[str, Any]]
             {
                 "matcher": EDIT_MATCHER,
                 "hooks": [{"type": "command", "command": command, "timeout": PRE_TOOL_TIMEOUT}],
-            }
+            },
+            {
+                "matcher": SHELL_MATCHER,
+                "hooks": [{"type": "command", "command": command, "timeout": PRE_TOOL_TIMEOUT}],
+            },
         ],
         "PostToolUse": [
             {
@@ -229,6 +239,18 @@ def normalize_payload(payload: Any) -> list[dict[str, Any]]:
             return []
         event = _plan_event(session_id, cwd, tool_input)
         return [event] if event is not None else []
+    if tool in SHELL_TOOLS:
+        if not isinstance(tool_input, dict):
+            return []
+        command = tool_input.get("command")
+        if isinstance(command, list):  # argv form
+            command = " ".join(c for c in command if isinstance(c, str))
+        kind = "pre_shell" if event_name == "PreToolUse" else "post_shell"
+        event = base.shell_event(
+            AGENT, kind, session_id, cwd, command, tool=tool, call_id=payload.get("tool_use_id"),
+            directory=tool_input.get("workdir"),
+        )
+        return [event] if event is not None else []
     if tool not in EDIT_TOOLS:
         return []
     if not isinstance(tool_input, dict):
@@ -249,7 +271,7 @@ def normalize_payload(payload: Any) -> list[dict[str, Any]]:
 
 def render_ack(event: dict[str, Any], ack: Any) -> str:
     """Stdout for Codex; "" means proceed. Same JSON contract as Claude Code."""
-    if event.get("kind") != "pre_edit":
+    if event.get("kind") not in base.DECIDING_KINDS:
         return ""
     decision = base.ack_decision(ack)
     if decision == "allow":
@@ -277,7 +299,7 @@ def render_ack(event: dict[str, Any], ack: Any) -> str:
     )
 
 
-NOTICE_EVENT_KINDS: tuple[str, ...] = ("intent", "pre_edit")
+NOTICE_EVENT_KINDS: tuple[str, ...] = ("intent", "pre_edit", "pre_shell")
 
 
 class CodexAdapter(base.JsonHooksAdapter):
@@ -301,7 +323,7 @@ class CodexAdapter(base.JsonHooksAdapter):
         try:
             return base.HookOutput(render_ack(event, ack))
         except Exception:  # noqa: BLE001
-            if event.get("kind") == "pre_edit" and base.ack_decision(ack) == "block":
+            if event.get("kind") in base.DECIDING_KINDS and base.ack_decision(ack) == "block":
                 return base.HookOutput(render_ack(event, {"decision": "block", "reason": base.GENERIC_BLOCK}))
             return base.PROCEED
 

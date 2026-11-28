@@ -177,7 +177,7 @@ def test_hook_settings_cover_subagents() -> None:
     settings = claude_code.hook_settings()
     assert {"SubagentStart", "SubagentStop"} <= set(settings)
     matchers = [group["matcher"] for group in settings["PreToolUse"]]
-    assert matchers == [claude_code.EDIT_MATCHER, claude_code.DELEGATE_MATCHER]
+    assert matchers == [claude_code.EDIT_MATCHER, claude_code.DELEGATE_MATCHER, claude_code.SHELL_MATCHER]
 
 
 # --- names -----------------------------------------------------------------------

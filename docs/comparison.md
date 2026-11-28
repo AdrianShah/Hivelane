@@ -101,8 +101,14 @@ intent and plan as the work happens.
 Limited, and worth knowing before you adopt it:
 
 - **It needs hooks.** An agent that cannot run a command before an edit can
-  only be observed, after the fact. Edits an agent makes outside its edit
-  tools, such as a shell command that rewrites a file, are not checked.
+  only be observed, after the fact. Shell commands are covered, but less
+  precisely than edit tools: before a command runs, Hivelane guesses its
+  write targets from the command line (redirects, `sed -i`, `mv`, `rm`,
+  formatters and the like) and only **warns** by default, and afterwards it
+  reports what the command actually changed, found by comparing git
+  snapshots. A script that writes files the command line does not name is
+  seen only afterwards, never prevented. See
+  [Shell commands](conflict-detection.md#shell-commands).
 - **It needs a relay** that the whole team can reach, run by you or by
   someone you trust with prompts and diffs. Narrower sharing settings and an
   end-to-end encrypted mode reduce what the relay sees; see

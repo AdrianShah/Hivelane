@@ -30,12 +30,13 @@ sys.stderr.write("\nLOADED=" + repr(loaded) + "\nCODE=" + repr(code) + "\n")
 
 @pytest.mark.parametrize("agent", adapters.ids())
 @pytest.mark.parametrize("scenario", ["allow", "block", "no-daemon"])
+@pytest.mark.parametrize("fixture", ["pre_edit", "pre_shell"])
 def test_hook_never_imports_the_daemon_stack(
-    agent: str, scenario: str, stub_daemon: tuple[int, dict[str, Any]], tmp_path: Path  # noqa: F811
+    agent: str, scenario: str, fixture: str, stub_daemon: tuple[int, dict[str, Any]], tmp_path: Path  # noqa: F811
 ) -> None:
     port, state = stub_daemon
     (tmp_path / "room.py").write_text("def room():\n    pass\n", encoding="utf-8")
-    payload, _ = load_fixture(agent, "pre_edit", tmp_path)
+    payload, _ = load_fixture(agent, fixture, tmp_path)
     if scenario == "block":
         state["ack"] = ACKS["block"]
     if scenario == "no-daemon":

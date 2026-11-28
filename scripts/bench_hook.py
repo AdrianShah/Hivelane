@@ -17,6 +17,14 @@ Usage:
     .venv/Scripts/python scripts/bench_hook.py -n 50
     .venv/Scripts/python scripts/bench_hook.py --agent codex
     .venv/Scripts/python scripts/bench_hook.py --command "hivelane hook claude-code"
+    .venv/Scripts/python scripts/bench_hook.py --shell --relay          # a Bash PreToolUse
+    .venv/Scripts/python scripts/bench_hook.py --shell --relay --repo .  # ... snapshotting this repo
+
+--shell times a shell command's PreToolUse instead of an edit: the hook
+parses the command (hivelane/shell_parse.py), and with --relay the daemon
+edit-checks its target and takes the git snapshot (hivelane/shell_watch.py)
+before answering. The work directory is a fresh git repo; --repo points the
+daemon and the command at an existing one instead (nothing in it is written).
 """
 
 from __future__ import annotations
@@ -77,6 +85,24 @@ def default_command(agent: str = "claude-code") -> list[str]:
     if found:
         return [found, "hook", agent]
     return [sys.executable, "-m", "hivelane.cli", "hook", agent]
+
+
+def shell_payload(target: Path, agent: str = "claude-code") -> bytes:
+    """A shell command that writes `target`: a pre_shell with one target."""
+    command = f"sed -i 's/pass/return 1/' {target.name} && npm run build > build.log"
+    tool = {"codex": "Bash", "gemini-cli": "run_shell_command", "cursor": "Shell"}.get(agent, "Bash")
+    event = {"cursor": "preToolUse", "gemini-cli": "BeforeTool"}.get(agent, "PreToolUse")
+    return json.dumps(
+        {
+            "session_id": "bench",
+            "conversation_id": "bench",
+            "cwd": str(target.parent),
+            "hook_event_name": event,
+            "tool_name": tool,
+            "tool_use_id": "toolu_bench",
+            "tool_input": {"command": command, "description": "bench"},
+        }
+    ).encode()
 
 
 def payload(target: Path, agent: str = "claude-code") -> bytes:
@@ -163,6 +189,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--agent", default="claude-code", help="adapter to bench: claude-code or codex")
     parser.add_argument("--command", default=None, help="hook command line (default: the installed hivelane script)")
     parser.add_argument("--relay", action="store_true", help="also time the full hook -> daemon -> relay round trip")
+    parser.add_argument("--shell", action="store_true", help="time a shell command's PreToolUse instead of an edit")
+    parser.add_argument("--repo", default=None, help="with --shell --relay: snapshot this existing git repo")
     args = parser.parse_args(argv)
 
     command = shlex.split(args.command, posix=os.name != "nt") if args.command else default_command(args.agent)
@@ -172,7 +200,16 @@ def main(argv: Optional[list[str]] = None) -> int:
         work_path = Path(work)
         target = work_path / "room.py"
         target.write_text("def room():\n    pass\n" * 50, encoding="utf-8")
-        stdin = payload(target, args.agent)
+        root = work_path
+        if args.shell:
+            if args.repo:
+                root = Path(args.repo).resolve()
+                target = root / "room.py"
+            else:
+                subprocess.run(["git", "init", "-q", str(work_path)], check=True)
+            stdin = shell_payload(target, args.agent)
+        else:
+            stdin = payload(target, args.agent)
 
         env = dict(os.environ)
         # Keep the offline notice's rate-limit state out of the user's real home.
@@ -202,7 +239,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         # The whole path: hook -> daemon (symbol extraction) -> relay
         # edit_check round trip -> ack, against a relay on a free port.
         if args.relay:
-            report("daemon + relay (edit_check)", time_relay_round_trip(command, stdin, env, work_path, args.runs, args.warmup))
+            label = "daemon + relay (shell+snap)" if args.shell else "daemon + relay (edit_check)"
+            report(label, time_relay_round_trip(command, stdin, env, root, args.runs, args.warmup))
     return 0
 
 
@@ -231,9 +269,14 @@ def time_relay_round_trip(command: list[str], stdin: bytes, env: dict[str, str],
                     raise SystemExit("the relay did not come up")
                 time.sleep(0.1)
         request = urllib.request.Request(f"http://127.0.0.1:{relay_port}/rooms", data=b"", method="POST")
-        room = json.loads(urllib.request.urlopen(request, timeout=5).read())["room_id"]
+        created = json.loads(urllib.request.urlopen(request, timeout=5).read())
+        room = created["room_id"]
         port = unused_port()
-        daemon = Daemon(room, "bench", server=f"ws://127.0.0.1:{relay_port}/ws", port=port, root=str(work))
+        # The room's owner token: a join without it waits for an owner's approval.
+        daemon = Daemon(
+            room, "bench", server=f"ws://127.0.0.1:{relay_port}/ws", port=port, root=str(work),
+            owner_token=created.get("owner_token"),
+        )
         daemon.ensure_token()
 
         def serve() -> None:

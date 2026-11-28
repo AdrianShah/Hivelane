@@ -96,6 +96,84 @@ Note: symbols are checked before line ranges, so two edits in *different*
 functions whose ranges are within 10 lines get "different function" (warn),
 not "nearby lines" (block). See benchmark results below.
 
+## Shell commands
+
+An edit tool names the file it changes; a shell command does not. Agents run
+shell commands constantly (`sed -i`, `mv`, a formatter, a codegen script), so
+every adapter hooks the agent's shell tool too (Claude Code and Codex `Bash`,
+Gemini CLI `run_shell_command`, Cursor `Shell` through `preToolUse` /
+`postToolUse`) and sends two local events around each command:
+
+**Before (`pre_shell`).** The hook parses the command with a small,
+conservative parser (`hivelane/shell_parse.py`, standard library only) for
+likely write targets:
+
+| Recognised | Targets |
+|------------|---------|
+| `>`, `>>`, `&>`, `>\|`, `<>`, `tee` | the file written |
+| `sed -i`, `perl -i` (GNU and BSD spellings) | the files edited in place |
+| `mv`, `cp`, `rm`, `touch`, `unlink` | sources and destination (`mv`), destination (`cp`), the paths (`rm`, `touch`); `dir/name` when the destination is a directory |
+| `git checkout [<tree>] -- <path>`, `git restore`, `git rm`, `git mv` | the paths (not `--staged`-only restores, not `rm --cached`) |
+| `git apply <patch>` | the paths in the patch file (not `--check`, `--stat`, `--cached`) |
+| `prettier --write`, `black`, `ruff --fix` / `ruff check --fix` / `ruff format`, `eslint --fix`, `gofmt -w` | the file arguments (not `--check` / `--diff`); `cargo fmt` names none |
+
+It follows `cmd1 && cmd2`, `;`, pipes, `( ... )`, `cd dir && ...`,
+`bash -c "..."`, heredocs, and common wrappers (`sudo`, `env`, `time`,
+`timeout`, `xargs`, `npx`, `pnpm exec`, `uv run`, `python -m`, ...). A word it
+cannot know before the command runs (`$VAR`, `$(...)`, backticks, globs) is
+never guessed at, an unknown command has no targets, and the parser never
+raises: anything it cannot handle reads as "no targets". Commands it knows are
+read-only (`ls`, `cat`, `grep`, `rg`, `git status`, `git diff`, `find` without
+`-delete` / `-exec`, ... with no redirection into a file) send nothing at all,
+so the commands agents run most cost no daemon round trip.
+
+The daemon then, concurrently:
+
+- edit-checks each target inside the repo (not ignored, not a directory, at
+  most 20) exactly like a `pre_edit`, and the strictest answer decides;
+- takes a cheap snapshot of the work tree (`hivelane/shell_watch.py`):
+  `git status --porcelain=v2` (untracked files included; at most 0.8 s and
+  2 MB of output, 5,000 entries), size and mtime of every dirty file and
+  every target (at most 2,000), and the text of the small ones (at most 100
+  files, 2 MB in all).
+
+Because the targets are a guess, a shell check **warns rather than blocks**
+by default: the agent hears who is in the file and decides. `shell_edits` in
+`.hivelane.toml` (or the personal config) sets it per repo:
+
+| `shell_edits` | Before the command | After the command |
+|---------------|--------------------|-------------------|
+| `"warn"` (default) | check targets; a block becomes a warn | report changes |
+| `"block"` | check targets; a block blocks | report changes |
+| `"observe"` | no check | report changes |
+| `"off"` | nothing | nothing |
+
+**After (`post_shell`).** The daemon answers at once, so the agent is not
+kept waiting, and then takes a second snapshot off the hook's path (3 s at
+most) and compares the two. A file the first snapshot knew changed when its
+size or mtime differs or it appeared or vanished; a file git newly calls
+dirty changed when its mtime is not older than the first snapshot (so `git
+reset`, which only moves the index, reports nothing). With either status cut
+short, only files both snapshots saw count, so a bounded status never reads as
+"everything changed". Each changed file (at most 50 per command) is reported
+as a `post_edit` from that agent's lane, so the room sees it like any other
+edit: the diff against the text kept in the first snapshot, or against `HEAD`
+for a file that was clean (an empty file for one the command created), and
+the definitions it touched. Files an edit tool reported in the meantime are
+left out. A `post_shell` with no snapshot (the daemon restarted, the
+`pre_shell` was skipped) reports nothing.
+
+Nothing new crosses the wire: the checks are ordinary `edit_check`s and the
+reports ordinary `activity`, so e2e rooms hash and seal them as usual. The
+command line and its output never leave the machine (the hook does not even
+read the output).
+
+Limits: changes to binary or oversized files are not reported; a command run
+in the background (Claude Code's `run_in_background`) is compared when the
+agent's tool call returns, so later writes are missed; two commands running at
+once in one work tree may each report the other's changes; Gemini CLI sends no
+call id, so its two events pair by the command text.
+
 ## Unpushed work
 
 For rehearsing the merge itself (textual conflicts and an optional check

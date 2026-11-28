@@ -13,7 +13,11 @@ say, and what this module relies on:
   `tool_input`). Every payload carries `session_id`, `cwd`, `hook_event_name`,
   `transcript_path`, `timestamp`.
 - File edits go through `write_file` (`file_path`, `content`) and `replace`
-  (`file_path`, `old_string`, `new_string`). Shell edits are invisible.
+  (`file_path`, `old_string`, `new_string`). Shell commands go through
+  `run_shell_command` (`command`, `description`, `dir_path`, `is_background`;
+  docs/reference/tools.md): they become `pre_shell` / `post_shell`
+  (hivelane/shell_watch.py), paired by the command text (no call id is
+  documented).
 - BeforeTool can block: exit 0 with stdout JSON `{"decision": "deny",
   "reason": ..., "systemMessage": ...}` (reason goes to the model,
   systemMessage to the terminal), or exit 2 with the reason on stderr. A
@@ -42,6 +46,8 @@ HOOK_COMMAND = "hivelane hook gemini-cli"
 
 EDIT_TOOLS: tuple[str, ...] = ("write_file", "replace")
 EDIT_MATCHER = "^(" + "|".join(EDIT_TOOLS) + ")$"
+SHELL_TOOLS: tuple[str, ...] = ("run_shell_command",)
+SHELL_MATCHER = "^(" + "|".join(SHELL_TOOLS) + ")$"
 
 # Milliseconds, per the Gemini CLI docs.
 PRE_TOOL_TIMEOUT_MS = 5000
@@ -56,8 +62,14 @@ def hook_settings(command: str = HOOK_COMMAND) -> dict[str, list[dict[str, Any]]
 
     return {
         "BeforeAgent": [{"hooks": [entry(OTHER_TIMEOUT_MS)]}],
-        "BeforeTool": [{"matcher": EDIT_MATCHER, "hooks": [entry(PRE_TOOL_TIMEOUT_MS)]}],
-        "AfterTool": [{"matcher": EDIT_MATCHER, "hooks": [entry(OTHER_TIMEOUT_MS)]}],
+        "BeforeTool": [
+            {"matcher": EDIT_MATCHER, "hooks": [entry(PRE_TOOL_TIMEOUT_MS)]},
+            {"matcher": SHELL_MATCHER, "hooks": [entry(PRE_TOOL_TIMEOUT_MS)]},
+        ],
+        "AfterTool": [
+            {"matcher": EDIT_MATCHER, "hooks": [entry(OTHER_TIMEOUT_MS)]},
+            {"matcher": SHELL_MATCHER, "hooks": [entry(OTHER_TIMEOUT_MS)]},
+        ],
     }
 
 
@@ -77,9 +89,16 @@ def normalize_payload(payload: Any) -> list[dict[str, Any]]:
     if event_name not in ("BeforeTool", "AfterTool"):
         return []
     tool = payload.get("tool_name")
+    tool_input = payload.get("tool_input")
+    if tool in SHELL_TOOLS and isinstance(tool_input, dict):
+        kind = "pre_shell" if event_name == "BeforeTool" else "post_shell"
+        event = base.shell_event(
+            AGENT, kind, session_id, cwd, tool_input.get("command"), tool=tool,
+            call_id=payload.get("tool_use_id"), directory=tool_input.get("dir_path"),
+        )
+        return [event] if event is not None else []
     if tool not in EDIT_TOOLS:
         return []
-    tool_input = payload.get("tool_input")
     if not isinstance(tool_input, dict):
         return []
     path = tool_input.get("file_path")
@@ -98,7 +117,7 @@ def normalize_payload(payload: Any) -> list[dict[str, Any]]:
 
 
 def render_ack(event: dict[str, Any], ack: Any) -> str:
-    if event.get("kind") != "pre_edit":
+    if event.get("kind") not in base.DECIDING_KINDS:
         return ""
     decision = base.ack_decision(ack)
     if decision == "allow":
@@ -133,12 +152,12 @@ class GeminiCliAdapter(base.JsonHooksAdapter):
         try:
             return base.HookOutput(render_ack(event, ack))
         except Exception:  # noqa: BLE001
-            if event.get("kind") == "pre_edit" and base.ack_decision(ack) == "block":
+            if event.get("kind") in base.DECIDING_KINDS and base.ack_decision(ack) == "block":
                 return base.HookOutput(render_ack(event, {"decision": "block", "reason": base.GENERIC_BLOCK}))
             return base.PROCEED
 
     def render_notice(self, event: dict[str, Any], message: str) -> base.HookOutput:
-        if event.get("kind") not in ("intent", "pre_edit"):
+        if event.get("kind") not in ("intent", "pre_edit", "pre_shell"):
             return base.PROCEED
         return base.HookOutput(hook_json.dumps({"systemMessage": message}))
 

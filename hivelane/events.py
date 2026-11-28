@@ -16,9 +16,12 @@ from hivelane.protocol import AgentKind, Decision, PeerTouch
 # delegate: an agent handing work to a subagent (Claude Code's Agent/Task
 # tool), carrying the task as prompt. subagent_start / subagent_stop bracket a
 # subagent's life. Events fired inside a subagent carry subagent_id (and
-# subagent_type), so the daemon can give it a lane of its own.
+# subagent_type), so the daemon can give it a lane of its own. pre_shell /
+# post_shell bracket a shell command (hivelane/shell_watch.py): `command`,
+# its likely write targets in `files`, and the agent's tool call id.
 EventKind = Literal[
-    "intent", "pre_edit", "post_edit", "plan", "delegate", "subagent_start", "subagent_stop"
+    "intent", "pre_edit", "post_edit", "plan", "delegate", "subagent_start", "subagent_stop",
+    "pre_shell", "post_shell",
 ]
 
 
@@ -67,6 +70,10 @@ class NormalizedEvent(BaseModel):
     # listing the whole plan (TodoWrite, Codex's update_plan).
     steps: Optional[list[dict[str, str]]] = None
     plan_partial: Optional[bool] = None
+    # pre_shell / post_shell: the command line (capped by the adapter) and
+    # the agent's id for this tool call, which pairs the two events.
+    command: Optional[str] = None
+    call_id: Optional[str] = None
 
     @field_validator(
         "session_id",
@@ -83,6 +90,8 @@ class NormalizedEvent(BaseModel):
         "subagent_id",
         "subagent_type",
         "steps",
+        "command",
+        "call_id",
     )
     @classmethod
     def _no_lone_surrogates(cls, value: Any) -> Any:
