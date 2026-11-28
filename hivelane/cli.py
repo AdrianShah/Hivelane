@@ -2731,6 +2731,19 @@ def cmd_task(args: argparse.Namespace) -> int:
     )
 
 
+def cmd_order(args: argparse.Namespace) -> int:
+    """`hivelane order`: a suggested landing order for the room's unpushed
+    work (hivelane/order_cli.py, server/merge_order.py)."""
+    from hivelane import order_cli
+
+    port = resolve_port(args.port)
+    return order_cli.cmd_order(
+        args,
+        call=lambda body: _daemon_call(port, "/order", body, timeout=order_cli.REQUEST_TIMEOUT),
+        say=say,
+    )
+
+
 def cmd_wait(args: argparse.Namespace) -> int:
     """Block until FILE is free for this repo's room: 0 when it is (or nothing
     coordinates it), 1 on timeout. Polls the daemon, which asks the relay for
@@ -2972,6 +2985,11 @@ def build_parser() -> argparse.ArgumentParser:
     from hivelane import tasks_cli
 
     tasks_cli.register(sub, port_help, cmd_task)
+
+    # `hivelane order` (hivelane/order_cli.py): stdlib imports only.
+    from hivelane import order_cli
+
+    order_cli.register(sub, port_help, cmd_order)
 
     doctor = sub.add_parser("doctor", help="check the setup and say how to fix what is wrong")
     doctor.add_argument("--root", default=None, metavar="PATH", help=root_help)

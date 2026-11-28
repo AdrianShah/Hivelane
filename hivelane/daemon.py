@@ -60,6 +60,7 @@ from hivelane.config import (
     unconfirmed_project_optouts,
 )
 from hivelane.events import EventAck, NormalizedEvent
+from hivelane import merge_order as merge_order_view
 from hivelane.plan_tasks import PlanTasks
 from hivelane.protocol import (
     AGENT_KINDS,
@@ -75,6 +76,8 @@ from hivelane.protocol import (
     JoinDecision,
     JoinMessage,
     MemberUpdate,
+    MergeOrder,
+    MergeOrderRequest,
     PeerTouch,
     PendingChanges,
     PendingFile,
@@ -96,6 +99,8 @@ BATCH_SECONDS = 1.5
 EDIT_CHECK_TIMEOUT = 1.5
 # How long `hivelane task ...` waits for the relay's task_reply.
 TASK_REPLY_TIMEOUT = 5.0
+# How long `hivelane order` waits for the relay's merge_order.
+ORDER_REPLY_TIMEOUT = 5.0
 # The relay takes one task change per member every 0.2 s: a burst (a script
 # adding several tasks) is paced here instead of refused.
 TASK_RATE_RETRIES = 8
@@ -1196,6 +1201,8 @@ class RoomConnection:
         self._session_notes: dict[str, str] = {}
         # Task requests (`hivelane task ...`) waiting for their task_reply.
         self._task_waiters: dict[str, asyncio.Future[TaskReply]] = {}
+        # `hivelane order` requests waiting for their merge_order.
+        self._order_waiters: dict[str, asyncio.Future[MergeOrder]] = {}
         # One task request at a time per connection, so a burst is paced.
         self._task_lock = asyncio.Lock()
         # Wait queues (server/file_queue.py). (repo_id, path key) -> our place
@@ -1342,11 +1349,14 @@ class RoomConnection:
                     "base": message.base,
                 },
             )
+            # Config files go without symbols or lines: the relay cannot read
+            # their names to judge them whole, so it gets nothing finer.
             files = [
                 PendingFile(
                     path=self._hash(f.path),
                     symbols=[] if is_always_warn_file(f.path) else [self._hash(s) for s in f.symbols],
                     since=f.since,
+                    line_ranges=[] if is_always_warn_file(f.path) else list(f.line_ranges),
                 )
                 for f in message.files
             ]
@@ -1355,6 +1365,7 @@ class RoomConnection:
                     "files": files,
                     "branch": self._hash(message.branch),
                     "base": self._hash(message.base),
+                    "base_rev": self._hash(message.base_rev),
                     "e2e": blob,
                     "repo_id": self._wire_repo_id(message.repo_id),
                 }
@@ -1901,6 +1912,47 @@ class RoomConnection:
         answer["tasks"] = [self._open_task(task).model_dump() for task in reply.tasks]
         return answer
 
+    # --- merge order advice (server/merge_order.py) ---------------------------------
+
+    async def merge_order_request(self, repo_id: str) -> dict[str, Any]:
+        """Ask the relay for a landing order of repo_id's unpushed work ("" =
+        every repo) and wait for it. The answer as plain JSON, e2e hashes
+        turned back into names wherever a step's blob opens."""
+        if not self.live:
+            return {"ok": False, "reason": "offline"}
+        request_id = uuid.uuid4().hex
+        wire_repo = self._wire_repo_id(repo_id) if repo_id else ""
+        future: asyncio.Future[MergeOrder] = asyncio.get_running_loop().create_future()
+        self._order_waiters[request_id] = future
+        if not self._send(MergeOrderRequest(request_id=request_id, repo_id=wire_repo)):
+            self._order_waiters.pop(request_id, None)
+            return {"ok": False, "reason": "not_sent"}
+        try:
+            order = await asyncio.wait_for(future, timeout=ORDER_REPLY_TIMEOUT)
+        except asyncio.TimeoutError:
+            self._order_waiters.pop(request_id, None)
+            return {"ok": False, "reason": "timeout"}
+        except RelayGone:
+            return {"ok": False, "reason": "offline"}
+        answer = order.model_dump()
+        if self.e2e_key is not None:
+            for plan in order.plans:
+                for step in plan.steps:
+                    opened = self.open_blob(step.e2e) if step.e2e else None
+                    if opened is not None:
+                        for value in merge_order_view.pending_names(opened[1]):
+                            self._hash(value)
+            answer = merge_order_view.reveal(
+                answer,
+                name=lambda token: self._names.get(token, token),
+                text=lambda value: self.reveal(value) or "",
+                repo=self._local_repo_id,
+            )
+        else:
+            answer = merge_order_view.reveal(answer, name=lambda v: v, text=lambda v: v)
+        answer.update({"ok": not order.reason, "me": self.name, "e2e": self.e2e_key is not None})
+        return answer
+
     def _open_task(self, task: Task) -> Task:
         """task readable: in an e2e room its title, body, files and note text
         come out of their blobs (hashes we cannot open stay as they are)."""
@@ -2153,12 +2205,13 @@ class RoomConnection:
         """A pending report that fits a frame (and, sealed, the relay's blob
         cap): as is, then without symbols, then with fewer files."""
         files = list(message.files)
-        candidates = [message, message.model_copy(update={"files": [f.model_copy(update={"symbols": []}) for f in files]})]
+        slim = [f.model_copy(update={"symbols": [], "line_ranges": []}) for f in files]
+        candidates = [message, message.model_copy(update={"files": slim})]
         for keep in (len(files) // 2, len(files) // 4, 20):
             if 0 < keep < len(files):
                 candidates.append(
                     message.model_copy(
-                        update={"files": [f.model_copy(update={"symbols": []}) for f in files[:keep]], "truncated": True}
+                        update={"files": slim[:keep], "truncated": True}
                     )
                 )
         for candidate in candidates:
@@ -2210,8 +2263,14 @@ class RoomConnection:
             repo_id=repo_id,
             branch=snapshot.branch,
             base=snapshot.base,
+            base_rev=snapshot.base_rev,
             files=[
-                PendingFile(path=path, symbols=list(names), since=round(since, 3))
+                PendingFile(
+                    path=path,
+                    symbols=list(names),
+                    since=round(since, 3),
+                    line_ranges=list(snapshot.line_ranges.get(path, ())),
+                )
                 for path, since, names in snapshot.files
             ],
             truncated=snapshot.truncated,
@@ -2402,6 +2461,10 @@ class RoomConnection:
             if not task_future.done():
                 task_future.set_exception(RelayGone())
         self._task_waiters.clear()
+        for order_future in self._order_waiters.values():
+            if not order_future.done():
+                order_future.set_exception(RelayGone())
+        self._order_waiters.clear()
 
     async def _relay_loop(self) -> None:
         problem = self._e2e_problem()
@@ -2844,6 +2907,13 @@ class RoomConnection:
                 waiter.set_result(reply)
             return
 
+        if kind == "merge_order":
+            order = MergeOrder.model_validate(data)
+            order_waiter = self._order_waiters.pop(order.request_id, None)
+            if order_waiter is not None and not order_waiter.done():
+                order_waiter.set_result(order)
+            return
+
         if kind == "plan_conflicts":
             echoed = data.get("request_id")
             self._on_plan_conflicts(
@@ -3109,6 +3179,14 @@ class TaskOp(BaseModel):
     text: str = ""
     include_closed: bool = False
     suggested_for: str = Field(default="", max_length=64)
+
+
+class OrderQuery(BaseModel):
+    """POST /order body (`hivelane order`): the landing order for the repo
+    `cwd` belongs to, or every repo of its room with all_repos."""
+
+    cwd: str
+    all_repos: bool = False
 
 
 class WaitRequest(BaseModel):
@@ -3526,6 +3604,11 @@ class Daemon:
             _reject_cross_origin(request)
             return await self.task_op(body)
 
+        @app.post("/order")
+        async def order(body: OrderQuery, request: Request) -> dict[str, Any]:
+            _reject_cross_origin(request)
+            return await self.merge_order(body)
+
         @app.post("/wait")
         async def wait(body: WaitRequest, request: Request) -> dict[str, Any]:
             _reject_cross_origin(request)
@@ -3588,6 +3671,19 @@ class Daemon:
         )
         if ignored:
             answer["ignored_files"] = ignored
+        return answer
+
+    async def merge_order(self, body: OrderQuery) -> dict[str, Any]:
+        """The relay's suggested landing order for the repo body.cwd is in,
+        asked on that repo's main connection."""
+        binding = await self.binding_for(body.cwd)
+        if binding is None:
+            return {"ok": False, "reason": "uncoordinated"}
+        conn = binding.connection
+        repo_id = "" if body.all_repos else await conn.repo_id_for_cwd(body.cwd, binding)
+        answer = await conn.merge_order_request(repo_id)
+        answer["repo_id"] = repo_id
+        answer["root"] = str(binding.root) if binding.root is not None else ""
         return answer
 
     async def wait_for_file(self, cwd: str, file_path: str, timeout: float) -> dict[str, Any]:

@@ -120,6 +120,8 @@ export interface PendingFile {
   symbols?: string[];
   /** Unix seconds it has been pending since (oldest unpushed commit, or first seen changed); 0 = unknown. */
   since?: number;
+  /** Base (merge-base) lines the changes replace, 1-based inclusive; compared only within one base_rev. */
+  line_ranges?: [number, number][];
 }
 
 /**
@@ -136,11 +138,81 @@ export interface PendingUpdate {
   repo_id?: RepoId;
   branch?: string;
   base?: string;
+  /** The merge-base commit line_ranges are numbered in ('' = unknown). */
+  base_rev?: string;
   files: PendingFile[];
   truncated?: boolean;
   timestamp: number;
   online?: boolean;
   e2e?: string;
+}
+
+/** Dashboard → relay: suggest a landing order for the room's unpushed work (server/merge_order.py). */
+export interface MergeOrderRequest {
+  type: 'merge_order_request';
+  request_id?: string;
+  /** '' = every repo with pending reports. */
+  repo_id?: RepoId;
+}
+
+export type MergeOverlapScope = 'symbol' | 'imports' | 'lines' | 'file' | 'disjoint';
+
+/** One file two members' unpushed work both change. */
+export interface MergeOverlap {
+  path: string;
+  scope: MergeOverlapScope;
+  symbols?: string[];
+  lines?: number;
+  weight?: number;
+}
+
+/** Two members whose unpushed work overlaps; cost_a_first = b's rebase work if a lands first. */
+export interface MergePair {
+  a: string;
+  b: string;
+  score?: number;
+  cost_a_first?: number;
+  cost_b_first?: number;
+  files?: MergeOverlap[];
+  summary?: string;
+}
+
+/** One member's place in the landing order. */
+export interface MergeStep {
+  user_id: string;
+  agent?: AgentKind;
+  branch?: string;
+  online?: boolean;
+  files?: number;
+  truncated?: boolean;
+  /** Overlap group, 0-based; -1 = overlaps nobody. */
+  group?: number;
+  rebase_onto?: string[];
+  cost?: number;
+  reason?: string;
+  /** The member's pending blob (e2e rooms). */
+  e2e?: string;
+}
+
+/** The suggested landing order for one repo. */
+export interface MergePlan {
+  repo_id?: RepoId;
+  steps?: MergeStep[];
+  pairs?: MergePair[];
+  cost?: number;
+  worst_cost?: number;
+  exact?: boolean;
+  summary?: string;
+}
+
+/** Relay → requester: the answer to merge_order_request. In an e2e room names are h: hashes. */
+export interface MergeOrder {
+  type: 'merge_order';
+  request_id?: string;
+  plans?: MergePlan[];
+  /** 'rate_limited', 'invalid' or 'disabled' when there is no plan. */
+  reason?: string;
+  timestamp?: number;
 }
 
 export type TaskStatus ='open' | 'claimed' | 'done' | 'cancelled';
@@ -585,6 +657,7 @@ export type ServerMessage =
   | IntentUpdate
   | PlanUpdate
   | PendingUpdate
+  | MergeOrder
   | PlanConflicts
   | TaskUpdate
   | TaskReply
