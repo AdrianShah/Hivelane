@@ -33,13 +33,21 @@ import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional
+from typing import Any, Awaitable, Callable, Optional, Protocol
 
 from hivelane.adapters import base
 from hivelane.events import EventAck, NormalizedEvent
 
-if TYPE_CHECKING:
-    from hivelane.daemon import RepoBinding
+
+class _Ignore(Protocol):
+    def matches(self, rel: str) -> bool: ...
+
+
+class RepoBinding(Protocol):
+    """What this module needs of hivelane.daemon.RepoBinding (not imported:
+    the daemon imports this module)."""
+
+    ignore: _Ignore
 
 
 # The before-snapshot is on the agent's blocking hook path: it must finish
@@ -129,7 +137,7 @@ def _bounded_output(args: list[str], timeout: float, limit: int, stdin: Optional
                 proc.stdin.write(stdin)
                 proc.stdin.close()
             except OSError:
-                pass
+                pass  # git exited early; its own status (read below) says why
         assert proc.stdout is not None
         while True:
             chunk = proc.stdout.read1(65536) if hasattr(proc.stdout, "read1") else proc.stdout.read(65536)

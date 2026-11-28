@@ -123,6 +123,9 @@ def test_normalize_matches_golden(agent: str, name: str, workdir: Path) -> None:
         for key, value in want.items():
             if key == "file_path":
                 assert _norm(event[key]) == _norm(value)
+            elif key == "files" and isinstance(value, list):
+                # Shell targets are native paths (backslashes on Windows).
+                assert [_norm(f) for f in event[key]] == [_norm(f) for f in value], key
             else:
                 assert event[key] == value, key
 
