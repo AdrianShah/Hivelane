@@ -241,10 +241,14 @@ def test_export_keeps_equal_names_equal() -> None:
 # --- git probes ------------------------------------------------------------------------
 
 
+# CI runners have no git identity, so every git call (the failing merge too) gets one.
+GIT_ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+
+
 def git(root: Path, *args: str) -> str:
     return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True,
-                          env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
-                               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}).stdout
+                          env=GIT_ENV).stdout
 
 
 def make_repo(tmp_path: Path) -> Path:
@@ -284,7 +288,7 @@ def test_probe_sees_a_merge_conflict_then_a_clean_landing(tmp_path: Path) -> Non
     git(root, "checkout", "-q", "main")
     (root / "app.py").write_text("def a():\n    return 11\n\n\ndef b():\n    return 2\n")
     git(root, "commit", "-qam", "ours")
-    subprocess.run(["git", "merge", "-q", "other"], cwd=root, capture_output=True)
+    subprocess.run(["git", "merge", "-q", "other"], cwd=root, capture_output=True, env=GIT_ENV)
     found = outcome_git.probe(root, repo, _time.time() + 1)
     assert [e.kind for _, e in found] == ["merge_conflict"]
     assert outcome_git.attach(found) == 1
