@@ -441,7 +441,7 @@ class PeerStore:
                     continue
                 diff = str(change.get("diff") or "")
                 chain = peer.files.setdefault(path, _Chain(base_commit=peer.base_commit))
-                key = hashlib.sha1(f"{at}\0{user_id}\0{diff}".encode("utf-8", "replace")).hexdigest()
+                key = hashlib.blake2b(f"{at}\0{user_id}\0{diff}".encode("utf-8", "replace"), digest_size=16).hexdigest()
                 if key in chain.seen:
                     continue  # the same activity, heard on another lane
                 chain.seen.add(key)
@@ -687,6 +687,8 @@ def run_check(argv: tuple[str, ...], cwd: Path, timeout: float) -> CheckRun:
             try:
                 os.setpriority(os.PRIO_PROCESS, proc.pid, 10)
             except (OSError, AttributeError):
+                # Lowering the check's priority is a courtesy; it still runs,
+                # bounded by its timeout, if the OS refuses.
                 pass
         try:
             code: Optional[int] = proc.wait(timeout=timeout)
@@ -698,6 +700,7 @@ def run_check(argv: tuple[str, ...], cwd: Path, timeout: float) -> CheckRun:
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
             except (OSError, AttributeError):
+                # Usually ESRCH: the group already exited, nothing left to kill.
                 pass
         sink.seek(0, os.SEEK_END)
         size = sink.tell()
@@ -713,10 +716,13 @@ def _kill(proc: subprocess.Popen[bytes], posix: bool) -> None:
         else:
             proc.kill()
     except (OSError, AttributeError):
+        # The process (or its group) is already gone.
         pass
     try:
         proc.wait(timeout=5)
     except subprocess.TimeoutExpired:
+        # SIGKILL was sent; a process stuck in the kernel is reaped later. The
+        # round must not hang on it.
         pass
 
 
@@ -784,6 +790,7 @@ class ScratchTree:
             try:
                 target.unlink()
             except OSError:
+                # Already absent, which is the state we wanted.
                 pass
             return
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -803,6 +810,8 @@ class ScratchTree:
                 else:
                     target.write_bytes(data)
             except OSError:
+                # Best effort: this is the throwaway scratch copy, never the
+                # user's tree, and the next round rebuilds it.
                 pass
         self._saved.clear()
 
