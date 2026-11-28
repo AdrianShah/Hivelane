@@ -39,6 +39,9 @@ lands.
 - **Per-agent lanes.** Declared intent, prompts, captions and expandable diffs for every agent in the room.
 - **Conflict radar.** Overlapping edits within a short window are flagged as they happen.
 - **Room tasks.** A shared task list agents claim from the CLI or MCP; a claimed task reserves its files so teammates' agents stay out of them.
+- **Merge order advice.** When unpushed work overlaps, `hivelane order` suggests who should land first.
+- **Ghost merge.** Opt in to rehearse merging teammates' in-flight work and get warned about conflicts before anyone opens a pull request.
+- **Prompt blame.** `hivelane blame` shows which agent, prompt and task wrote a line. Records stay on your machine unless you push them.
 - **Shared rooms.** One room per repository, recorded in a committed config file. No accounts required.
 - **Agent support.** Works with Claude Code, Cursor, Codex, Gemini CLI and others through hooks.
 - **Self-hostable.** The relay ships as a Docker image with ready-made Compose, Fly.io and Render configurations.
@@ -50,8 +53,8 @@ lands.
 Before an agent writes a file, its hook asks the daemon on that laptop. The
 daemon sends an `edit_check` to the relay, which knows who in the room is
 editing what and answers **allow**, **warn** or **block**. The relay streams
-every intent, plan, diff and decision to the dashboard over WebSocket. An
-optional AI layer on the relay adds captions and conflict classification.
+every intent, plan, diff and decision to the dashboard over WebSocket. It
+builds captions and conflict alerts from room state and calls no AI model.
 
 | Component | Description |
 |-----------|-------------|
@@ -128,10 +131,15 @@ hivelane join LINK   Join a teammate's room from an invite link
 hivelane daemon ROOM Run a single-room daemon in the foreground
 hivelane hook ...    Agent hook entry point
 hivelane task ...    The room's shared task list (add, claim, done)
+hivelane order       Suggest the order to land everyone's unpushed work in
+hivelane blame FILE  Show which agent, prompt and task wrote each line
+hivelane notes ...   Check, push or fetch prompt-blame notes
+hivelane githook ... Install the git hooks prompt blame and commit checks use
+hivelane ghost-merge Manage approval of the ghost-merge check command
 hivelane --version   Print the version
 ```
 
-See [docs/cli.md](docs/cli.md) for every flag and configuration option.
+See [docs/cli.md](docs/cli.md) for every command, flag and configuration option.
 
 ## Documentation
 
@@ -144,6 +152,9 @@ See [docs/cli.md](docs/cli.md) for every flag and configuration option.
 | Conflict detection | [docs/conflict-detection.md](docs/conflict-detection.md) |
 | Room tasks | [docs/tasks.md](docs/tasks.md) |
 | Merge order advice | [docs/merge-order.md](docs/merge-order.md) |
+| Ghost merge | [docs/ghost-merge.md](docs/ghost-merge.md) |
+| Prompt blame | [docs/prompt-blame.md](docs/prompt-blame.md) |
+| Notifications and replay | [docs/notifications.md](docs/notifications.md) |
 | Agent adapters | [docs/adapters.md](docs/adapters.md) |
 | Self-hosting a relay | [docs/self-hosting.md](docs/self-hosting.md) |
 | Security model | [docs/security.md](docs/security.md) |
@@ -152,7 +163,7 @@ See [docs/cli.md](docs/cli.md) for every flag and configuration option.
 
 ## Development
 
-Prerequisites: Python 3.12+ and Node.js 18+. Hivelane needs no API keys: the
+Prerequisites: Python 3.12+ and Node.js 22.12+. Hivelane needs no API keys: the
 relay builds captions and conflict alerts from room state, and nothing a
 member sends leaves the relay.
 

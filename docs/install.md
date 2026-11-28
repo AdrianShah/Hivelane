@@ -13,14 +13,14 @@ whichever your machine already uses.
 | Homebrew | `brew install adrianshah/hivelane/hivelane` | Once the tap is published. |
 | Scoop | `scoop bucket add hivelane https://github.com/AdrianShah/scoop-hivelane` then `scoop install hivelane/hivelane` | Once the bucket is published. |
 | npm / npx | `npx hivelane-cli up` | A launcher that runs `uvx`/`pipx run`. For trying it out; see below. |
-| From a checkout | `pipx install .` or `uv tool install --editable .` | For development, or before the first PyPI release. |
+| From GitHub | `pipx install git+https://github.com/AdrianShah/Hivelane` | The latest `main`. Works before the first PyPI release; needs Git. |
+| From a checkout | `pipx install .` or `uv tool install --editable .` | For development. |
 
-> **Until the first release:** the repository is private and nothing is
-> published to PyPI, Homebrew, Scoop or npm yet. The PyPI, Homebrew, Scoop and
-> npm commands fail, and the install-script URLs on `raw.githubusercontent.com`
-> return 404 for anyone without access to the repository. Install from a
-> checkout instead (the last row). Everything else on this page applies once
-> the repository is public or the packages are published.
+> **Until the first release:** nothing is published to PyPI, Homebrew, Scoop
+> or npm yet, so those commands fail. So do the install scripts and the npm
+> launcher, which fetch Hivelane from PyPI. Install from GitHub instead:
+> `pipx install git+https://github.com/AdrianShah/Hivelane`, or
+> `uv tool install git+https://github.com/AdrianShah/Hivelane`.
 
 Then, in a repository you work in:
 
@@ -163,7 +163,7 @@ uv tool install --editable .      # tracks your edits
 ```
 
 For working on Hivelane itself (relay, dashboard, tests), see
-[Develop locally](../README.md#develop-locally).
+[Development](../README.md#development).
 
 ## Verify
 

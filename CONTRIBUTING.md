@@ -33,8 +33,9 @@ not in an issue.
 
 ## Set up a checkout
 
-You need Python 3.12 or newer, Git, and Node.js (20 for the dashboard and the
-extension, 22.12 or newer for the docs site).
+You need Python 3.12 or newer, Git, and Node.js 22.12 or newer (CI uses 22).
+The dashboard also builds on Node.js 20.19 or a later 20.x; the docs site does
+not.
 
 ```bash
 git clone https://github.com/AdrianShah/Hivelane.git
@@ -55,7 +56,7 @@ Add `-e ".[dev,symbols]"` to work on tree-sitter symbol extraction.
 in one step.
 
 To run the whole stack locally (relay, dashboard, CLI against a test repo),
-follow [Develop locally](README.md#develop-locally) in the README.
+follow [Development](README.md#development) in the README.
 
 ## Run the checks
 
@@ -63,7 +64,7 @@ Run what CI runs for the parts you touched before you open a pull request.
 
 | Check | Command | When |
 |-------|---------|------|
-| Python tests | `pytest -q` | Any Python change. About 800 tests across `hivelane/tests`, `server/tests` and `tests/e2e`; CI runs them on Linux, macOS and Windows with Python 3.12 and 3.13. |
+| Python tests | `pytest -q` | Any Python change. About 2,100 tests across `hivelane/tests`, `server/tests` and `tests/e2e`; CI runs them on Linux, macOS and Windows with Python 3.12 and 3.13. |
 | Cross-cwd smoke test | `./scripts/smoke.sh` | Daemon, hook or relay changes. Needs bash, and `hivelane` and `uvicorn` on PATH (the venv above). CI runs it on Ubuntu. |
 | Schema is current | `python protocol/generate.py --check` | Any change to `hivelane/protocol.py` (the contract tests also check it). |
 | Dashboard | `cd frontend && npm ci && npm run lint && npm run build` | Any change under `frontend/`. |
