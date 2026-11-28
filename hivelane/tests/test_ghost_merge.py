@@ -5,6 +5,7 @@ git repos, never touching the user's tree."""
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import shutil
 import subprocess
@@ -29,6 +30,10 @@ ENV = {
     "GIT_COMMITTER_NAME": "t",
     "GIT_COMMITTER_EMAIL": "t@x",
 }
+
+# The interpreter as a TOML string: json.dumps escapes a Windows path's
+# backslashes the way TOML basic strings need.
+PYTHON = json.dumps(sys.executable)
 
 CONN = "def connect(host):\n    return host\n"
 APP = "".join(f"line {i}\n" for i in range(1, 21))
@@ -191,6 +196,23 @@ def test_edits_far_apart_merge_cleanly(repo: tuple[Path, Path]) -> None:
 
 
 @needs_git
+def test_crlf_working_tree_merges_cleanly_with_lf_diffs(repo: tuple[Path, Path]) -> None:
+    """core.autocrlf: the local file has CRLF, git's base and the teammate's
+    diff have LF. Only real overlaps may conflict, and the merge keeps CRLF."""
+    _, clone = repo
+    enable(clone)
+    (clone / "app.txt").write_bytes(APP.replace("line 2\n", "mine\n").replace("\n", "\r\n").encode())
+    engine = gm.GhostMerge()
+    record(engine, "ada", peer_change("app.txt", APP, APP.replace("line 18\n", "theirs\n")))
+    assert engine.run_if_due(clone, "r", force=True) == []
+    merged, conflicts = gm.merge_file(
+        APP.replace("line 2\n", "mine\n").replace("\n", "\r\n"), APP, APP.replace("line 18\n", "theirs\n"), "ada"
+    )
+    assert conflicts == 0
+    assert merged == APP.replace("line 2\n", "mine\n").replace("line 18\n", "theirs\n").replace("\n", "\r\n")
+
+
+@needs_git
 def test_their_earlier_unseen_work_makes_the_file_unverified_not_a_conflict(repo: tuple[Path, Path]) -> None:
     _, clone = repo
     enable(clone)
@@ -254,7 +276,7 @@ def test_a_changed_signature_and_a_new_caller_fail_the_check_only_when_merged(re
     """ada changes connect()'s parameters; your agent writes a new caller.
     No file overlaps, and each side passes the check alone."""
     _, clone = repo
-    enable(clone, f'check = ["{sys.executable}", "check.py"]\ntimeout_seconds = 60\n')
+    enable(clone, f'check = [{PYTHON}, "check.py"]\ntimeout_seconds = 60\n')
     (clone / "check.py").write_text(CHECK)
     git(clone, "add", "check.py")
     git(clone, "commit", "-q", "-m", "check")
@@ -282,7 +304,7 @@ def test_a_changed_signature_and_a_new_caller_fail_the_check_only_when_merged(re
 @needs_git
 def test_their_own_broken_work_is_not_blamed_on_the_merge(repo: tuple[Path, Path]) -> None:
     _, clone = repo
-    enable(clone, f'check = ["{sys.executable}", "check.py"]\ncheck_in_cleartext_rooms = true\n')
+    enable(clone, f'check = [{PYTHON}, "check.py"]\ncheck_in_cleartext_rooms = true\n')
     (clone / "check.py").write_text(CHECK)
     git(clone, "add", "check.py")
     git(clone, "commit", "-q", "-m", "check")
@@ -298,7 +320,7 @@ def test_their_own_broken_work_is_not_blamed_on_the_merge(repo: tuple[Path, Path
 @needs_git
 def test_cleartext_rooms_skip_the_check_unless_allowed(repo: tuple[Path, Path]) -> None:
     _, clone = repo
-    enable(clone, f'check = ["{sys.executable}", "-c", "pass"]\n')
+    enable(clone, f'check = [{PYTHON}, "-c", "pass"]\n')
     gm.trust_command(clone)
     engine = gm.GhostMerge()
     record(engine, "ada", peer_change("conn.py", CONN, CONN + "\nX = 1\n"))
@@ -309,7 +331,7 @@ def test_cleartext_rooms_skip_the_check_unless_allowed(repo: tuple[Path, Path]) 
 @needs_git
 def test_a_slow_check_is_killed_at_its_timeout(repo: tuple[Path, Path]) -> None:
     _, clone = repo
-    enable(clone, f'check = ["{sys.executable}", "-c", "import time; time.sleep(60)"]\ntimeout_seconds = 1\n')
+    enable(clone, f'check = [{PYTHON}, "-c", "import time; time.sleep(60)"]\ntimeout_seconds = 1\n')
     gm.trust_command(clone)
     engine = gm.GhostMerge()
     record(engine, "ada", peer_change("conn.py", CONN, CONN + "\nX = 1\n"))
@@ -322,7 +344,7 @@ def test_a_slow_check_is_killed_at_its_timeout(repo: tuple[Path, Path]) -> None:
 @needs_git
 def test_a_tree_over_max_tree_files_skips_the_check(repo: tuple[Path, Path]) -> None:
     _, clone = repo
-    enable(clone, f'check = ["{sys.executable}", "-c", "pass"]\nmax_tree_files = 1\n')
+    enable(clone, f'check = [{PYTHON}, "-c", "pass"]\nmax_tree_files = 1\n')
     gm.trust_command(clone)
     engine = gm.GhostMerge()
     record(engine, "ada", peer_change("conn.py", CONN, CONN + "\nX = 1\n"))

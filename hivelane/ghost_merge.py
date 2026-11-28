@@ -589,10 +589,17 @@ def _read_local(root: Path, rel: str) -> Optional[str]:
 
 def merge_file(ours: str, base: str, theirs: str, peer: str) -> tuple[str, int]:
     """(merged text, conflict count) of a three-way merge, `git merge-file`
-    on temporary files (no repo involved). Count -1 when git failed."""
+    on temporary files (no repo involved). Count -1 when git failed.
+
+    All three sides are merged with LF line endings and the result gets
+    ours' endings back. With core.autocrlf the working tree has CRLF while
+    git's blobs, and so base and theirs, have LF: merged as they are, every
+    line would differ by its \r and the whole file would conflict."""
+    crlf = "\r\n" in ours
+    sides = tuple(text.replace("\r\n", "\n") for text in (ours, base, theirs))
     with tempfile.TemporaryDirectory(prefix=SCRATCH_PREFIX) as tmp:
         files = []
-        for name, text in (("ours", ours), ("base", base), ("theirs", theirs)):
+        for name, text in zip(("ours", "base", "theirs"), sides):
             path = Path(tmp) / name
             path.write_bytes(text.encode("utf-8"))
             files.append(str(path))
@@ -609,7 +616,10 @@ def merge_file(ours: str, base: str, theirs: str, peer: str) -> tuple[str, int]:
             return ours, -1
     if result.returncode < 0 or result.returncode > 127:
         return ours, -1
-    return result.stdout.decode("utf-8", "replace"), result.returncode
+    merged = result.stdout.decode("utf-8", "replace")
+    if crlf:
+        merged = merged.replace("\n", "\r\n")
+    return merged, result.returncode
 
 
 def remote_branch_conflicts(root: Path, branch: str, scratch: Path) -> Optional[list[str]]:
