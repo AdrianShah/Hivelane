@@ -118,6 +118,8 @@ class EventAck(BaseModel):
     # room task, so there is no line to wait in).
     scope: str = ""
     # Model-visible context that decides nothing: a shared exploration note
-    # (hivelane/exploration.py). Adapters render it through the agent's own
-    # context channel, never as a permission decision.
+    # (hivelane/exploration.py), or a teammate's negotiation request or the
+    # answer to ours (hivelane/negotiate.py). Adapters render it with each
+    # agent's own context mechanism (additionalContext, agent_message), never
+    # as a permission decision.
     context: str = ""

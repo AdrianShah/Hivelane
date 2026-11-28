@@ -286,6 +286,15 @@ class FileQueues:
         if not claims:
             del self._claims[key]
 
+    def drop_claim(self, key: QueueKey, user_id: str) -> None:
+        """Forget user_id's claim on key (it yielded the file)."""
+        claims = self._claims.get(key)
+        if not claims or user_id not in claims:
+            return
+        del claims[user_id]
+        if not claims:
+            del self._claims[key]
+
     def remove_user(self, user_id: str) -> None:
         """A member left: its places in line and its claims go with it."""
         for key in list(self._queues):

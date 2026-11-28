@@ -187,6 +187,17 @@ def _repo_state(repo: dict[str, Any]) -> dict[str, Any]:
             else f"{len(requests)} people want to join {room}"
         )
         return {"state": "warn", "label": f"{len(requests)} waiting", "tip": f"{head}\n{detail}", "root": root}
+    # Teammates' negotiation messages held for this person's approval: a
+    # count only, never their content.
+    pending = repo.get("approvals_pending") if isinstance(repo.get("approvals_pending"), int) else 0
+    if pending > 0:
+        noun = "message" if pending == 1 else "messages"
+        return {
+            "state": "warn",
+            "label": f"{pending} to approve",
+            "tip": f"{head}\n{pending} teammate {noun} await your approval: run `hivelane requests`.",
+            "root": root,
+        }
     return {"state": "live", "label": "", "tip": f"{head}\nAll clear.", "root": root}
 
 

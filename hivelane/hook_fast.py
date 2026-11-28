@@ -620,6 +620,22 @@ def _read_stdin() -> Any:
     return hook_json.loads(raw or "{}")
 
 
+def _with_all_context(chosen: Any, results: list[Any]) -> Any:
+    """chosen, carrying the context of every ack in results: the daemon hands
+    a teammate's request out once, on whichever event of the call it saw
+    first, and only the strictest ack is rendered."""
+    contexts = [
+        ack["context"]
+        for _event, ack in results
+        if isinstance(ack, dict) and isinstance(ack.get("context"), str) and ack["context"]
+    ]
+    if not contexts or not isinstance(chosen[1], dict):
+        return chosen
+    merged = dict(chosen[1])
+    merged["context"] = " | ".join(dict.fromkeys(contexts))
+    return (chosen[0], merged)
+
+
 def run_agent(agent_id: str, port: int) -> int:
     """Handle one hook invocation for any registered adapter: stdin payload in,
     response out.
@@ -676,6 +692,7 @@ def run_agent(agent_id: str, port: int) -> int:
             return 0
         if chosen is None:
             return 0
+        chosen = _with_all_context(chosen, results)
         output = adapter.render(chosen[0], chosen[1])
         if output.stdout:
             sys.stdout.write(output.stdout)

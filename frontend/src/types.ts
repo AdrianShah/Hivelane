@@ -334,6 +334,44 @@ export interface TaskRequest {
   e2e?: string;
 }
 
+/**
+ * One agent-to-agent negotiation thread: from_user asked to_user (who holds
+ * file_path) for something, and its answer. In an e2e room file_path and
+ * symbols are h: hashes, text and reply are empty, and the real values are
+ * in the "negotiate" blobs e2e (file_path, symbols, text) and reply_e2e (text).
+ */
+export interface NegotiationThread {
+  thread_id: string;
+  repo_id?: RepoId;
+  file_path: string;
+  symbols?: string[];
+  from_user: string;
+  from_agent?: AgentKind;
+  to_user: string;
+  to_agent?: AgentKind;
+  text?: string;
+  state: NegotiationState;
+  outcome?: '' | 'replied' | 'yielded';
+  reply?: string;
+  created_at: number;
+  updated_at: number;
+  expires_at: number;
+  e2e?: string;
+  reply_e2e?: string;
+  delivered?: boolean;
+  from_bound?: boolean;
+  to_bound?: boolean;
+  reply_undelivered?: boolean;
+}
+
+export type NegotiationState = 'open' | 'answered' | 'expired' | 'cancelled' | 'undelivered';
+
+/** A negotiation thread opened, was answered, expired or was cancelled (also in catch-up). */
+export interface NegotiationUpdate {
+  type: 'negotiation_update';
+  thread: NegotiationThread;
+}
+
 /** The relay's answer to one task request. */
 export interface TaskReply {
   type: 'task_reply';
@@ -477,6 +515,8 @@ export interface UserJoined {
   subagent_type?: string;
   /** The linked git worktree it works in ("" for the main checkout). */
   worktree?: string;
+  /** The name is bound to a stable identity in this room (negotiation trust). */
+  name_bound?: boolean;
 }
 
 export interface UserLeft {
@@ -706,7 +746,8 @@ export type FeedEvent =
   | TaskUpdate
   | Nudged
   | HoldReleased
-  | QueueReordered;
+  | QueueReordered
+  | NegotiationUpdate;
 
 /** Team-wide conflict windows from a repo's committed .hivelane.toml. */
 export interface RoomSettings {
@@ -769,7 +810,8 @@ export type ServerMessage =
   | RoomRejected
   | Nudged
   | HoldReleased
-  | QueueReordered;
+  | QueueReordered
+  | NegotiationUpdate;
 
 export interface LaneState {
   caption: string | null;

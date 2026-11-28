@@ -38,6 +38,7 @@ import { laneState } from './dashboard/laneState';
 import { personColor } from './dashboard/people';
 import { lastDecisionFor } from './dashboard/sessionLog';
 import { applyTaskEvent, claimedBy, laneProgress, taskRefusal } from './dashboard/taskReducer';
+import { applyNegotiationEvent, threadActivity } from './dashboard/negotiationReducer';
 import { useDashboardState, viewFromParam } from './dashboard/useDashboardState';
 import { useThemePref } from './dashboard/useTheme';
 import { readViewParam } from './dashboard/useUrlState';
@@ -81,6 +82,7 @@ import type {
   LaneState as WireLaneState,
   Nudge,
   MergeOrder,
+  NegotiationThread,
   PendingUpdate,
   PlanUpdate,
   QueueOrder,
@@ -252,6 +254,8 @@ export default function App() {
   const askMergeOrder = useRef<(delayMs?: number) => void>(() => {});
   // Members' shared exploration counters (dashboard/exploration.ts).
   const [explorationCounters, setExplorationCounters] = useState<ExplorationCounters>({});
+  // Agent-to-agent negotiation threads (negotiation_update frames).
+  const [negotiations, setNegotiations] = useState<Record<string, NegotiationThread>>({});
   // Conflict windows the relay enforces here; null until its catch-up arrives.
   const [roomSettings, setRoomSettings] = useState<RoomSettingsUpdate | null>(null);
   const [status, setStatus] = useState<ConnStatus>('connecting');
@@ -849,6 +853,10 @@ export default function App() {
             case 'exploration_update':
               setExplorationCounters((prev) => applyExplorationUpdate(prev, item));
               break;
+            case 'negotiation_update':
+              setNegotiations((prev) => applyNegotiationEvent(prev, item));
+              addActivity('request', threadActivity(item.thread, Date.now() / 1000), item.thread.updated_at);
+              break;
 
             case 'conflict_alert':
               setConflicts((prev) => upsertConflict(prev, item));
@@ -943,6 +951,7 @@ export default function App() {
           case 'outcome_ledger_update':
           case 'room_policy_update':
           case 'task_update':
+          case 'negotiation_update':
           case 'nudged':
           case 'hold_released':
           case 'queue_reordered':
@@ -1063,6 +1072,7 @@ export default function App() {
       setConflicts([]);
       setConflictHistory([]);
       setTasks({});
+      setNegotiations({});
       recordFeedEvent({ type: 'reset' });
       setRoomSettings(null);
       setStatus('connecting');
@@ -1294,6 +1304,7 @@ export default function App() {
     laneNow,
     tasks,
     mergeOrder,
+    negotiations,
     highlightFile,
     actions,
   };

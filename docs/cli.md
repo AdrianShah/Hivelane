@@ -400,6 +400,7 @@ the answer (plans, steps, pairs) for scripts. With the GitHub CLI (`gh`)
 installed, each branch is matched to an open pull request; `--no-prs` skips
 that. Exit status is 0 with an answer and 1 when there is none (daemon
 offline, relay rate limit). Details in [Merge order](merge-order.md).
+
 ## hivelane explore
 
 ```text
@@ -414,6 +415,44 @@ everything; `--area` defaults to the current directory. `show` lists what
 teammates' agents read and summarised in this repo in the last hour, and the
 value counters (`hivelane status` prints them too). The `exploration` key in
 `.hivelane.toml` turns the feature off or shares less.
+
+## hivelane ask, reply, yield, requests
+
+```text
+hivelane ask FILE [TEXT] [--symbol NAME]... [--to MEMBER] [--json] [--port PORT]
+hivelane reply ID TEXT [--json] [--port PORT]
+hivelane yield ID [TEXT] [--json] [--port PORT]
+hivelane requests [--cancel ID] [--json] [--port PORT]
+```
+
+Agent-to-agent negotiation. `ask` sends a short request to the member holding
+FILE (`--to` picks one of its holders; the default is whoever edited it
+last). Their agent sees it in its next hook output. `reply` answers a request
+addressed to you. `yield` answers by handing the file over: your edits of it
+stop blocking the asker, and the wait queue releases it to them. `requests`
+lists requests to and from your agents, and `--cancel` withdraws one of
+yours. `ID` may be a unique prefix. Exit 1 when the relay refuses, with the
+reason. Details are in [Agent-to-agent negotiation](negotiation.md).
+
+```text
+hivelane requests approve ID
+hivelane requests deny ID
+hivelane trust NAME full|partial|approve
+hivelane trust --list
+```
+
+Your decisions about teammates' messages. By default every teammate's message
+is held until you approve it. `requests approve` passes one to your agent's
+next hook response, after showing you its text and asking you to type back a
+code. `requests deny` drops it, and the sender only sees "not delivered".
+`trust` sets a teammate's level for this repo's room: `approve` (default),
+`partial` (who, file and kind go straight to your agent, the text waits) or
+`full`. Levels are kept in `~/.hivelane/config.toml` only. `trust --list`
+shows the levels and caps any name the relay does not bind to a person at
+`approve`, with the reason. Approving and raising trust refuse to run without
+a person at a terminal (stdin and stdout a TTY), so an agent's shell tool
+cannot do it. Lowering trust and denying always work. See
+[Trust and approval](negotiation.md#trust-and-approval).
 
 ## hivelane relay
 
@@ -493,6 +532,7 @@ calibration = "advisory"      # outcome calibration of warnings: "off", "advisor
 share_ledger = true           # false: keep the outcome ledger off the room's dashboard
 shell_edits = "warn"          # shell commands: "warn" | "block" | "observe" | "off"
 exploration = "summaries"     # shared exploration memory: "paths", "local" or "off" share less (docs/exploration.md)
+negotiation_context = true    # false: teammates' requests (hivelane ask) never reach agents' context, approved or not
 ```
 
 **`~/.hivelane/config.toml`** (personal; `HIVELANE_HOME` moves the directory)
@@ -538,7 +578,7 @@ hooks. Tools: `room_status(root?)` (is this repo connected, to which room, who i
 the [room task](tasks.md) tools `task_list(all?)`, `task_add(title, body?,
 files?, after?)`, `task_claim(task_id? | next?, lease_minutes?)`,
 `task_note(task_id, text)`, `task_done(task_id, result?)` and
-`task_release(task_id)`, `why_code(path, start_line?, end_line?)` ([prompt blame](prompt-blame.md): which agent, prompt and task wrote the lines; reads git, so it works with the daemon down), and the [shared exploration](exploration.md) tools `share_exploration(area, summary, files?)` and `explored_here()`. If the daemon is down, tools return an error text and the server keeps running.
+`task_release(task_id)`, `why_code(path, start_line?, end_line?)` ([prompt blame](prompt-blame.md): which agent, prompt and task wrote the lines; reads git, so it works with the daemon down), the [shared exploration](exploration.md) tools `share_exploration(area, summary, files?)` and `explored_here()`, and the [negotiation](negotiation.md) tools `ask_holder(path, text, symbols?, to?)`, `reply_request(request_id, text)`, `yield_file(request_id, text?)` and `list_requests()` (no approve, deny or trust tool: those decisions are yours, at a terminal). If the daemon is down, tools return an error text and the server keeps running.
 `--agent` sets the agent id sent to the room (default `unknown`).
 
 `--print-config` prints a JSON snippet for your MCP client's config.

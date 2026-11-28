@@ -1,0 +1,45 @@
+{
+  "context": "Hivelane request abcd from sam's codex agent about net/client.py (connect): 'add a timeout'.",
+  "allow": {
+    "intent": {
+      "stdout": {
+        "hookSpecificOutput": {
+          "hookEventName": "UserPromptSubmit",
+          "additionalContext": "Hivelane request abcd from sam's codex agent about net/client.py (connect): 'add a timeout'."
+        },
+        "systemMessage": "\u2b21 Hivelane: a teammate's agent sent a request (hivelane status)"
+      },
+      "exit_code": 0
+    },
+    "pre_edit": {
+      "stdout": {
+        "hookSpecificOutput": {
+          "hookEventName": "PreToolUse",
+          "additionalContext": "Hivelane request abcd from sam's codex agent about net/client.py (connect): 'add a timeout'."
+        },
+        "systemMessage": "\u2b21 Hivelane: a teammate's agent sent a request (hivelane status)"
+      },
+      "exit_code": 0
+    },
+    "post_edit": {
+      "stdout": {
+        "hookSpecificOutput": {
+          "hookEventName": "PostToolUse",
+          "additionalContext": "Hivelane request abcd from sam's codex agent about net/client.py (connect): 'add a timeout'."
+        },
+        "systemMessage": "\u2b21 Hivelane: a teammate's agent sent a request (hivelane status)"
+      },
+      "exit_code": 0
+    },
+    "plan": {
+      "stdout": {
+        "hookSpecificOutput": {
+          "hookEventName": "PostToolUse",
+          "additionalContext": "Hivelane request abcd from sam's codex agent about net/client.py (connect): 'add a timeout'."
+        },
+        "systemMessage": "\u2b21 Hivelane: a teammate's agent sent a request (hivelane status)"
+      },
+      "exit_code": 0
+    }
+  }
+}

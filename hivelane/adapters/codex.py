@@ -294,18 +294,20 @@ def normalize_payload(payload: Any) -> list[dict[str, Any]]:
 
 def render_ack(event: dict[str, Any], ack: Any) -> str:
     """Stdout for Codex; "" means proceed. Same JSON contract as Claude Code."""
-    if event.get("kind") == "explore":
+    kind = event.get("kind")
+    if kind == "explore":
         note = base.context_note(ack)
         if not note:
             return ""
         return hook_json.dumps(
             {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": f"Hivelane shared notes: {note}"}}
         )
-    if event.get("kind") not in base.DECIDING_KINDS:
-        return ""
+    context = base.ack_context(ack)
+    if kind not in base.DECIDING_KINDS:
+        return render_context(kind, context)
     decision = base.ack_decision(ack)
     if decision == "allow":
-        return ""
+        return render_context(kind, context)
     message = base.ack_message(ack, decision, event.get("file_path"))
     if decision == "block":
         return hook_json.dumps(
@@ -313,7 +315,7 @@ def render_ack(event: dict[str, Any], ack: Any) -> str:
                 "hookSpecificOutput": {
                     "hookEventName": "PreToolUse",
                     "permissionDecision": "deny",
-                    "permissionDecisionReason": f"Hivelane: {message}",
+                    "permissionDecisionReason": f"Hivelane: {message}" + (f" | {context}" if context else ""),
                 }
             }
         )
@@ -322,9 +324,32 @@ def render_ack(event: dict[str, Any], ack: Any) -> str:
         {
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
-                "additionalContext": f"Hivelane warning: {message}",
+                "additionalContext": f"Hivelane warning: {message}" + (f" | {context}" if context else ""),
             },
             "systemMessage": f"Hivelane: {message}",
+        }
+    )
+
+
+# additionalContext (model-visible) is documented on UserPromptSubmit,
+# PreToolUse and PostToolUse, named by hookEventName as in Claude Code.
+CONTEXT_HOOK_EVENTS = {
+    "intent": "UserPromptSubmit",
+    "pre_edit": "PreToolUse",
+    "post_edit": "PostToolUse",
+    "plan": "PostToolUse",
+}
+
+
+def render_context(kind: Any, context: str) -> str:
+    """Model-visible context alone: no permissionDecision, so nothing is approved."""
+    hook_event = CONTEXT_HOOK_EVENTS.get(kind) if isinstance(kind, str) else None
+    if not context or hook_event is None:
+        return ""
+    return hook_json.dumps(
+        {
+            "hookSpecificOutput": {"hookEventName": hook_event, "additionalContext": context},
+            "systemMessage": "Hivelane: a teammate's agent sent a request (hivelane status)",
         }
     )
 
@@ -338,6 +363,7 @@ class CodexAdapter(base.JsonHooksAdapter):
     executables = ("codex",)
     config_dirs = (".codex",)
     capabilities = {"can_block": True, "has_intent": True, "has_post_edit": True}
+    context_events = ("intent", "pre_edit", "post_edit", "plan")
     config_subpath = (".codex", "hooks.json")
 
     def hook_settings(self) -> dict[str, list[dict[str, Any]]]:

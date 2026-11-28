@@ -17,6 +17,7 @@ import type {
   EditDecision,
   FileChange,
   MergeOrder,
+  NegotiationThread,
   PendingFile,
   PlanUpdate,
   RoomAccess,
@@ -81,7 +82,7 @@ export interface HeldEdit {
   reason: string;
 }
 
-export type ActivityKind = 'join' | 'leave' | 'ping' | 'release' | 'reorder';
+export type ActivityKind = 'join' | 'leave' | 'ping' | 'release' | 'reorder' | 'request';
 
 /** Room events the rail shows besides the session log's collisions. */
 export interface ActivityItem {
@@ -152,6 +153,8 @@ export interface V3Model {
   tasks: Record<string, Task>;
   /** The relay's suggested landing order for unpushed work; null until answered. */
   mergeOrder: MergeOrder | null;
+  /** Agent-to-agent negotiation threads (negotiation_update frames). */
+  negotiations: Record<string, NegotiationThread>;
   highlightFile: string | null;
   actions: V3Actions;
 }

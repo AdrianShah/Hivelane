@@ -788,6 +788,11 @@ class UserJoined(BaseModel):
     parent: MemberName = ""
     subagent_type: MemberLabel = ""
     worktree: MemberLabel = ""
+    # The member's name is bound to a stable identity in this room (a member
+    # token kept under the same name, an owner's approval, or the owner
+    # token; see name_binding in server/main.py). Informational: daemons cap
+    # per-teammate negotiation trust for names that are not.
+    name_bound: bool = False
 
 
 class MemberUpdate(BaseModel):
@@ -1046,6 +1051,115 @@ class QueueReordered(BaseModel):
     e2e: E2EBlob = ""
 
 
+# --- Agent-to-agent negotiation ---------------------------------------------------
+#
+# A member that an edit check blocked or warned (or anyone) asks the member
+# holding a file for something specific: "add a timeout parameter to
+# connect()". The relay routes the request to a holder of that file only,
+# keeps the thread open/answered/expired/cancelled with a short TTL, and
+# sends every change point to point to both parties (and to the dashboards).
+# The holder's daemon shows an open request in its agent's next hook output;
+# the holder replies, or yields the file (the relay lets the asker through
+# the holder's touches and works the file's wait queue). In an e2e room the
+# file path and symbols are h: hashes and the text travels only in e2e blobs.
+
+NegotiationOp = Literal["ask", "reply", "yield", "cancel", "list", "decline"]
+# undelivered: the holder's user declined to pass the request to its agent.
+NegotiationState = Literal["open", "answered", "expired", "cancelled", "undelivered"]
+NegotiationOutcome = Literal["", "replied", "yielded"]
+# What one request or answer may say: a sentence or two, not a patch.
+NEGOTIATION_TEXT_MAX = 500
+
+
+class NegotiationThread(BaseModel):
+    """One request from from_user to to_user about file_path (and symbols),
+    and its answer. In an e2e room file_path and symbols are h: hashes,
+    text and reply are empty, and the real values are in e2e (the asker's
+    "negotiate" envelope: file_path, symbols, text) and reply_e2e (the
+    holder's: text)."""
+
+    thread_id: str
+    repo_id: RepoId = ""
+    file_path: str
+    symbols: list[str] = []
+    from_user: str
+    from_agent: AgentKind = "unknown"
+    to_user: str
+    to_agent: AgentKind = "unknown"
+    text: str = ""
+    state: NegotiationState = "open"
+    outcome: NegotiationOutcome = ""
+    reply: str = ""
+    created_at: float
+    updated_at: float
+    expires_at: float
+    e2e: E2EBlob = ""
+    reply_e2e: E2EBlob = ""
+    # False when to_user's daemon could not be reached when the request was
+    # made (it still sees it on its next list).
+    delivered: bool = True
+    # Whether each party's name is bound to a stable identity in this room
+    # (a member token kept under the same name, an owner's approval, or the
+    # owner token). Daemons cap per-teammate trust for unbound names.
+    from_bound: bool = False
+    to_bound: bool = False
+    # The asker's user declined to pass the answer to its agent ("decline"
+    # on an answered thread). Never carries a reason.
+    reply_undelivered: bool = False
+
+
+class NegotiateRequest(BaseModel):
+    """Member -> relay: one negotiation operation. Every request gets exactly
+    one negotiate_reply with the same request_id.
+
+    ask: file_path (+ symbols, text, optional to_user_id: one of the file's
+    holders; the most recent holder when empty). reply / yield: thread_id
+    (+ text), by the thread's to_user only. cancel: thread_id, by its
+    from_user. list: the open and recent threads the sender is a party to.
+    decline: thread_id; the recipient's user would not pass the latest
+    message to its agent (an open ask by to_user: state "undelivered"; an
+    answer by from_user: reply_undelivered). The other party only learns
+    that it was not delivered."""
+
+    type: Literal["negotiate"] = "negotiate"
+    request_id: str = Field(..., max_length=128)
+    op: NegotiationOp
+    thread_id: str = Field("", max_length=32)
+    repo_id: RepoId = ""
+    file_path: str = Field("", max_length=4096)
+    symbols: list[str] = []
+    text: str = Field("", max_length=NEGOTIATION_TEXT_MAX)
+    to_user_id: str = Field("", max_length=USER_ID_MAX_CHARS)
+    e2e: E2EBlob = ""
+    # ask: every name the sender's daemon speaks under (its agent lanes);
+    # none of them is ever picked as the holder.
+    own_names: list[str] = Field([], max_length=32)
+
+
+class NegotiateReply(BaseModel):
+    """Relay -> the sender of a negotiate. reason when not ok: "disabled",
+    "invalid", "rate_limited", "no_holder", "not_holder", "self",
+    "duplicate", "limit", "too_large", "not_found", "not_party", "closed",
+    "offline"."""
+
+    type: Literal["negotiate_reply"] = "negotiate_reply"
+    request_id: str
+    ok: bool
+    reason: str = ""
+    thread: Optional[NegotiationThread] = None
+    threads: list[NegotiationThread] = []
+    # ask, reason "not_holder" / "no_holder": who does hold the file.
+    holders: list[str] = []
+
+
+class NegotiationUpdate(BaseModel):
+    """Relay -> both parties of a thread (point to point) and the dashboards
+    (feed): the thread was opened, answered, expired or cancelled."""
+
+    type: Literal["negotiation_update"] = "negotiation_update"
+    thread: NegotiationThread
+
+
 class HistoryChunk(BaseModel):
     type: Literal["history_chunk"] = "history_chunk"
     events: list[dict]
@@ -1076,6 +1190,7 @@ CLIENT_TO_RELAY: tuple[type[BaseModel], ...] = (
     QueueOrder,
     Nudge,
     PendingChanges,
+    NegotiateRequest,
     InviteRotate,
     MemberRevoke,
     MemberUpdate,
@@ -1119,4 +1234,6 @@ RELAY_TO_CLIENT: tuple[type[BaseModel], ...] = (
     MergeOrder,
     OutcomeLedgerUpdate,
     ExplorationUpdate,
+    NegotiateReply,
+    NegotiationUpdate,
 )

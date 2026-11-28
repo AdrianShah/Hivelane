@@ -443,3 +443,9 @@ JSON.stringify(said);
     out = subprocess.run(["osascript", "-l", "JavaScript", str(harness)], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == '["ana wants to join R2345678","sam wants to join R2345678"]'
+
+
+def test_held_teammate_messages_show_as_a_count_on_the_bee() -> None:
+    view = bee.bee_state({"repos": [_repo(room="APQEJN5W", approvals_pending=2)]})
+    assert view["state"] == "warn" and view["label"] == "2 to approve"
+    assert "hivelane requests" in view["tip"]

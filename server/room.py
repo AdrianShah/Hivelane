@@ -38,6 +38,7 @@ try:
     from .history import RoomHistory
     from .tasks import TaskBoard
     from .exploration import ExplorationStore
+    from .negotiation import NegotiationBoard
     from .limits import TokenBucket
     from .models import (
         ActivityMessage,
@@ -80,6 +81,7 @@ except ImportError:  # Render rootDir=server
     from history import RoomHistory  # type: ignore[no-redef]
     from tasks import TaskBoard  # type: ignore[no-redef]
     from exploration import ExplorationStore  # type: ignore[no-redef]
+    from negotiation import NegotiationBoard  # type: ignore[no-redef]
     from limits import TokenBucket  # type: ignore[no-redef]
     from models import (
         ActivityMessage,
@@ -788,6 +790,13 @@ class Room:
         # the file pass the other members' touches (see go_first).
         self._held: OrderedDict[str, HeldEdit] = OrderedDict()
         self._overrides: dict[tuple[str, str, str], float] = {}
+        # Negotiation yields (server/negotiation.py): (repo_id, file_path,
+        # asker) -> {holder: until when}; the holder's touches of the file
+        # stop blocking the asker, nobody else's do.
+        self._yields: dict[tuple[str, str, str], dict[str, float]] = {}
+        # Members whose name is bound to a stable identity (set_name_bound).
+        self._bound_names: set[str] = set()
+        self.negotiations = NegotiationBoard()
         # (user_id, repo_id) -> that member's unpushed files (record_pending),
         # least recently reported first: the eviction order for the bounds.
         self._pending_work: OrderedDict[tuple[str, str], PendingRecord] = OrderedDict()
@@ -841,7 +850,33 @@ class Room:
         self._members[user_id] = socket
         self._member_agents[user_id] = agent
         self._member_meta[user_id] = {k: v for k, v in (meta or {}).items() if v}
+        self._bound_names.discard(user_id)
         self.ever_joined = True
+
+    def set_name_bound(self, user_id: str, bound: bool) -> None:
+        """Record whether user_id's name is bound to who it is (see
+        name_binding in server/main.py); negotiation threads carry it so
+        each daemon can cap its trust in names the relay cannot vouch for."""
+        if bound and user_id in self._members:
+            self._bound_names.add(user_id)
+        else:
+            self._bound_names.discard(user_id)
+
+    def is_name_bound(self, user_id: str) -> bool:
+        return user_id in self._bound_names
+
+    def grant_name(self, member_id: str) -> Optional[str]:
+        """The name a remembered member's grant was last used under."""
+        grant = self._remembered.get(member_id)
+        name = grant.get("name") if grant else None
+        return name if isinstance(name, str) else None
+
+    def name_has_grant(self, name: str, *, exclude: str = "") -> bool:
+        """True when some remembered grant (other than exclude) uses name."""
+        return any(
+            member_id != exclude and grant.get("name") == name
+            for member_id, grant in self._remembered.items()
+        )
 
     def member_agent(self, user_id: str) -> AgentKind:
         return self._member_agents.get(user_id, "unknown")
@@ -891,6 +926,7 @@ class Room:
             if self._members.get(user_id) is not socket:
                 return False
         current = self._members.pop(user_id, None)
+        self._bound_names.discard(user_id)
         if current is not None:
             self._owner_sockets.discard(current)
             self._socket_grants.pop(current, None)
@@ -910,6 +946,8 @@ class Room:
         self._edit_check_quotas.pop(user_id, None)
         for override in [k for k in self._overrides if k[2] == user_id]:
             del self._overrides[override]
+        for key in [k for k in self._yields if k[2] == user_id]:
+            del self._yields[key]
         # Its places in line and its claims; the files it held are released
         # by the next tick_file_queues().
         self.file_queues.remove_user(user_id)
@@ -1901,12 +1939,15 @@ class Room:
         # An owner let this member go first on the file: the others' touches
         # still show (warn), they no longer hold it off.
         let_through = self.has_override(repo_id, file_path, user_id, now)
+        yielded = self.yielded_by(repo_id, file_path, user_id, now)
         judged = []
         for touch in others:
             decision, scope = self._judge_touch(
                 touch, now, wanted_symbols, wanted_ranges, branch, always_warn, base_version
             )
-            if decision == "block" and (let_through or touch.user_id.lower() in capped):
+            if decision == "block" and (
+                let_through or touch.user_id.lower() in capped or touch.user_id in yielded
+            ):
                 decision = "warn"
             judged.append((touch, decision, scope))
         blocking = [(touch, scope) for touch, decision, scope in judged if decision == "block"]
@@ -2695,6 +2736,66 @@ class Room:
             del self._overrides[key]
             return False
         return True
+
+    # --- negotiation (server/negotiation.py) ------------------------------------
+
+    def file_holders(self, repo_id: str, file_path: str, asker: str, now: float) -> list[str]:
+        """The connected members holding file_path for asker, most recent
+        first: recent touches (and passed checks not yet reported), claims in
+        its wait queue, the claimer of a task reserving it and unpushed work.
+        Who a negotiation request may be sent to."""
+        touches = self.recent_other_touches(
+            file_path, asker, now, repo_id=repo_id, active_only=True, include_pending=True
+        )
+        touches.sort(key=lambda touch: touch.timestamp, reverse=True)
+        holders = [touch.user_id for touch in touches]
+        holders.extend(self.file_queues.claimers((repo_id, file_path), exclude=asker))
+        reserved = self.tasks.reservation_for(repo_id, file_path, asker, [], now)
+        if reserved is not None and reserved.claimer:
+            holders.append(reserved.claimer)
+        pending, _reason = self._pending_peers(
+            file_path, {asker.lower()}, now, repo_id, [], "", False
+        )
+        holders.extend(touch.user_id for touch in pending)
+        return [
+            user for user in dict.fromkeys(holders) if user != asker and self.is_active(user)
+        ]
+
+    def yielded_by(self, repo_id: str, file_path: str, user_id: str, now: float) -> set[str]:
+        """The members who yielded file_path to user_id, and whose touches
+        of it therefore no longer block user_id."""
+        key = (repo_id, file_path, user_id)
+        yields = self._yields.get(key)
+        if not yields:
+            return set()
+        for holder in [h for h, until in yields.items() if now > until]:
+            del yields[holder]
+        if not yields:
+            del self._yields[key]
+            return set()
+        return set(yields)
+
+    def yield_file(
+        self, repo_id: str, file_path: str, holder: str, asker: str, now: float, *, e2e: str = ""
+    ) -> Optional[int]:
+        """holder lets asker have file_path: for OWNER_RELEASE_SECONDS (or
+        the block window if longer) holder's touches of it stop blocking
+        asker, holder's claim on it goes, and asker joins (or keeps its place
+        in) the file's wait queue, which the next tick_file_queues() releases
+        to it once nobody else holds it. A yield only ever speaks for the
+        holder: other members' touches still block, and nobody ahead in the
+        line is overtaken. asker's queue position, or None when asker left."""
+        if not self.is_active(asker):
+            return None
+        key: QueueKey = (repo_id, file_path)
+        self.remember_path(repo_id, file_path)
+        self._yields.setdefault((repo_id, file_path, asker), {})[holder] = now + max(
+            OWNER_RELEASE_SECONDS, self._settings.block_window_seconds
+        )
+        self._pending_checks.pop((file_path, repo_id, holder), None)
+        self.file_queues.drop_claim(key, holder)
+        position = self.file_queues.enqueue(key, asker, self.member_agent(asker), now, e2e=e2e)
+        return position
 
     def _file_e2e(self, repo_id: str, file_path: str, prefer: str = "") -> str:
         """An e2e blob that names this file, for a frame the relay makes up

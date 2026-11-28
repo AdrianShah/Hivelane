@@ -271,9 +271,23 @@ def render_ack(event: dict[str, Any], ack: Any) -> str:
     if event.get("kind") not in base.DECIDING_KINDS:
         return ""
     decision = base.ack_decision(ack)
+    context = base.ack_context(ack)
     if decision == "allow":
-        return ""
+        if not context:
+            return ""
+        # preToolUse's agent_message is the one model-visible field on the
+        # events hivelane hooks (beforeSubmitPrompt and afterFileEdit have
+        # none), so a teammate's request rides on the next edit, as "ask".
+        return hook_json.dumps(
+            {
+                "permission": NO_DECISION,
+                "user_message": "Hivelane: a teammate's agent sent a request (hivelane status)",
+                "agent_message": context,
+            }
+        )
     message = base.ack_message(ack, decision, event.get("file_path"))
+    if context:
+        message = f"{message} | {context}"
     if decision == "block":
         return _deny(message)
     # warn: "ask", never "allow", a warn must not approve anything.
@@ -370,6 +384,7 @@ class CursorAdapter(base.JsonHooksAdapter):
     executables = ("cursor-agent", "cursor")
     config_dirs = (".cursor",)
     capabilities = {"can_block": True, "has_intent": True, "has_post_edit": True}
+    context_events = ("pre_edit",)
     config_subpath = (".cursor", "hooks.json")
 
     def hook_settings(self) -> dict[str, list[dict[str, Any]]]:

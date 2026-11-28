@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import difflib
 import functools
 import getpass
@@ -68,6 +69,7 @@ from hivelane.outcome_book import OutcomeBook
 from hivelane.plan_tasks import PlanTasks
 from hivelane.shell_watch import ShellWatch
 from hivelane import exploration as explore_mod
+from hivelane.negotiate import NegotiationInbox
 from hivelane.protocol import (
     AGENT_KINDS,
     E2E_MAX_CHARS,
@@ -94,6 +96,7 @@ from hivelane.protocol import (
     Task,
     TaskReply,
     TaskRequest,
+    NegotiateRequest,
 )
 
 from hivelane.constants import DEFAULT_SERVER
@@ -1023,6 +1026,8 @@ class RepoBinding:
     shell_edits: str = DEFAULT_SHELL_EDITS
     # Shared exploration memory (`exploration`, hivelane/exploration.py).
     exploration: str = "summaries"
+    # Negotiation requests shown in agents' hook output (`negotiation_context`).
+    negotiation_context: bool = True
 
 
 @dataclass(eq=False)
@@ -1251,6 +1256,10 @@ class RoomConnection:
         # already hinted about for that state.
         self._upstream: dict[str, tuple[str, int, frozenset[str]]] = {}
         self._pull_hinted: set[tuple[str, str]] = set()
+        # Agent-to-agent negotiation threads (hivelane/negotiate.py).
+        self.negotiation = NegotiationInbox(self)
+        # Teammate name -> whether the relay binds it (user_joined.name_bound).
+        self.peer_bound: dict[str, bool] = {}
 
     @property
     def ws_url(self) -> str:
@@ -1352,13 +1361,16 @@ class RoomConnection:
         | PlanMessage
         | FileRequest
         | TaskRequest
-        | PendingChanges,
-    ) -> ActivityMessage | IntentMessage | EditCheckRequest | PlanMessage | FileRequest | TaskRequest | PendingChanges:
+        | PendingChanges
+        | NegotiateRequest,
+    ) -> Any:
         """The e2e form of message: names hashed, content emptied, the real
         values in its blob. The relay still matches overlaps (equal names hash
         equal) but can read nothing."""
         key = self.e2e_key
         assert key is not None
+        if isinstance(message, NegotiateRequest):
+            return self.negotiation.seal(key, message)
         if isinstance(message, PendingChanges):
             # Paths and symbols hashed like an edit_check's, so the relay can
             # match them; the real ones (for dashboards) only in the blob.
@@ -2179,12 +2191,16 @@ class RoomConnection:
         | RoomPolicy
         | TaskRequest
         | PendingChanges
-        | MemberUpdate,
+        | MemberUpdate
+        | NegotiateRequest,
     ) -> bool:
         """Queue message for the relay; False when it cannot go (an e2e room
         without a key, or a message that cannot be encoded or made to fit a
         frame). Never raises: a caller's batch must not die with one message."""
-        sealable = (ActivityMessage, IntentMessage, EditCheckRequest, PlanMessage, FileRequest, TaskRequest, PendingChanges)
+        sealable = (
+            ActivityMessage, IntentMessage, EditCheckRequest, PlanMessage, FileRequest, TaskRequest, PendingChanges,
+            NegotiateRequest,
+        )
         if self.e2e_required and self.e2e_key is None and isinstance(message, sealable):
             # An e2e room without a key: never fall back to cleartext.
             return False
@@ -2206,7 +2222,9 @@ class RoomConnection:
         # A plan ack, like an edit_check, has an agent hook waiting on it; an
         # owner's decision has a teammate waiting at the door; a file_request
         # has `hivelane wait` (and so an agent) waiting on it.
-        if isinstance(message, (EditCheckRequest, PlanMessage, FileRequest, JoinDecision, RoomPolicy, TaskRequest)):
+        if isinstance(
+            message, (EditCheckRequest, PlanMessage, FileRequest, JoinDecision, RoomPolicy, TaskRequest, NegotiateRequest)
+        ):
             self._priority_outbox.put_nowait(payload)
         else:
             if OUTBOX_LIMIT > 0 and self._outbox.qsize() >= OUTBOX_LIMIT:
@@ -2218,7 +2236,10 @@ class RoomConnection:
     def _encode(self, message: Any) -> Optional[str]:
         """message as the JSON frame to send (sealed in an e2e room), or None
         when even its slimmest form is over MAX_FRAME_BYTES."""
-        sealable = (ActivityMessage, IntentMessage, EditCheckRequest, PlanMessage, FileRequest, TaskRequest, PendingChanges)
+        sealable = (
+            ActivityMessage, IntentMessage, EditCheckRequest, PlanMessage, FileRequest, TaskRequest, PendingChanges,
+            NegotiateRequest,
+        )
         if isinstance(message, PendingChanges):
             return self._encode_pending(message)
         sealed = self._seal(message) if self.e2e_key is not None and isinstance(message, sealable) else message
@@ -2503,6 +2524,7 @@ class RoomConnection:
             if not order_future.done():
                 order_future.set_exception(RelayGone())
         self._order_waiters.clear()
+        self.negotiation.fail_waiters(RelayGone())
 
     async def _relay_loop(self) -> None:
         problem = self._e2e_problem()
@@ -2809,6 +2831,10 @@ class RoomConnection:
             return
         if user_id and user_id not in self._self_ids:
             self._peers.add(user_id)
+            if event.get("type") == "user_joined":
+                # Whether the relay binds the name (hivelane/trust.py caps
+                # trust for names it does not).
+                self.peer_bound[user_id] = event.get("name_bound") is True
         users = event.get("users")
         for other in users if isinstance(users, list) else []:
             if isinstance(other, str) and other and other not in self._self_ids:
@@ -2937,6 +2963,10 @@ class RoomConnection:
 
         if kind == "nudged":
             self._on_nudged(data)
+            return
+
+        if kind in ("negotiate_reply", "negotiation_update"):
+            self.negotiation.on_frame(data)
             return
 
         if kind == "edit_check_response":
@@ -3150,6 +3180,23 @@ def _seal_activity(key: crypto.RoomKey, message: ActivityMessage) -> str:
     return blob if len(blob) <= E2E_BLOB_BUDGET else ""
 
 
+# Set while hivelane/shell_watch.py checks or reports a shell command's files
+# (its background reporting task inherits it): those pre_edit / post_edit
+# events have no hook output of their own to carry negotiation context.
+_IN_SHELL_WATCH: contextvars.ContextVar[bool] = contextvars.ContextVar("hivelane_in_shell_watch", default=False)
+
+
+def negotiation_context_events(agent: str) -> tuple[str, ...]:
+    """The event kinds agent's adapter renders context on (none for an
+    agent without an adapter)."""
+    try:
+        from hivelane import adapters
+
+        return tuple(getattr(adapters.load(agent), "context_events", ()))
+    except Exception:  # noqa: BLE001 - unknown agent: nothing to render with
+        return ()
+
+
 def with_note(ack: EventAck, note: str) -> EventAck:
     """ack with a local warn-level note: allow becomes warn, an existing
     warn/block keeps its decision and gains the note."""
@@ -3197,6 +3244,7 @@ class RepoRegistration(BaseModel):
     plan_tasks: bool = True
     shell_edits: str = DEFAULT_SHELL_EDITS
     exploration: Literal["summaries", "paths", "local", "off"] = "summaries"
+    negotiation_context: bool = True
     redact: bool = True
     redact_patterns: list[str] = []
     # The e2e room passphrase (settings.e2e rooms), resolved by the CLI from
@@ -3264,6 +3312,8 @@ class OrderQuery(BaseModel):
 
     cwd: str
     all_repos: bool = False
+
+
 class ExplorationOp(BaseModel):
     """POST /exploration body: share a summary of an explored area, or show
     what teammates' agents explored (hivelane/exploration.py)."""
@@ -3275,6 +3325,32 @@ class ExplorationOp(BaseModel):
     files: list[str] = Field(default_factory=list, max_length=200)
     session_id: str = Field("", max_length=128)
     agent: str = Field("unknown", max_length=64)
+
+
+class NegotiateOp(BaseModel):
+    """POST /negotiate body (`hivelane ask` / `reply` / `yield` / `requests`,
+    the MCP negotiation tools): one negotiation operation in the repo `cwd`
+    belongs to. file_path as typed (absolute, cwd- or repo-relative)."""
+
+    cwd: str
+    op: str
+    file_path: str = ""
+    symbols: list[str] = Field(default=[], max_length=32)
+    text: str = Field(default="", max_length=2000)
+    to: str = Field(default="", max_length=64)
+    thread_id: str = Field(default="", max_length=32)
+    session_id: str = Field(default="", max_length=256)
+
+
+class ApprovalOp(BaseModel):
+    """POST /approvals body (`hivelane requests approve|deny`, `hivelane
+    trust --list`): the user's decisions about held negotiation messages.
+    Deliberately not in the MCP server (hivelane/mcp_server.py) and never
+    taken from hook payloads or the relay; see docs/negotiation.md."""
+
+    cwd: str
+    op: str
+    thread_id: str = Field(default="", max_length=32)
 
 
 class WaitRequest(BaseModel):
@@ -3650,6 +3726,8 @@ class Daemon:
                     plan_tasks=body.plan_tasks,
                     shell_edits=body.shell_edits,
                     exploration=body.exploration,
+
+                    negotiation_context=body.negotiation_context,
                     redact=body.redact,
                     redact_patterns=body.redact_patterns,
                     room_key=body.room_key,
@@ -3712,6 +3790,16 @@ class Daemon:
         async def exploration(body: ExplorationOp, request: Request) -> dict[str, Any]:
             _reject_cross_origin(request)
             return await self.exploration_op(body)
+
+        @app.post("/negotiate")
+        async def negotiate(body: NegotiateOp, request: Request) -> dict[str, Any]:
+            _reject_cross_origin(request)
+            return await self.negotiate_op(body)
+
+        @app.post("/approvals")
+        async def approvals(body: ApprovalOp, request: Request) -> dict[str, Any]:
+            _reject_cross_origin(request)
+            return await self.approval_op(body)
 
         @app.post("/wait")
         async def wait(body: WaitRequest, request: Request) -> dict[str, Any]:
@@ -3799,6 +3887,97 @@ class Daemon:
         answer["repo_id"] = repo_id
         answer["root"] = str(binding.root) if binding.root is not None else ""
         return answer
+    def _negotiation_conns(self, binding: RepoBinding) -> list[RoomConnection]:
+        """The repo's connection and its agents' own lane connections: a
+        request may have reached any of them."""
+        primary = binding.connection
+        conns = [primary]
+        conns.extend(lane.conn for lane in self._lanes_of(primary) if lane.owned and lane.conn is not primary)
+        return list({id(c): c for c in conns}.values())
+
+    async def negotiate_op(self, body: NegotiateOp) -> dict[str, Any]:
+        """A negotiation operation (hivelane/negotiate.py) on the connection
+        it belongs to: an answer on the one the request reached, an ask on
+        the one waiting for the file (the repo's main one otherwise)."""
+        binding = await self.binding_for(body.cwd)
+        if binding is None:
+            return {"ok": False, "reason": "uncoordinated"}
+        primary = binding.connection
+        conns = self._negotiation_conns(binding)
+        repo_id = await primary.repo_id_for_cwd(body.cwd, binding)
+        if body.op == "list":
+            threads: dict[str, dict[str, Any]] = {}
+            reasons = []
+            for conn in conns:
+                answer = await conn.negotiation.request("list")
+                if not answer.get("ok"):
+                    reasons.append(str(answer.get("reason") or ""))
+                for thread in answer.get("threads") or conn.negotiation.status():
+                    threads[thread["thread_id"]] = thread
+            ordered = sorted(threads.values(), key=lambda t: float(t.get("updated_at") or 0), reverse=True)
+            return {"ok": bool(threads) or not reasons, "reason": reasons[0] if reasons and not threads else "",
+                    "room": primary.room, "me": primary.name, "threads": ordered}
+        if body.op in ("reply", "yield", "cancel"):
+            for conn in conns:
+                thread_id = conn.negotiation.resolve(body.thread_id)
+                if thread_id in conn.negotiation.threads:
+                    break
+            else:
+                conn, thread_id = primary, body.thread_id
+            return await conn.negotiation.request(body.op, thread_id=thread_id, text=body.text)
+        if body.op != "ask":
+            return {"ok": False, "reason": "invalid"}
+        if not body.file_path:
+            return {"ok": False, "reason": "invalid", "detail": "a file is required"}
+        rel = self._wait_path(body.file_path, body.cwd, binding)
+        if binding.ignore.matches(rel):
+            return {"ok": False, "reason": "ignored", "file_path": rel}
+        waiting = [c for c in conns if (repo_id, rel) in c._queued]
+        conn = waiting[0] if waiting else primary
+        return await conn.negotiation.request(
+            "ask",
+            repo_id=repo_id,
+            file_path=rel,
+            symbols=body.symbols,
+            text=body.text,
+            to_user_id=relay_user_id(body.to) if body.to else "",
+            session_id=body.session_id,
+            own_names=self._own_names(primary),
+        )
+
+    async def approval_op(self, body: ApprovalOp) -> dict[str, Any]:
+        """The user's side of negotiation trust: list held messages (with
+        their content), approve or deny one, or list teammates and whether
+        the relay binds their names."""
+        binding = await self.binding_for(body.cwd)
+        if binding is None:
+            return {"ok": False, "reason": "uncoordinated"}
+        conns = self._negotiation_conns(binding)
+        primary = binding.connection
+        info = {"room": primary.room, "relay": primary.server, "me": primary.name}
+        if body.op == "list":
+            return {"ok": True, **info, "held": [h for c in conns for h in c.negotiation.pending()]}
+        if body.op == "senders":
+            bound: dict[str, bool] = {}
+            for c in conns:
+                bound.update(c.peer_bound)
+                for thread in c.negotiation.threads.values():
+                    if thread.get("incoming"):
+                        bound[thread["from_user"]] = bool(thread.get("from_bound"))
+                    else:
+                        bound[thread["to_user"]] = bool(thread.get("to_bound"))
+            own = set(self._own_names(primary))
+            return {"ok": True, **info, "senders": {n: b for n, b in sorted(bound.items()) if n not in own}}
+        if body.op not in ("approve", "deny"):
+            return {"ok": False, "reason": "invalid"}
+        for conn in conns:
+            tid = conn.negotiation.resolve(body.thread_id)
+            if tid in conn.negotiation.held:
+                if body.op == "approve":
+                    return {"ok": True, **info, "thread": conn.negotiation.approve(tid)}
+                denied = await conn.negotiation.deny(tid)
+                return {"ok": True, **info, **(denied or {})}
+        return {"ok": False, "reason": "not_held", **info}
 
     async def wait_for_file(self, cwd: str, file_path: str, timeout: float) -> dict[str, Any]:
         binding = await self.binding_for(cwd)
@@ -3877,6 +4056,17 @@ class Daemon:
             ],
             # Every agent on this machine working in the repo (see Lane).
             "lanes": [lane.describe() for lane in self._lanes_of(conn)],
+            # Negotiation threads this repo's agents are party to
+            # (hivelane/negotiate.py): what `hivelane status` shows, and the
+            # only place an agent that cannot take hook context sees them.
+            "negotiations": [
+                thread
+                for c in self._negotiation_conns(binding)
+                for thread in c.negotiation.status()
+            ][:20],
+            # Teammates' messages held for the user's approval: a count only
+            # (the content is shown by `hivelane requests` on a terminal).
+            "approvals_pending": sum(len(c.negotiation.held) for c in self._negotiation_conns(binding)),
             # Teammates' files this connection is waiting in line for.
             "queued": [
                 {"file_path": rel, "position": queued.get("position", 0)}
@@ -4033,6 +4223,7 @@ class Daemon:
                 plan_tasks=config.plan_tasks,
                 shell_edits=config.shell_edits,
                 exploration=config.exploration,
+                negotiation_context=config.negotiation_context,
                 redact=config.redact,
                 redact_patterns=config.redact_patterns,
                 # Never the bare HIVELANE_ROOM_KEY of whoever started the
@@ -4083,6 +4274,7 @@ class Daemon:
         owner_token: Optional[str] = None,
         via_repo_lookup: bool = False,
         plan_tasks: bool = True,
+        negotiation_context: bool = True,
         invite_secret: Optional[str] = None,
         member_token: Optional[str] = None,
         shell_edits: str = DEFAULT_SHELL_EDITS,
@@ -4145,6 +4337,7 @@ class Daemon:
             plan_tasks,
             shell_edits,
             exploration,
+            negotiation_context,
         )
         existing = self._bindings.get(key)
         if existing is not None and existing.spec == spec and existing.connection.fatal is None:
@@ -4224,6 +4417,7 @@ class Daemon:
             plan_tasks=plan_tasks,
             shell_edits=shell_edits,
             exploration=exploration,
+            negotiation_context=negotiation_context,
         )
         self._bindings[key] = binding
         self._route_cache.clear()
@@ -4325,14 +4519,39 @@ class Daemon:
             )
             # Still applied: a relay older than same_chat ignores the lists,
             # and then only this ack (not the room's feed) reflects them.
-            return await self._with_pull_note(event, binding, self._family_ack(lane, ack))
+            ack = await self._with_pull_note(event, binding, self._family_ack(lane, ack))
+            return await self._with_negotiation(event, binding, conn, ack)
         ack = await conn.handle_event(event, binding, own_names=own_names)
         if event.kind == "post_edit":
             self._pending_soon()
             self.ghost.local_edit()
         elif event.kind == "pre_edit":
             ack = await self._with_pull_note(event, binding, ack)
-        return ack
+        return await self._with_negotiation(event, binding, conn, ack)
+
+    async def _with_negotiation(
+        self, event: NormalizedEvent, binding: RepoBinding, conn: RoomConnection, ack: EventAck
+    ) -> EventAck:
+        """ack plus any negotiation context waiting for this session
+        (hivelane/negotiate.py): only for agents whose hook output can carry
+        context on this event kind, and only when the repo allows it."""
+        if not binding.negotiation_context or event.kind not in negotiation_context_events(event.agent):
+            return ack
+        if _IN_SHELL_WATCH.get():
+            # Taking the context here would lose it: it waits for the agent's
+            # next hook that can show it.
+            return ack
+        conns = [conn] if conn is binding.connection else [conn, binding.connection]
+        if not any(c.negotiation.has_context() for c in conns):
+            return ack
+        repo_id = await binding.connection.repo_id_for_cwd(event.cwd, binding)
+        context = " | ".join(
+            text for text in (c.negotiation.take_context(event.session_id, repo_id) for c in conns) if text
+        )
+        if not context:
+            return ack
+        joined = f"{ack.context} | {context}" if ack.context else context
+        return ack.model_copy(update={"context": joined})
 
     async def _handle_shell(self, event: NormalizedEvent) -> EventAck:
         """A shell command about to run or just finished (hivelane/shell_watch.py)."""
@@ -4342,9 +4561,13 @@ class Daemon:
         root = binding.root if binding.root is not None else repo_root(event.cwd)
         if root is None:
             return EventAck()
-        if event.kind == "pre_shell":
-            return await self.shell.pre_shell(event, binding, root, self.handle_event, binding.shell_edits)
-        return self.shell.post_shell(event, self.handle_event)
+        token = _IN_SHELL_WATCH.set(True)
+        try:
+            if event.kind == "pre_shell":
+                return await self.shell.pre_shell(event, binding, root, self.handle_event, binding.shell_edits)
+            return self.shell.post_shell(event, self.handle_event)  # its task copies the flag
+        finally:
+            _IN_SHELL_WATCH.reset(token)
     # --- shared exploration memory (hivelane/exploration.py) ------------------------
 
     @staticmethod

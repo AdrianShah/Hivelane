@@ -127,7 +127,9 @@ Two kinds of frames come from the relay:
   results (`name_rejected`, `version_rejected`, `room_rejected`,
   `rate_limited`, `join_pending`), owner notifications (`join_request`,
   `join_resolved`), [wait-queue](#wait-queues) notifications
-  (`file_requested`, `file_released`) and the catch-up frames above.
+  (`file_requested`, `file_released`), [negotiation](#negotiate) replies and
+  updates to a thread's parties (`negotiate_reply`, `negotiation_update`) and
+  the catch-up frames above.
 - **Room broadcasts, batched:** every other relay-to-client message is queued
   and delivered to every member and spectator, the sender included, inside a
   `hivelane_feed` frame about every 500 ms. A feed's `events` are complete
@@ -163,6 +165,7 @@ arrived on its own.
 | [`history_request`](#history_request) | members and spectators | `history_chunk` frames to the sender |
 | [`merge_order_request`](#merge_order_request) | members and spectators | one `merge_order` to the sender |
 | [`task`](#task) | members; spectators (`create` and `cancel` only) | `task_reply` to the sender; a `task_update` to dashboards when a task changes |
+| [`negotiate`](#negotiate) | members | `negotiate_reply` to the sender; a `negotiation_update` to the thread's other party and the dashboards when a thread changes |
 
 The relay ignores fields it does not know, frames that are not JSON objects,
 messages with an unknown `type`, and messages that fail validation (they are
@@ -602,6 +605,65 @@ limited to one task change a second per socket, and to 50 of a room's open
 tasks. A task a dashboard created can be noted, updated or cancelled by a
 member only once that member has claimed it.
 
+### negotiate
+
+Agent-to-agent negotiation ([Agent-to-agent negotiation](negotiation.md)): a
+member asks the member holding a file for something specific, and the holder
+replies or yields the file. Every `negotiate` gets exactly one
+`negotiate_reply` with the same `request_id`, including one the relay
+refused (see `reason`). Each change to a thread goes point to point to both
+parties as a `negotiation_update` (the sender learns of it from its reply),
+and to the dashboards as a feed event. Dashboards also get every kept thread
+in their catch-up.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `request_id` | string (at most 128 chars) | required | Client-chosen id, echoed in the reply. |
+| `op` | `"ask"`, `"reply"`, `"yield"`, `"cancel"`, `"list"`, `"decline"` | required | What to do. |
+| `thread_id` | string (at most 32 chars) | `""` | `reply`, `yield`, `cancel`, `decline`: the thread. |
+| `repo_id` | string (at most 64 chars) | `""` | `ask`: opaque repository id; holders are found only among equal ids. |
+| `file_path` | string | `""` | `ask`: the file, repo-relative (a keyed hash in an encrypted room). |
+| `symbols` | string[] | `[]` | `ask`: what the request is about. The relay keeps 8, each at most 128 chars. |
+| `text` | string (at most 500 chars) | `""` | `ask`: the request. `reply` / `yield`: the answer. Flattened to one line. Dropped by the relay in an e2e room. |
+| `to_user_id` | string (at most 64 chars) | `""` | `ask`: the holder to ask. Empty means the most recent holder. Someone who doesn't hold the file is refused with `not_holder`. |
+| `own_names` | string[] (at most 32) | `[]` | `ask`: the sender's other names in the room (its agent lanes), never picked as the holder. |
+| `e2e` | string | `""` | In an e2e room, `ask`: a `"negotiate"` envelope `{v, file_path, symbols, text}`. `reply` / `yield`: `{v, text}`. At most 8,192 chars. |
+
+A member **holds** a file for the asker when it has edited the file within
+the warn window (or passed an edit check on it not yet reported), holds a
+claim in the file's wait queue, has claimed a task that reserves the file,
+or has unpushed changes to it. Only the thread's `to_user` may `reply` or
+`yield`, and only its `from_user` may `cancel`. `yield` lets the asker's edits
+of the file pass the yielder's touches (they still warn) for 60 s, or the
+block window if that is longer. It also drops the yielder's claim and puts
+the asker in the file's [wait queue](#wait-queues), which releases the file to
+the asker once no one else holds it. A yield never overrides other members.
+`list` returns the threads the sender is a party to. `decline` means the
+recipient's person would not pass the latest message to their agent. On an
+open ask, sent by its `to_user`, the thread becomes `undelivered`. On an
+answer, sent by its `from_user`, `reply_undelivered` is set. The other party
+learns only that the message was not delivered. Delivering a message to an
+agent is decided by the recipient's daemon and its person
+([Trust and approval](negotiation.md#trust-and-approval)). The relay never
+carries an approval.
+
+Threads are `open` until answered (`state: "answered"`, `outcome`
+`"replied"` or `"yielded"`), cancelled, declined (`undelivered`) or
+`expired`. A thread expires when
+its TTL passes (300 s, `HIVELANE_NEGOTIATION_TTL_SECONDS`) or when either
+party leaves. A closed thread is kept for one more TTL, then forgotten.
+
+### Relay limits for negotiate
+
+Each member may send 6 asks a minute (`HIVELANE_NEGOTIATION_ASKS_PER_MINUTE`)
+and 30 answers a minute. It may have 4 asks open at once, and one per holder
+and file. Each holder may have 8 requests open to it, and each room may hold
+256 threads. A refusal sets `reason` to one of: `disabled` (the relay has
+`HIVELANE_NEGOTIATION=false`), `invalid`, `rate_limited`, `no_holder`,
+`not_holder`, `self`, `duplicate`, `limit`, `too_large`, `not_found`,
+`not_party` or `closed`. A `negotiate` over the room's message quota is
+answered `rate_limited`.
+
 ## Relay to client
 
 ### edit_check_response
@@ -893,6 +955,7 @@ Membership changes, broadcast. A joining member also receives a
 |-------|------|---------|-------------|
 | `user_id` | string | required | The member who joined (or, in catch-up, who is already here). |
 | `agent` | [agent kind](#agent-kinds) | `"unknown"` | The agent behind the member. Labelling only; never used for decisions. |
+| `name_bound` | boolean | `false` | The member's name is bound to a stable identity in this room. That means a member token used under the name its grant last had (and no other grant uses it), an owner's approval of this join, or the owner token (with no grant using the name). Daemons apply per-teammate [negotiation trust](negotiation.md#trust-needs-a-bound-name) only to bound names. |
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -1070,6 +1133,50 @@ Feed events for the dashboards after an owner's `hold_release` (fields
 the line in order, `timestamp`, `e2e`). Each member now waiting behind the one
 let through also gets an `edit_decision` (`block`, with its `queue_position`),
 which an owner can release in turn.
+
+### negotiate_reply
+
+The answer to a `negotiate`, sent only to its sender.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `request_id` | string | required | The request's id. |
+| `ok` | boolean | required | Whether it was done. |
+| `reason` | string | `""` | Why not, when `ok` is false (see [negotiate](#negotiate)). |
+| `thread` | [NegotiationThread](#negotiationthread) or `null` | `null` | The thread asked about, answered or cancelled. For `duplicate`, the open thread. |
+| `threads` | [NegotiationThread](#negotiationthread)[] | `[]` | `list`: the sender's threads, oldest first. |
+| `holders` | string[] | `[]` | `not_holder`: who does hold the file. |
+
+### negotiation_update
+
+A thread was opened, answered, cancelled or expired. Sent point to point to
+both parties (except the member whose own request changed it), and to the
+dashboards as a feed event.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `thread` | [NegotiationThread](#negotiationthread) | required | The thread as it is now. |
+
+#### NegotiationThread
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `thread_id` | string | required | 16 hex digits. |
+| `repo_id` | string | `""` | As the asker sent it. |
+| `file_path` | string | required | The file (a keyed hash in an e2e room). |
+| `symbols` | string[] | `[]` | What the request is about (hashes in an e2e room). |
+| `from_user`, `from_agent` | string, [agent kind](#agent-kinds) | required, `"unknown"` | The asker. |
+| `to_user`, `to_agent` | string, [agent kind](#agent-kinds) | required, `"unknown"` | The holder asked. |
+| `text` | string | `""` | The request (`""` in an e2e room). |
+| `state` | `"open"`, `"answered"`, `"expired"`, `"cancelled"`, `"undelivered"` | `"open"` | |
+| `outcome` | `""`, `"replied"`, `"yielded"` | `""` | How an answered thread was answered. |
+| `reply` | string | `""` | The holder's answer (`""` in an e2e room). |
+| `created_at`, `updated_at`, `expires_at` | number | required | Unix seconds. |
+| `e2e` | string | `""` | The asker's `"negotiate"` blob. |
+| `reply_e2e` | string | `""` | The holder's `"negotiate"` blob. |
+| `delivered` | boolean | `true` | `false` when the holder could not be reached when asked. |
+| `from_bound`, `to_bound` | boolean | `false` | Whether each party's name is bound (see `user_joined.name_bound`) when asked. |
+| `reply_undelivered` | boolean | `false` | The asker's person declined to pass the answer to their agent. |
 
 ### history_chunk
 
@@ -1251,7 +1358,10 @@ relay only ever compares values for equality:
   broadcasts (and onto `PeerTouch` and `PlanConflict` entries derived from
   that member's messages) for key holders to decrypt. A `file_request`
   carries an `edit_check` envelope; `file_requested` and `file_released`
-  carry the blob of the request that queued the member. A `pending_changes`
+  carry the blob of the request that queued the member. A `negotiate` ask
+  carries a `"negotiate"` envelope (`file_path`, `symbols`, `text`) and an
+  answer one with its `text`, copied onto the thread's `e2e` and `reply_e2e`;
+  the relay drops cleartext negotiation text in an e2e room. A `pending_changes`
   carries a `"pending"` envelope, copied onto its `pending_update` only (a
   `PeerTouch` of kind `pending` has none: daemons older than it could not
   open one).
