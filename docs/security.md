@@ -402,6 +402,31 @@ broadcasts without opening; the details are in
 [End-to-end encryption](#end-to-end-encryption). Either way it sees who is
 connected, when, from which IP, and how much they send.
 
+### Shared exploration: what the relay sees
+
+[Shared exploration memory](exploration.md) tells the relay what each
+member's agents *read*, not only what they edit:
+
+- **Cleartext room:** the repo-relative path of every file an agent read,
+  the directory of each search (never the search pattern), when each was
+  reported, and the full text and file list of every published summary.
+- **e2e room:** each path and directory as a keyed `h:` hash, with summary
+  text and files only inside ciphertext. The relay still sees **who read how
+  many hashed files, in which hashed directory, and when**, and that a member
+  published a summary of a hashed directory. Hashes are stable for the life
+  of the room key, so it can tell that two members read the same file or
+  that one member keeps returning to one directory.
+- **Both:** each member's counters (notes, duplicate reads, reads avoided,
+  tokens saved) as plain numbers.
+
+The relay keeps this for an hour after it was last reported (see
+[What the relay stores](#what-the-relay-stores-and-for-how-long)). To avoid it,
+set `exploration = "local"` in `.hivelane.toml` (or your personal config):
+nothing about reads or summaries leaves the machine, and this machine's own
+agents still share notes. `exploration = "off"` also stops recording and
+notes locally. `"paths"` keeps summaries on the machine but still sends paths.
+The strictest setting in either config file wins.
+
 ### Tasks from dashboards
 
 A dashboard is a spectator, not a member, but it may add tasks to the room's

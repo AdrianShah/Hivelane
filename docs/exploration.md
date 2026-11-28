@@ -132,4 +132,9 @@ own `exploration` e2e blob. A daemon matches its own hashed paths against a
 teammate's, and names the teammate's files by listing the directory it is
 reading in and hashing each entry, so the note can still say `session.py`.
 The counters are plain numbers in every room. What the relay can still see:
-who read how many hashed files in which hashed directory, and when.
+who read how many hashed files in which hashed directory, and when (stable
+hashes, so it can tell two members read the same file). In a cleartext room
+it sees the paths themselves and summary text. If that is too much, set
+`exploration = "local"` (nothing about reads or summaries leaves your
+machine; your own agents still share) or `"off"` (nothing is recorded). See
+[security](security.md#shared-exploration-what-the-relay-sees).
