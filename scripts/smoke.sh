@@ -42,7 +42,18 @@ cleanup() {
 }
 trap cleanup EXIT
 
-fail() { echo "SMOKE FAIL: $*" >&2; exit 1; }
+fail() {
+  echo "SMOKE FAIL: $*" >&2
+  # The relay's and daemons' own output is the only clue to why one never came
+  # up or answered wrong; it is deleted on exit, so show it first.
+  local log
+  for log in "$WORK"/*.log; do
+    [[ -f "$log" ]] || continue
+    echo "---- ${log##*/} (last 40 lines)" >&2
+    tail -n 40 "$log" >&2 || true
+  done
+  exit 1
+}
 
 wait_for() {
   local url=$1 label=$2
