@@ -120,7 +120,8 @@ def targets(command: str, cwd: str = CWD) -> list[str]:
     ],
 )
 def test_write_targets(command: str, expected: list[str]) -> None:
-    assert targets(command) == [native(e) if e.startswith("/") else e for e in expected]
+    # A rooted path keeps the command's drive on Windows (D:\elsewhere\z).
+    assert targets(command) == [os.path.normpath(os.path.join(CWD, e)) if e.startswith("/") else e for e in expected]
 
 
 def test_targets_are_absolute_and_normalised() -> None:
