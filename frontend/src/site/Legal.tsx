@@ -114,10 +114,11 @@ export function Security() {
       </p>
       <h2>Reporting a vulnerability</h2>
       <p>
-        <strong>Please don&apos;t open a public issue.</strong> Email the maintainer at the address on their{' '}
+        <strong>Please don&apos;t open a public issue.</strong> Use GitHub&apos;s{' '}
+        <a href={`${REPO_URL}/security/advisories/new`}>private vulnerability reporting</a>. If GitHub does not offer
+        you that form, email the maintainer at the address on their{' '}
         <a href="https://github.com/AdrianShah">GitHub profile</a> with &ldquo;Hivelane security&rdquo; in the
-        subject. Include the component, version and steps to reproduce. Once the repository is public you can also
-        use GitHub&apos;s <a href={`${REPO_URL}/security/advisories/new`}>private vulnerability reporting</a>.
+        subject. Include the component, version and steps to reproduce.
       </p>
       <p>
         Full policy: <a href={`${REPO_URL}/blob/main/SECURITY.md`}>SECURITY.md</a>.
