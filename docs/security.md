@@ -701,6 +701,10 @@ room without being able to read it.
 - empty diffs, prompts, plan summaries and intents;
 - the real values in each message's opaque `e2e` blob, which it copies onto
   its broadcasts (and onto the records it derives from them) untouched.
+- no outcome ledger: the warn/block outcome labels ([outcomes](outcomes.md))
+  come from each member's local git history and never leave the machine in
+  an e2e room. Votes still travel as `decision_feedback` (a random decision
+  id and a boolean).
 
 It still sees: who is in the room and when, display names and agent kinds,
 which hashed files and symbols each person touches and how often, line-range

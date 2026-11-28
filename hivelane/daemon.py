@@ -62,6 +62,7 @@ from hivelane.config import (
 )
 from hivelane.events import EventAck, NormalizedEvent
 from hivelane import merge_order as merge_order_view
+from hivelane.outcome_book import OutcomeBook
 from hivelane.plan_tasks import PlanTasks
 from hivelane.protocol import (
     AGENT_KINDS,
@@ -1060,6 +1061,10 @@ class RoomConnection:
     still carry each repo's own repo_id and path keys.
     """
 
+    # Outcome tracking (hivelane/outcome_book.py), set by the Daemon on every
+    # connection it starts; None: not tracked.
+    outcomes: Optional[OutcomeBook] = None
+
     def __init__(
         self,
         room: str,
@@ -1615,7 +1620,7 @@ class RoomConnection:
             branch = (head.branch or "") if head else ""
             ack = await self._handle_pre_edit(
                 event, rel, repo_id, branch=branch, same_chat=same_chat, siblings=siblings,
-                own_names=own_names,
+                own_names=own_names, root=root, primary=binding.connection,
             )
             for note in (
                 self._release_note(repo_id, rel, event.session_id, ack),
@@ -1628,6 +1633,8 @@ class RoomConnection:
         if head is not None:
             self._heads[repo_id] = (head.branch or "", head.commit or "")
         self._remember_bounded(self._last_editor, (repo_id, rel), event.session_id)
+        if self.outcomes is not None:
+            self.outcomes.observe_edit(root, rel, event.session_id)
         return await self._handle_post_edit(
             event, rel, repo_id, binding.share_diffs, binding.redactor
         )
@@ -1703,6 +1710,8 @@ class RoomConnection:
         same_chat: Sequence[str] = (),
         siblings: Sequence[str] = (),
         own_names: Sequence[str] = (),
+        root: Optional[Path] = None,
+        primary: Optional["RoomConnection"] = None,
     ) -> EventAck:
         if event.old_content is not None:
             self._remember_old(event.session_id, rel, event.old_content)
@@ -1763,7 +1772,7 @@ class RoomConnection:
                 "pick other work: `hivelane task list` shows open tasks, "
                 "`hivelane task claim --next` takes the oldest ready one"
             )
-        return EventAck(
+        ack = EventAck(
             decision=response.decision,
             reason=self.reveal(response.reason) or "",
             file_path=response.file_path or rel,
@@ -1772,6 +1781,14 @@ class RoomConnection:
             suggestion=suggestion,
             scope=response.scope,
         )
+        if self.outcomes is not None and response.decision != "allow":
+            # Recorded locally for outcome labels; may calibrate a warn.
+            ack = self.outcomes.observe_decision(
+                ack, conn=self, primary=primary or self, root=root, rel=rel, repo_id=repo_id,
+                branch=branch, session_id=event.session_id, symbols=list(names),
+                line_ranges=[list(r) for r in ranges], decision_id=response.decision_id,
+            )
+        return ack
 
     # --- wait queues -----------------------------------------------------------
 
@@ -2736,6 +2753,20 @@ class RoomConnection:
         if note:
             self._add_session_note(session_id, note)
 
+    def _note_feedback(self, event: dict[str, Any]) -> None:
+        """A dashboard's useful/noise tally: a label for our own decision."""
+        if self.outcomes is None:
+            return
+        try:
+            self.outcomes.observe_feedback(
+                str(event.get("decision_id") or ""),
+                int(event.get("useful_count") or 0),
+                int(event.get("noise_count") or 0),
+            )
+        except (TypeError, ValueError):
+            # A malformed vote from the relay: drop it, the ledger stays as it was.
+            pass
+
     def _note_peer_activity(self, event: dict[str, Any]) -> None:
         """Remember signature changes in a teammate's diffs (depgraph notes)."""
         user_id = event.get("user_id")
@@ -2946,12 +2977,16 @@ class RoomConnection:
                 event = self._open_feed_event(event)
                 if event.get("type") == "activity_update":
                     self._note_peer_activity(event)
+                elif event.get("type") == "decision_feedback_update":
+                    self._note_feedback(event)
             return
 
         self._note_room_settings(data)
         data = self._open_feed_event(data)
         if kind == "activity_update":
             self._note_peer_activity(data)
+        elif kind == "decision_feedback_update":
+            self._note_feedback(data)
 
         # Join catch-up and other point-to-point events arrive unbatched, so the
         # same bookkeeping has to run on a bare frame as on a feed event.
@@ -3163,6 +3198,15 @@ class RepoRegistration(BaseModel):
 
 class RepoRef(BaseModel):
     root: str
+
+
+class OutcomeFeedback(BaseModel):
+    """`hivelane feedback`: a vote on one recorded warn/block (its short id
+    from `hivelane stats --recent`, or the relay's decision_id)."""
+
+    ref: str = Field(..., min_length=6, max_length=64)
+    useful: bool
+    root: str = ""
 
 
 class JoinAnswer(BaseModel):
@@ -3422,6 +3466,8 @@ class Daemon:
         self._delegations: OrderedDict[str, list[tuple[str, str, float]]] = OrderedDict()
         # Agents' plans mirrored as room tasks (hivelane/plan_tasks.py).
         self.plan_tasks = PlanTasks()
+        # Warn/block outcomes, calibration and the ledger (hivelane/outcome_book.py).
+        self.outcomes = OutcomeBook()
         # Repo routing beyond the cwd (agents started above their repo):
         # session_id -> repo root, intents waiting for one, nested lookups.
         self._session_roots: OrderedDict[str, Path] = OrderedDict()
@@ -3633,6 +3679,16 @@ class Daemon:
         async def wait(body: WaitRequest, request: Request) -> dict[str, Any]:
             _reject_cross_origin(request)
             return await self.wait_for_file(body.cwd, body.file_path, body.timeout)
+
+        @app.post("/outcomes/feedback")
+        async def outcome_feedback(body: OutcomeFeedback, request: Request) -> dict[str, Any]:
+            _reject_cross_origin(request)
+            return self.outcomes.feedback(body.ref, body.useful, body.root or None)
+
+        @app.post("/outcomes/probe")
+        async def outcome_probe(body: RepoRef, request: Request) -> dict[str, Any]:
+            _reject_cross_origin(request)
+            return await self.outcomes.probe_now(body.root)
 
         @app.post("/shutdown")
         async def shutdown(request: Request) -> dict[str, Any]:
@@ -4153,6 +4209,7 @@ class Daemon:
 
     def _start_connection(self, conn: RoomConnection) -> None:
         conn.ghost_sink = self.ghost.record
+        conn.outcomes = self.outcomes
         task = conn.start()
         if self._default is None or conn is not self._default.connection:
             task.add_done_callback(lambda _t, conn=conn: self._report_fatal(conn))
@@ -4539,6 +4596,7 @@ class Daemon:
         if event.subagent_id:
             conn.parent = self._parent_name(primary, agent, event.session_id)
             conn.subagent_type = event.subagent_type or ""
+        conn.outcomes = self.outcomes
         conn.start()
         deadline = time.monotonic() + LANE_JOIN_WAIT
         while (
@@ -4704,6 +4762,7 @@ class Daemon:
             self._pending_task = asyncio.create_task(self._scan_pending_periodically(), name="pending")
         if ghost_merge.enabled_by_env() and self._ghost_task is None:
             self._ghost_task = asyncio.create_task(self._ghost_merge_periodically(), name="ghost-merge")
+        self.outcomes.start()
 
     async def aclose(self) -> None:
         """Graceful stop of the relay side: flush batches, close sockets."""
@@ -4719,6 +4778,8 @@ class Daemon:
         if self._ghost_task is not None:
             self._ghost_task.cancel()
             self._ghost_task = None
+        with contextlib.suppress(Exception):
+            await self.outcomes.aclose()
         lanes = [lane.conn for lane in self._lanes.values() if lane.owned]
         self._lanes.clear()
         self._primary_holder.clear()

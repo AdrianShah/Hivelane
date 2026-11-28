@@ -30,7 +30,7 @@ from pydantic import BaseModel, ValidationError, model_validator
 try:
     from . import config, limits, logging_config, metrics
     from . import dashboard, directory
-    from . import history, merge_order_relay, webhooks
+    from . import history, ledger, merge_order_relay, webhooks
     from .headers import SecurityHeadersMiddleware
     from .limits import (
         check_repo_lookup_async,
@@ -130,6 +130,7 @@ except ImportError:  # Render runs with rootDir=server as a flat module tree
     import dashboard  # type: ignore[no-redef]
     import directory  # type: ignore[no-redef]
     import history  # type: ignore[no-redef]
+    import ledger  # type: ignore[no-redef]
     import limits  # type: ignore[no-redef]
     import logging_config  # type: ignore[no-redef]
     import merge_order_relay  # type: ignore[no-redef]
@@ -2243,6 +2244,7 @@ async def serve_spectator(
     catch_up.extend(room.latest_intents())
     catch_up.extend(room.active_plans())
     catch_up.extend(room.pending_updates())
+    catch_up.extend(ledger.catch_up(room))  # server/ledger.py
     catch_up.extend(room.latest_updates())
     catch_up.extend(TaskUpdate(task=task) for task in room.tasks.all())
     if admission.is_owner:
@@ -2372,6 +2374,8 @@ async def serve_member(
                 await handle_plan(room, socket, user_id, raw)
             elif kind == "pending_changes":
                 await handle_pending_changes(room, user_id, raw)
+            elif kind == "outcome_ledger":  # server/ledger.py
+                await ledger.handle(room, user_id, raw)
             elif kind == "task":
                 await handle_task(room, socket, user_id, raw)
             elif kind == "decision_feedback":

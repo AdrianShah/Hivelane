@@ -4,6 +4,8 @@ Usage:
     python scripts/benchmark_decisions.py              # run the benchmark
     python scripts/benchmark_decisions.py --generate   # (re)write synthetic sessions
     python scripts/benchmark_decisions.py -v           # per-check detail
+    python scripts/benchmark_decisions.py --sessions DIR  # also replay DIR/*.json,
+        # e.g. sessions exported from real use by `hivelane stats --export DIR`
 
 Each session in benchmarks/sessions/*.json is
     {"name", "description", "events": [
@@ -193,12 +195,15 @@ def metrics(rows: list[dict], rule: str) -> dict:
     }
 
 
-def load_sessions() -> list[dict]:
-    return [json.loads(p.read_text()) for p in sorted(SESSIONS.glob("*.json"))]
+def load_sessions(extra: list[Path] | None = None) -> list[dict]:
+    paths = sorted(SESSIONS.glob("*.json"))
+    for directory in extra or []:
+        paths += sorted(Path(directory).glob("*.json"))
+    return [json.loads(p.read_text()) for p in paths]
 
 
-def run(verbose: bool) -> dict:
-    sessions = load_sessions()
+def run(verbose: bool, extra: list[Path] | None = None) -> dict:
+    sessions = load_sessions(extra)
     rows: dict[str, list[dict]] = {"baseline": [], "full": []}
     for session in sessions:
         for engine in rows:
@@ -377,8 +382,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Replay sessions against Room.check_edit")
     parser.add_argument("--generate", action="store_true", help="rewrite synthetic sessions")
     parser.add_argument("-v", "--verbose", action="store_true", help="per-check detail")
+    parser.add_argument(
+        "--sessions", action="append", type=Path, default=[], metavar="DIR",
+        help="also replay DIR/*.json (repeatable), e.g. from `hivelane stats --export`",
+    )
     args = parser.parse_args()
     SESSIONS.mkdir(parents=True, exist_ok=True)
     if args.generate:
         generate()
-    run(args.verbose)
+    run(args.verbose, args.sessions)

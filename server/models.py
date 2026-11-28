@@ -655,6 +655,60 @@ class DecisionFeedbackUpdate(BaseModel):
     useful_count: int = 0
     noise_count: int = 0
 
+# --- outcome ledger (docs/outcomes.md) -------------------------------------------
+# A member's local "collisions prevented" counts for one repo, for the
+# dashboard card. Counts only: no paths, symbols, branches or names. Never
+# sent in an e2e room (the labels come from local git state and stay local).
+
+LEDGER_MAX_COUNT = 10_000_000
+
+
+class LedgerScopeCounts(BaseModel):
+    scope: DecisionScope
+    issued: int = Field(0, ge=0, le=LEDGER_MAX_COUNT)
+    conflicts: int = Field(0, ge=0, le=LEDGER_MAX_COUNT)
+    false_alarms: int = Field(0, ge=0, le=LEDGER_MAX_COUNT)
+
+
+class LedgerCounts(BaseModel):
+    warnings: int = Field(0, ge=0, le=LEDGER_MAX_COUNT)
+    blocks: int = Field(0, ge=0, le=LEDGER_MAX_COUNT)
+    # Labelled conflict, and the agent held off (blocked, or no edit to the
+    # file within 2 minutes of the warning).
+    likely_prevented: int = Field(0, ge=0, le=LEDGER_MAX_COUNT)
+    # Labelled conflict, but the agent edited the file anyway.
+    conflicts_anyway: int = Field(0, ge=0, le=LEDGER_MAX_COUNT)
+    # Labelled no_conflict (a "noise" vote, or a clean landing elsewhere).
+    false_alarms: int = Field(0, ge=0, le=LEDGER_MAX_COUNT)
+    false_alarms_voted: int = Field(0, ge=0, le=LEDGER_MAX_COUNT)
+    # No outcome yet, or none within the horizon.
+    unlabelled: int = Field(0, ge=0, le=LEDGER_MAX_COUNT)
+    # Warnings calibration turned into allow (calibration = "on").
+    quieted: int = Field(0, ge=0, le=LEDGER_MAX_COUNT)
+    # Unix seconds of the oldest decision counted; 0 when none.
+    since: float = 0
+    calibration: Literal["off", "advisory", "on"] = "off"
+    by_scope: list[LedgerScopeCounts] = Field([], max_length=16)
+
+
+class OutcomeLedger(BaseModel):
+    """Client -> relay: replaces the sender's ledger for repo_id."""
+
+    type: Literal["outcome_ledger"] = "outcome_ledger"
+    repo_id: RepoId = ""
+    counts: LedgerCounts = LedgerCounts()
+
+
+class OutcomeLedgerUpdate(BaseModel):
+    """Relay -> dashboards: a member's latest ledger for repo_id."""
+
+    type: Literal["outcome_ledger_update"] = "outcome_ledger_update"
+    user_id: str
+    agent: AgentKind = "unknown"
+    repo_id: RepoId = ""
+    timestamp: float
+    counts: LedgerCounts = LedgerCounts()
+
 
 class ConflictAlert(BaseModel):
     type: Literal["conflict_alert"] = "conflict_alert"

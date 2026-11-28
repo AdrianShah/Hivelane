@@ -2504,9 +2504,11 @@ def cmd_githook(args: argparse.Namespace) -> int:
         from hivelane import provenance_cli
 
         return provenance_cli.run_githook(args.githook_command, list(getattr(args, "kind", None) or []), str(root))
+    if args.githook_command == "probe":
+        return githook.probe(root, resolve_port(args.port))
     try:
         if args.githook_command == "install":
-            say(githook.install(root, (githook.PRE_COMMIT,) if args.no_blame else githook.HOOKS))
+            say(githook.install(root, blame=not args.no_blame, outcomes=args.outcomes))
         else:
             say(githook.uninstall(root))
     except (RuntimeError, OSError, subprocess.CalledProcessError) as exc:
@@ -2522,6 +2524,35 @@ def cmd_ghost_merge(args: argparse.Namespace) -> int:
     except (ValueError, OSError) as exc:
         raise CommandFailed(f"ghost-merge trust: {exc}") from None
     return 0
+
+
+def _stats_root(raw: Optional[str]) -> Optional[Path]:
+    try:
+        return project_root(raw)
+    except ConfigError:
+        return None
+
+
+def cmd_stats(args: argparse.Namespace) -> int:
+    """`hivelane stats`: warnings issued, collisions likely prevented, false
+    alarms (hivelane/outcomes_cli.py, docs/outcomes.md)."""
+    from pathlib import Path
+
+    from hivelane import outcomes_cli
+
+    root = None if args.all else _stats_root(args.root)
+    export = Path(args.export).expanduser().resolve() if args.export else None
+    return outcomes_cli.stats(
+        root, all_repos=args.all or root is None, as_json=args.json, calibration=args.calibration,
+        recent=args.recent, export=export, say=say,
+    )
+
+
+def cmd_feedback(args: argparse.Namespace) -> int:
+    from hivelane import outcomes_cli
+
+    root = _stats_root(args.root) if args.root else None
+    return outcomes_cli.feedback(args.ref, args.verdict == "useful", root, resolve_port(args.port), say=say)
 
 
 # --- hivelane relay: a relay (and dashboard) for a LAN or a hackathon ---------
@@ -3171,16 +3202,24 @@ def build_parser() -> argparse.ArgumentParser:
                          ("uninstall", "remove and restore any previous hooks"),
                          ("run", "check staged files (called by the pre-commit hook)"),
                          ("post-commit", "attach prompt-blame notes to HEAD (called by the hook)"),
-                         ("post-rewrite", "carry notes across amend/rebase (called by the hook)")):
+                         ("post-rewrite", "carry notes across amend/rebase (called by the hook)"),
+                         ("probe", "look for merge conflicts and landed changes now (called by the outcome hooks)")):
         p = githook_sub.add_parser(action, help=text)
         p.add_argument("--root", default=None, metavar="PATH", help=root_help)
         if action == "install":
-            p.add_argument("--no-blame", action="store_true", help="only the pre-commit check, no prompt-blame hooks")
-        if action == "run":
+            p.add_argument("--no-blame", action="store_true", help="no prompt-blame hooks (post-commit, and post-rewrite unless --outcomes)")
+        if action in ("run", "probe"):
             p.add_argument("--port", type=int, default=None, help=port_help)
+        if action == "run":
             p.add_argument("--strict", action="store_true", help="fail the commit when a teammate touched a staged file")
         if action == "post-rewrite":
             p.add_argument("kind", nargs="*", help="amend or rebase (from git)")
+        if action == "install":
+            p.add_argument(
+                "--outcomes",
+                action="store_true",
+                help="also install post-merge and post-rewrite hooks that label past warnings from merge outcomes",
+            )
         p.set_defaults(func=cmd_githook)
 
     # `hivelane blame` / `hivelane notes` (hivelane/provenance_cli.py): no heavy
@@ -3199,6 +3238,33 @@ def build_parser() -> argparse.ArgumentParser:
     ghost_trust.add_argument("--root", default=None, metavar="PATH", help=root_help)
     ghost_trust.add_argument("--revoke", action="store_true", help="forget the trusted command")
     ghost_trust.set_defaults(func=cmd_ghost_merge)
+
+    stats_cmd = sub.add_parser(
+        "stats",
+        help="warnings issued, collisions likely prevented and false alarms, from real outcomes",
+        description="The outcome ledger for this repo (or every repo with --all): each warn/block your "
+        "agents received, labelled later from merge conflicts, landed upstream changes and votes. "
+        "Definitions: docs/outcomes.md.",
+    )
+    stats_cmd.add_argument("--root", default=None, metavar="PATH", help=root_help)
+    stats_cmd.add_argument("--all", action="store_true", help="every repo with records")
+    stats_cmd.add_argument("--json", action="store_true", help="machine-readable output")
+    stats_cmd.add_argument("--calibration", action="store_true", help="show each warn class and whether calibration quiets it")
+    stats_cmd.add_argument("--recent", type=int, default=0, metavar="N", help="list the N most recent decisions with their ids")
+    stats_cmd.add_argument(
+        "--export",
+        default=None,
+        metavar="DIR",
+        help="write labelled decisions, anonymized, as benchmarks/sessions/*.json files to DIR",
+    )
+    stats_cmd.set_defaults(func=cmd_stats)
+
+    feedback_cmd = sub.add_parser("feedback", help="vote on a recorded warning: was it useful or noise?")
+    feedback_cmd.add_argument("ref", help="the decision's id from `hivelane stats --recent`")
+    feedback_cmd.add_argument("verdict", choices=("useful", "noise"))
+    feedback_cmd.add_argument("--root", default=None, metavar="PATH", help=root_help)
+    feedback_cmd.add_argument("--port", type=int, default=None, help=port_help)
+    feedback_cmd.set_defaults(func=cmd_feedback)
 
     relay_cmd = sub.add_parser(
         "relay",

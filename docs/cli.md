@@ -471,6 +471,8 @@ plan_tasks = true             # false: agents' step plans do not become room tas
 blame = true                  # prompt blame: false records nothing (docs/prompt-blame.md)
 blame_prompts = true          # false: prompt blame keeps no prompt or plan text
 blame_excerpt_chars = 280     # prompt excerpt cap, 0-2000
+calibration = "advisory"      # outcome calibration of warnings: "off", "advisory" or "on" (docs/outcomes.md)
+share_ledger = true           # false: keep the outcome ledger off the room's dashboard
 ```
 
 **`~/.hivelane/config.toml`** (personal; `HIVELANE_HOME` moves the directory)
@@ -493,7 +495,8 @@ from flags or the project file.
 | `HIVELANE_NAME` | git `user.name`, else the OS user | Display name. |
 | `HIVELANE_PORT` | `4600` | Daemon loopback port. |
 | `HIVELANE_BEE` | on | `0` keeps the desktop bee off (`hivelane up` starts it otherwise). |
-| `HIVELANE_HOME` | `~/.hivelane` | Personal config, daemon state, logs (`logs/daemon.log`). |
+| `HIVELANE_HOME` | `~/.hivelane` | Personal config, daemon state, logs (`logs/daemon.log`), outcome records (`outcomes/`). |
+| `HIVELANE_OUTCOMES` | `1` | `0`: the daemon records no warn/block outcomes (no calibration, no ledger). |
 
 ## Exit codes
 
@@ -554,24 +557,31 @@ is detected.
 ## hivelane githook
 
 ```text
-hivelane githook install [--no-blame] [--root PATH]
+hivelane githook install [--no-blame] [--outcomes] [--root PATH]
 hivelane githook uninstall [--root PATH]
-hivelane githook run [--root PATH] [--port PORT] [--strict]
+hivelane githook run|probe [--root PATH] [--port PORT] [--strict]
 hivelane githook post-commit | post-rewrite KIND
 ```
 
 `install` writes the `pre-commit`, `post-commit` and `post-rewrite` hooks into
-the hooks directory, honouring `core.hooksPath`. `--no-blame` writes only
-`pre-commit`. An existing hook is moved unchanged to
-`<hook>.hivelane-prev` and still runs after ours. `uninstall` puts it back.
-Re-running `install` is a no-op.
+the hooks directory, honouring `core.hooksPath`. `--no-blame` leaves out the
+prompt-blame hooks. `--outcomes` also writes `post-merge`, and makes
+`post-rewrite` run `probe` too: those ask the daemon to look for
+[outcome](outcomes.md) evidence (merge conflicts, landed changes) right away
+instead of at its next 30-second probe. Git has one `post-rewrite` hook, so
+prompt blame and outcomes share it, each part running only if installed. An
+existing hook is moved unchanged to `<hook>.hivelane-prev` and still runs
+after ours. `uninstall` removes all of them and puts it back. Re-running
+`install` with the same options is a no-op; with other options it rewrites
+the hooks it installed.
 
 `run` warns about staged files a teammate touched recently. It never fails
 the commit unless `--strict` is given, and it exits 0 silently when the
 daemon is not running.
 
 `post-commit` and `post-rewrite` attach and carry [prompt-blame](prompt-blame.md)
-notes. They always exit 0 and every git call they make is time-boxed.
+notes, and `probe` pokes the daemon. They always exit 0 and every git call
+they make is time-boxed.
 
 ## hivelane blame
 
@@ -610,3 +620,28 @@ exactly as it is written now, so the daemon may run it on a scratch copy of
 your tree with teammates' in-flight changes merged in. A changed command
 needs approving again. `--revoke` forgets the approval. See
 [ghost merge](ghost-merge.md).
+
+## hivelane stats
+
+```text
+hivelane stats [--root PATH | --all] [--json] [--calibration] [--recent N] [--export DIR]
+```
+
+The [outcome ledger](outcomes.md) for this repo (every repo with records
+with `--all`, or outside a repo): warnings and blocks your agents received,
+collisions likely prevented, conflicts that happened anyway, false alarms and
+what is still unlabelled. `--calibration` shows each warn class and whether
+calibration quiets it, and why; `--recent N` lists the last N decisions with
+the ids `hivelane feedback` takes; `--export DIR` writes the labelled ones,
+anonymized, as `benchmarks/sessions` files. Reads the store directly, so it
+works with the daemon down.
+
+## hivelane feedback
+
+```text
+hivelane feedback ID useful|noise [--root PATH] [--port PORT]
+```
+
+Label one recorded decision (its id from `stats --recent`). A vote outranks
+git evidence. Through a running daemon it is also sent to the room as a
+`decision_feedback` vote; otherwise it is written to the local store only.

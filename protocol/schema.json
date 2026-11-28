@@ -23,7 +23,8 @@
     "invite_rotate": "#/$defs/InviteRotate",
     "member_revoke": "#/$defs/MemberRevoke",
     "member_update": "#/$defs/MemberUpdate",
-    "merge_order_request": "#/$defs/MergeOrderRequest"
+    "merge_order_request": "#/$defs/MergeOrderRequest",
+    "outcome_ledger": "#/$defs/OutcomeLedger"
   },
   "x-relay-to-client": {
     "edit_check_response": "#/$defs/EditCheckResponse",
@@ -57,7 +58,8 @@
     "pending_update": "#/$defs/PendingUpdate",
     "member_token": "#/$defs/MemberToken",
     "room_access": "#/$defs/RoomAccess",
-    "merge_order": "#/$defs/MergeOrder"
+    "merge_order": "#/$defs/MergeOrder",
+    "outcome_ledger_update": "#/$defs/OutcomeLedgerUpdate"
   },
   "oneOf": [
     {
@@ -116,6 +118,9 @@
     },
     {
       "$ref": "#/$defs/MergeOrderRequest"
+    },
+    {
+      "$ref": "#/$defs/OutcomeLedger"
     },
     {
       "$ref": "#/$defs/EditCheckResponse"
@@ -212,6 +217,9 @@
     },
     {
       "$ref": "#/$defs/MergeOrder"
+    },
+    {
+      "$ref": "#/$defs/OutcomeLedgerUpdate"
     }
   ],
   "$defs": {
@@ -1478,6 +1486,136 @@
       "title": "JoinResolved",
       "type": "object"
     },
+    "LedgerCounts": {
+      "properties": {
+        "warnings": {
+          "default": 0,
+          "maximum": 10000000,
+          "minimum": 0,
+          "title": "Warnings",
+          "type": "integer"
+        },
+        "blocks": {
+          "default": 0,
+          "maximum": 10000000,
+          "minimum": 0,
+          "title": "Blocks",
+          "type": "integer"
+        },
+        "likely_prevented": {
+          "default": 0,
+          "maximum": 10000000,
+          "minimum": 0,
+          "title": "Likely Prevented",
+          "type": "integer"
+        },
+        "conflicts_anyway": {
+          "default": 0,
+          "maximum": 10000000,
+          "minimum": 0,
+          "title": "Conflicts Anyway",
+          "type": "integer"
+        },
+        "false_alarms": {
+          "default": 0,
+          "maximum": 10000000,
+          "minimum": 0,
+          "title": "False Alarms",
+          "type": "integer"
+        },
+        "false_alarms_voted": {
+          "default": 0,
+          "maximum": 10000000,
+          "minimum": 0,
+          "title": "False Alarms Voted",
+          "type": "integer"
+        },
+        "unlabelled": {
+          "default": 0,
+          "maximum": 10000000,
+          "minimum": 0,
+          "title": "Unlabelled",
+          "type": "integer"
+        },
+        "quieted": {
+          "default": 0,
+          "maximum": 10000000,
+          "minimum": 0,
+          "title": "Quieted",
+          "type": "integer"
+        },
+        "since": {
+          "default": 0,
+          "title": "Since",
+          "type": "number"
+        },
+        "calibration": {
+          "default": "off",
+          "enum": [
+            "off",
+            "advisory",
+            "on"
+          ],
+          "title": "Calibration",
+          "type": "string"
+        },
+        "by_scope": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/LedgerScopeCounts"
+          },
+          "maxItems": 16,
+          "title": "By Scope",
+          "type": "array"
+        }
+      },
+      "title": "LedgerCounts",
+      "type": "object"
+    },
+    "LedgerScopeCounts": {
+      "properties": {
+        "scope": {
+          "enum": [
+            "symbol",
+            "lines",
+            "file",
+            "intent",
+            "plan",
+            "branch",
+            "task",
+            "pending"
+          ],
+          "title": "Scope",
+          "type": "string"
+        },
+        "issued": {
+          "default": 0,
+          "maximum": 10000000,
+          "minimum": 0,
+          "title": "Issued",
+          "type": "integer"
+        },
+        "conflicts": {
+          "default": 0,
+          "maximum": 10000000,
+          "minimum": 0,
+          "title": "Conflicts",
+          "type": "integer"
+        },
+        "false_alarms": {
+          "default": 0,
+          "maximum": 10000000,
+          "minimum": 0,
+          "title": "False Alarms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "scope"
+      ],
+      "title": "LedgerScopeCounts",
+      "type": "object"
+    },
     "MemberRevoke": {
       "description": "Owner -> relay: forget a remembered member (its token stops working)\nand disconnect any socket it is connected with. Ignored from non-owners.",
       "properties": {
@@ -1922,6 +2060,105 @@
         "user_id"
       ],
       "title": "Nudged",
+      "type": "object"
+    },
+    "OutcomeLedger": {
+      "description": "Client -> relay: replaces the sender's ledger for repo_id.",
+      "properties": {
+        "type": {
+          "const": "outcome_ledger",
+          "default": "outcome_ledger",
+          "title": "Type",
+          "type": "string"
+        },
+        "repo_id": {
+          "default": "",
+          "maxLength": 64,
+          "title": "Repo Id",
+          "type": "string"
+        },
+        "counts": {
+          "$ref": "#/$defs/LedgerCounts",
+          "default": {
+            "warnings": 0,
+            "blocks": 0,
+            "likely_prevented": 0,
+            "conflicts_anyway": 0,
+            "false_alarms": 0,
+            "false_alarms_voted": 0,
+            "unlabelled": 0,
+            "quieted": 0,
+            "since": 0.0,
+            "calibration": "off",
+            "by_scope": []
+          }
+        }
+      },
+      "title": "OutcomeLedger",
+      "type": "object"
+    },
+    "OutcomeLedgerUpdate": {
+      "description": "Relay -> dashboards: a member's latest ledger for repo_id.",
+      "properties": {
+        "type": {
+          "const": "outcome_ledger_update",
+          "default": "outcome_ledger_update",
+          "title": "Type",
+          "type": "string"
+        },
+        "user_id": {
+          "title": "User Id",
+          "type": "string"
+        },
+        "agent": {
+          "default": "unknown",
+          "enum": [
+            "cursor",
+            "claude-code",
+            "codex",
+            "antigravity",
+            "gemini-cli",
+            "devin",
+            "grok",
+            "aider",
+            "human",
+            "unknown"
+          ],
+          "title": "Agent",
+          "type": "string"
+        },
+        "repo_id": {
+          "default": "",
+          "maxLength": 64,
+          "title": "Repo Id",
+          "type": "string"
+        },
+        "timestamp": {
+          "title": "Timestamp",
+          "type": "number"
+        },
+        "counts": {
+          "$ref": "#/$defs/LedgerCounts",
+          "default": {
+            "warnings": 0,
+            "blocks": 0,
+            "likely_prevented": 0,
+            "conflicts_anyway": 0,
+            "false_alarms": 0,
+            "false_alarms_voted": 0,
+            "unlabelled": 0,
+            "quieted": 0,
+            "since": 0.0,
+            "calibration": "off",
+            "by_scope": []
+          }
+        }
+      },
+      "required": [
+        "user_id",
+        "timestamp"
+      ],
+      "title": "OutcomeLedgerUpdate",
       "type": "object"
     },
     "PeerTouch": {

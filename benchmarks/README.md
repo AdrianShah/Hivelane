@@ -28,6 +28,7 @@ python -m venv /tmp/bench-venv
 | Import-time breakdown | `python -X importtime -c "import server.main" 2> imports.txt` | stderr | 3 s |
 | Test-suite durations | `python -m pytest -q --durations=40` | `benchmarks/profile/pytest_durations.txt` | ~2 min |
 | Decision quality (not speed) | `python scripts/benchmark_decisions.py` | `benchmarks/sessions/` | |
+| ...plus sessions exported from real use | `hivelane stats --export /tmp/s && python scripts/benchmark_decisions.py --sessions /tmp/s` | stdout | |
 
 ## How the load test works
 

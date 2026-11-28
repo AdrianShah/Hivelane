@@ -236,8 +236,17 @@ again two minutes later. `HIVELANE_LANES=0` turns lanes off.
 
 Votes are cheap labels from the people being interrupted. Per-scope noise
 share tells us which rules to relax (e.g. if "different function" warns are
-mostly noise, drop them to allow) and the votes can be exported into new
-benchmark sessions.
+mostly noise, drop them to allow).
+
+Votes are rare, so each daemon also labels the warn/block decisions its user
+received from what happened next: a git merge or rebase conflict on the file,
+upstream changes landing in the same (or other) definitions, plus votes from
+the dashboard or `hivelane feedback`. Those labels feed a per-repo
+**calibration** that can down-rank warn classes that keep turning out
+harmless (advisory by default, never blocks), the `hivelane stats` ledger and
+the dashboard's "Collisions prevented (from outcomes)" card, and
+`hivelane stats --export DIR` writes them, anonymized, as new sessions for
+the benchmark below (`--sessions DIR`). All of it: [outcomes](outcomes.md).
 
 ## Semantic matching (`server/semantic.py`)
 
@@ -286,4 +295,5 @@ rule=alert (any warn or block)
   judged before line proximity; and `config_file_2` (`.hivelane.toml`, ranges
   far apart) warns because `.hivelane.toml` is not in the always-warn list.
 
-Run with `-v` for per-check rows.
+Run with `-v` for per-check rows, and `--sessions DIR` to add sessions
+exported from real use (`hivelane stats --export DIR`, [outcomes](outcomes.md#export)).
