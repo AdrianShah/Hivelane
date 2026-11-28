@@ -1,4 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  decodeMergeOrder,
+  isOurAnswer,
+  mergeOrderRequest,
+  MERGE_ORDER_DEBOUNCE_MS,
+  MERGE_ORDER_RETRY_MS,
+} from './dashboard/mergeOrder.ts';
 import { useNavigate, useParams } from 'react-router-dom';
 import E2EBanner from './components/E2EBanner';
 import FilterBar from './components/FilterBar';
@@ -71,6 +78,7 @@ import type {
   RoomAccess,
   LaneState as WireLaneState,
   Nudge,
+  MergeOrder,
   PendingUpdate,
   PlanUpdate,
   QueueOrder,
@@ -237,6 +245,9 @@ export default function App() {
   const [conflictHistory, setConflictHistory] = useState<ConflictAlert[]>([]);
   // The room's task list (task_update frames; read-only here).
   const [tasks, setTasks] = useState<Record<string, Task>>({});
+  // The relay's suggested landing order for unpushed work (dashboard/mergeOrder.ts).
+  const [mergeOrder, setMergeOrder] = useState<MergeOrder | null>(null);
+  const askMergeOrder = useRef<(delayMs?: number) => void>(() => {});
   // Conflict windows the relay enforces here; null until its catch-up arrives.
   const [roomSettings, setRoomSettings] = useState<RoomSettingsUpdate | null>(null);
   const [status, setStatus] = useState<ConnStatus>('connecting');
@@ -593,6 +604,18 @@ export default function App() {
       if (!cancelled) setE2EState(state);
     });
     e2eRef.current = e2e;
+    // Merge order advice: asked once caught up, again (debounced) after each
+    // pending_update, and when the panel's Refresh is pressed.
+    let mergeOrderTimer: ReturnType<typeof setTimeout> | undefined;
+    const requestMergeOrder = (delayMs = MERGE_ORDER_DEBOUNCE_MS) => {
+      if (mergeOrderTimer) clearTimeout(mergeOrderTimer);
+      mergeOrderTimer = setTimeout(() => {
+        mergeOrderTimer = undefined;
+        const ws = wsRef.current;
+        if (!cancelled && ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(mergeOrderRequest()));
+      }, delayMs);
+    };
+    askMergeOrder.current = requestMergeOrder;
     // Decryption is async; one chain keeps frames applied in arrival order.
     let e2eChain: Promise<void> = Promise.resolve();
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -789,6 +812,7 @@ export default function App() {
               break;
 
             case 'pending_update':
+              requestMergeOrder();
               // Unpushed work (laneReducer.ts). A report the relay kept for a
               // member who has left opens their lane greyed out, so the work
               // they still have to push stays visible.
@@ -888,6 +912,7 @@ export default function App() {
             if (rosterPhase === 'waiting') {
               attempt = 0;
               if (!awaitingApproval) setStatus('connected');
+              requestMergeOrder();
             }
             applyDecoded(msg);
             break;
@@ -921,6 +946,20 @@ export default function App() {
             }
             break;
           }
+
+          case 'merge_order':
+            if (!isOurAnswer(msg)) break;
+            if (msg.reason === 'rate_limited') {
+              requestMergeOrder(MERGE_ORDER_RETRY_MS);
+              break;
+            }
+            e2eChain = e2eChain
+              .then(() => decodeMergeOrder(msg, e2e))
+              .then((decoded) => {
+                if (!cancelled) setMergeOrder(decoded);
+              })
+              .catch((err: unknown) => console.warn('e2e: could not read the merge order', err));
+            break;
 
           case 'join_pending':
             awaitingApproval = true;
@@ -997,6 +1036,9 @@ export default function App() {
       cancelled = true;
       if (retryTimer) clearTimeout(retryTimer);
       if (rosterTimer) clearTimeout(rosterTimer);
+      if (mergeOrderTimer) clearTimeout(mergeOrderTimer);
+      askMergeOrder.current = () => {};
+      setMergeOrder(null);
       wsRef.current?.close();
       wsRef.current = null;
       // The next connection replays the room, so nothing from this one may
@@ -1203,6 +1245,7 @@ export default function App() {
     showLane,
     vote: sendVote,
     retryJoin: () => setJoinAttempt((n) => n + 1),
+    refreshMergeOrder: () => askMergeOrder.current(0),
   };
 
   const model: V3Model = {
@@ -1233,6 +1276,7 @@ export default function App() {
     nowSeconds,
     laneNow,
     tasks,
+    mergeOrder,
     highlightFile,
     actions,
   };

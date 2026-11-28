@@ -443,7 +443,8 @@ def plan_repo(updates: list[PendingUpdate], repo_id: str = "") -> MergePlan:
         ]
         step.rebase_onto = [members[o].user_id for o in earlier if _edge(edges, o, node).weight > 0]  # type: ignore[union-attr]
         step.cost = _score(sum(cost[o][node] for o in earlier))
-        step.reason = _step_reason(member, node, earlier, order, position, edges, members)
+        lead = not any(group_of.get(o) == group_of.get(node) for o in order[: position[node]])
+        step.reason = _step_reason(member, node, earlier, order, position, edges, members, lead)
         plan.steps.append(step)
 
     for _key, pair in sorted(edges.items(), key=lambda item: (-item[1].weight, item[0])):
@@ -513,6 +514,7 @@ def _step_reason(
     position: dict[int, int],
     edges: dict[tuple[int, int], _Pair],
     members: list[_Member],
+    lead: bool = True,
 ) -> str:
     later = [o for o in order[position[node] + 1 :] if (_edge(edges, node, o) or _Pair("", "")).weight > 0]
     conflicting = [o for o in earlier if (_edge(edges, o, node) or _Pair("", "")).weight > 0]
@@ -527,7 +529,8 @@ def _step_reason(
     if not conflicting:
         names = ", ".join(members[o].user_id for o in later)
         tail = f" {', '.join(members[o].user_id for o in clean)} only share files with it in different places." if clean else ""
-        return f"Land first: {names} then rebase{'s' if len(later) == 1 else ''} onto it.{tail}{note}"
+        start = "Land first" if lead else "Land next (nothing above conflicts with it)"
+        return f"{start}: {names} then rebase{'s' if len(later) == 1 else ''} onto it.{tail}{note}"
     parts = []
     for other in conflicting:
         pair = _edge(edges, other, node)

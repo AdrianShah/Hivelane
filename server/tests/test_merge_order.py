@@ -449,3 +449,20 @@ def test_helpers() -> None:
     assert mo.lines_overlap(((1, 5),), ((6, 9),)) == 1
     assert mo.lines_overlap(((1, 5),), ((6, 9),), 0) is None
     assert mo.lines_overlap(((1, 10), (20, 30)), ((5, 25),)) == 12
+
+
+def test_a_later_step_with_nothing_above_to_rebase_onto_says_so() -> None:
+    plan = mo.plan_repo(
+        [
+            report("alice", f(ROOM, ("Room.check_edit",), ((100, 160),)), since=1.0),
+            report("bob", f(ROOM, ("Room.check_edit",), ((120, 125),)), f("web/a.ts", lines=((1, 4),)), since=2.0),
+            report("carol", f("web/a.ts", lines=((1, 30),)), since=3.0),
+        ]
+    )
+    assert order(plan) == ["alice", "carol", "bob"]
+    assert plan.steps[1].reason == "Land next (nothing above conflicts with it): bob then rebases onto it."
+    assert plan.steps[2].rebase_onto == ["alice", "carol"]
+    assert plan.steps[2].reason == (
+        "Then rebase onto alice in server/room.py (Room.check_edit); "
+        "carol in web/a.ts (4 overlapping lines), and land."
+    )

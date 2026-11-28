@@ -148,6 +148,11 @@ Live touches keep precedence: a block, a task reservation or a live warn
 decides the check, and pending peers then only ride along in `others`
 (`kind: "pending"`). The pending check comes before plans and intents.
 
+The same reports drive [merge order advice](merge-order.md) (`hivelane
+order`): with each file the daemon also sends the merge-base lines its hunks
+replace and the merge-base commit, so two reports against the same commit can
+be compared line by line when deciding who should land first.
+
 **Pull hint.** Each scan also notes when the upstream branch has commits the
 local branch does not (`git rev-list HEAD..upstream`) and which files they
 change. An edit check for one of those files gets a one-time note: "origin/main
