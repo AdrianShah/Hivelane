@@ -584,6 +584,7 @@ def save_repo(repo: RepoOutcomes, directory: Optional[Path] = None) -> None:
         try:
             tmp.unlink()
         except OSError:
+            # The temp file was never created, or is already gone.
             pass
         raise
     repo.dirty = False

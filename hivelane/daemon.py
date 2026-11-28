@@ -2764,6 +2764,7 @@ class RoomConnection:
                 int(event.get("noise_count") or 0),
             )
         except (TypeError, ValueError):
+            # A malformed vote from the relay: drop it, the ledger stays as it was.
             pass
 
     def _note_peer_activity(self, event: dict[str, Any]) -> None:

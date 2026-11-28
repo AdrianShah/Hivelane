@@ -83,6 +83,7 @@ def conflicted_paths(root: Path, gdir: Path, git: Runner = run_git) -> list[str]
     try:
         paths += merge_msg_conflicts((gdir / "MERGE_MSG").read_text(encoding="utf-8", errors="replace"))
     except OSError:
+        # No MERGE_MSG (no merge in progress): git diff's list is all there is.
         pass
     return list(dict.fromkeys(paths))
 

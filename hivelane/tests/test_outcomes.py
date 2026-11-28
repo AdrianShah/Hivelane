@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -448,6 +449,44 @@ def test_githook_outcomes_chain_and_restore(tmp_path: Path) -> None:
     githook.uninstall(root)
     assert (hooks / "post-merge").read_text() == "#!/bin/sh\necho mine\n"
     assert not (hooks / "post-rewrite").exists() and not (hooks / "pre-commit").exists()
+
+
+def test_githook_post_rewrite_is_shared_by_blame_and_outcomes(tmp_path: Path) -> None:
+    """Git has one post-rewrite hook: it carries blame notes, probes for
+    outcomes, or both, by what was installed; a reinstall with other options
+    rewrites our hooks instead of calling them installed."""
+    root = make_repo(tmp_path)
+    hooks = Path(git(root, "rev-parse", "--absolute-git-dir").strip()) / "hooks"
+    githook.install(root)
+    rewrite = (hooks / "post-rewrite").read_text()
+    assert "githook post-rewrite" in rewrite and "githook probe" not in rewrite
+    assert not (hooks / "post-merge").exists()
+
+    report = githook.install(root, outcomes=True)
+    assert "updated" in report and "post-merge" in report
+    rewrite = (hooks / "post-rewrite").read_text()
+    assert "githook post-rewrite" in rewrite and "githook probe" in rewrite
+    assert "already installed" in githook.install(root, outcomes=True)
+
+    githook.install(root, blame=False, outcomes=True)
+    rewrite = (hooks / "post-rewrite").read_text()
+    assert "githook probe" in rewrite and "githook post-rewrite" not in rewrite
+    # install only adds and rewrites; removing is uninstall's job.
+    assert githook.is_ours(hooks / "post-commit")
+    assert "post-commit" in githook.uninstall(root)
+    assert not any((hooks / name).exists() for name in githook.ALL_HOOKS)
+
+
+def test_every_hook_script_is_valid_sh() -> None:
+    sh = shutil.which("sh")
+    if sh is None:
+        pytest.skip("no sh")
+    for blame in (True, False):
+        for probe in (True, False):
+            for name in githook.ALL_HOOKS:
+                script = githook.hook_script(name, blame=blame, outcomes=probe)
+                done = subprocess.run([sh, "-n"], input=script, text=True, capture_output=True, check=False)
+                assert done.returncode == 0, (name, blame, probe, done.stderr)
 
 
 def test_config_validates_calibration(tmp_path: Path) -> None:
