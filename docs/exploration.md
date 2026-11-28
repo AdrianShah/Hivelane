@@ -20,7 +20,7 @@ The note is context only. It never blocks, warns or approves anything.
 | Agent | Tools | Hook | Where the note goes |
 |-------|-------|------|---------------------|
 | Claude Code | `Read`, `Grep`, `Glob` | `PreToolUse` (matcher `Read\|Grep\|Glob`) | `hookSpecificOutput.additionalContext`, before the read |
-| Codex | simple read-only shell commands (`cat`, `sed -n`, `head`, `nl`, `rg`, `grep`, `find`, `ls`, ...) | `PostToolUse` (matcher `^Bash$`) | `hookSpecificOutput.additionalContext` |
+| Codex | simple read-only shell commands (`cat`, `sed -n`, `head`, `nl`, `rg`, `grep`, `find`, `ls`, ...) | `PostToolUse` (the `Bash` entry [shell edits](conflict-detection.md#shell-commands) also use) | `hookSpecificOutput.additionalContext` |
 | Gemini CLI | `read_file`, `read_many_files`, `glob`, `grep_search`, `list_directory` | `AfterTool` | `hookSpecificOutput.additionalContext` (appended to the tool result) |
 | Cursor | `Read`, `Grep` | `postToolUse` | `additional_context` |
 
