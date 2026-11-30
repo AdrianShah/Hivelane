@@ -17,6 +17,125 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    slug: 'agents-talk-to-each-other',
+    date: '2026-11-28',
+    kind: 'changelog',
+    title: 'Negotiation, shared exploration and shell edits',
+    summary:
+      'Agents can now ask the agent holding a file for something specific, reuse what teammates already read, and get coordinated even when they edit through the shell.',
+    items: [
+      "Negotiation: when an edit is held, hivelane ask FILE '…' (or the MCP tool ask_holder) asks the holder's agent directly. The holder can reply or yield the file. Messages wait for your approval unless you trust that teammate.",
+      "Shared exploration: when an agent starts reading where a teammate's agent already looked, it gets one short note with that agent's summary. It never blocks or warns. Share summaries with hivelane explore share.",
+      'Shell edits: every adapter now hooks the shell tool, so sed -i, redirects, mv/cp/rm, git checkout -- path and formatters get the same edit check as editor edits.',
+      'Fixed rooted shell paths resolving differently on Windows with Python 3.12 and 3.13.',
+    ],
+    prs: [132, 133, 134, 135],
+  },
+  {
+    slug: 'before-the-pull-request',
+    date: '2026-11-28',
+    kind: 'changelog',
+    title: 'Ghost merge, merge order, prompt blame and outcomes',
+    summary:
+      'Four features that catch trouble before anyone opens a pull request, and show whether the warnings were worth it.',
+    items: [
+      "Ghost merge: the daemon rehearses merging teammates' in-flight work into a scratch copy and warns about neighbouring-line conflicts, plus semantic breaks if you set a check command. Your working tree is never touched.",
+      'Merge order: when unpushed work overlaps, the relay suggests who should land first so the rebase falls where it costs least. See hivelane order and the Merge order card.',
+      'Prompt blame: hivelane blame FILE:LINES shows which agent wrote each range, from which prompt and task. Records stay on your machine as git notes.',
+      'Outcomes: each warning is later labelled from what really happened, noisy warning types are down-ranked, and hivelane stats and the dashboard show a ledger of collisions prevented and false alarms.',
+      'The dashboard detects each agent type on its own, gives worktree sessions their own row, and nests subagents under their chat.',
+      'The README, install guide and security policy now describe the public repository.',
+    ],
+    prs: [125, 126, 127, 128, 129, 130, 131],
+  },
+  {
+    slug: 'security-cleanup-nov',
+    date: '2026-11-27',
+    kind: 'changelog',
+    title: 'Code scanning cleanup and a new e2e key version',
+    summary: 'The last open CodeQL alerts are closed, and end-to-end encryption moves to key version 3.',
+    items: [
+      'Store logs carry only a short, cleaned room-code prefix, never a full room code.',
+      'E2E keys use a single v3 derivation with the same PBKDF2 and HKDF schedule and new salts.',
+      'Maintainer-only files are no longer tracked in the repository.',
+    ],
+    prs: [121, 122, 123, 124],
+  },
+  {
+    slug: 'unpushed-work',
+    date: '2026-11-26',
+    kind: 'changelog',
+    title: "Warnings about teammates' unpushed work, and joining without a config",
+    summary:
+      "Hivelane now warns when a teammate has uncommitted or unpushed changes to the file you're about to edit, and joining a room no longer needs a committed .hivelane.toml.",
+    items: [
+      'The daemon reports uncommitted and unpushed files with the symbols they touch. An edit to the same file or symbol gets a "pull or coordinate first" warning.',
+      "A plain hivelane up in a clone finds the room from a one-way hash of the repo's remote. An owner still approves every join.",
+      'hivelane invite prints one link with everything a teammate needs, and hivelane join <link> sets the repo up from it.',
+      'Agent step plans (Claude Code to-dos, Codex plans) become claimed tasks on the board, and each step reserves the files it edits.',
+      'Dependency updates: FastAPI 0.165, react-router 7.18.6, Astro 7.4.13 and more.',
+    ],
+    prs: [106, 107, 108, 111, 112, 113, 114, 116, 117],
+  },
+  {
+    slug: 'desktop-bee',
+    date: '2026-11-24',
+    kind: 'changelog',
+    title: 'A room-status bee on your desktop',
+    summary:
+      "If you never open the dashboard, hivelane up now starts a small bee in the macOS menu bar, the Windows system tray or at the edge of a Linux screen. It's green when all is clear, amber for an overlap or ping, and red when an edit is held.",
+    items: [
+      'On Windows the bee is the animated logo bee, uses about 11 MB, and has a click menu with the room status and a link to the dashboard.',
+      'On macOS the menu bar shows the logo bee too.',
+      'The landing page was reworked.',
+    ],
+    prs: [104, 105, 115, 116],
+  },
+  {
+    slug: 'dashboard-v3',
+    date: '2026-11-20',
+    kind: 'changelog',
+    title: 'Dashboard v3, room tasks and no more API keys',
+    summary:
+      'A redesigned dashboard, a shared task list whose claims reserve files, and a relay that never sends anything to a third party.',
+    items: [
+      'Dashboard v3: a headline sentence, key numbers with trends, lane rows, an activity rail, a command menu (Cmd/Ctrl+K), and owner actions to release a hold, reorder a queue or ping an agent. Rooms now show when they expire.',
+      "Room tasks: add, claim, update and close tasks from the CLI or MCP. Claiming a task reserves its files, so other people's agents are blocked from editing them while the lease runs.",
+      'The Gemini integration is gone. The relay needs no API key, and captions and conflict alerts are rule-based, so prompts and diffs never leave the relay.',
+      'Two agents can share a file more reliably: editing different functions, adding imports or changing different constants no longer causes false blocks.',
+      'Each agent, subagent and editor gets its own lane. Agents in the same chat never block each other.',
+    ],
+    prs: [93, 95, 96, 100, 101, 102, 103],
+  },
+  {
+    slug: 'vscode-extension',
+    date: '2026-11-09',
+    kind: 'changelog',
+    title: 'VS Code extension ready for the Marketplace',
+    summary:
+      'The editor extension is ready for its first public release (0.2.0, preview) on the VS Code Marketplace and on Open VSX, where Cursor and Windsurf get their extensions.',
+    items: [
+      'The extension now stays off until you run a Hivelane command, so it never runs in projects that do not use it.',
+      'If the hivelane CLI is missing, it points you to the install guide.',
+      'Dependency updates: websockets 17.4, Vite 8.3.8, Starlight 0.43 and more.',
+    ],
+    prs: [74, 75, 76, 77, 79, 80, 82, 83, 85, 87, 88, 89, 91, 92],
+  },
+  {
+    slug: 'security-alerts-nov',
+    date: '2026-11-03',
+    kind: 'changelog',
+    title: 'Security alert fixes',
+    summary: "A pass over the repository's code scanning, Dependabot and secret scanning alerts.",
+    items: [
+      'The dashboard drops feed frames whose ids could pollute object prototypes.',
+      'Relay logs escape control characters, so a chosen name or path cannot forge a log line.',
+      'The daemon spawn lock is readable by its owner only.',
+      'The live dashboard and replay now share one lane reducer, so they can no longer disagree.',
+    ],
+    prs: [72, 73],
+  },
+  {
     slug: 'first-room-tour',
     date: '2026-11-02',
     kind: 'changelog',

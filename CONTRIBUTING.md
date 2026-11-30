@@ -233,6 +233,15 @@ Pull requests:
 - CI must pass. If you touched the hook path, include the `bench_hook.py`
   numbers before and after.
 - Update the docs in the same pull request as the behaviour they describe.
+- Update the Updates page in the same pull request when the change is
+  user-visible. Add or extend an entry at the top of the `UPDATES` list in
+  `frontend/src/site/updates.ts` (newest first): plain-language title and
+  summary, one item per change, and the pull request numbers in `prs`. Group
+  small fixes and dependency bumps into the nearest entry rather than giving
+  each its own. Internal-only changes (tests, CI, refactors) need no entry.
+- Before a release, and at least once a week, compare merged pull requests
+  (`gh pr list --state merged`) with the newest `prs` on the Updates page and
+  backfill anything missed.
 
 Contributions are licensed under the [Apache License 2.0](LICENSE), the
 project's license, as section 5 of the license describes. There is no CLA to
