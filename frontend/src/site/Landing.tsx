@@ -89,6 +89,70 @@ const LANES: { name: string; app: string; file: string; state: AvatarState; acce
   { name: 'Gemini', app: 'Gemini CLI', file: '—', state: 'idle', accent: '#9CA3AF', status: 'Idle', tone: 'idle' },
 ];
 
+const HEAT: { file: string; cells: number[] }[] = [
+  { file: 'src/billing/', cells: [1, 2, 3, 3, 2, 3, 3, 2] },
+  { file: 'src/api/', cells: [0, 1, 1, 2, 3, 2, 1, 0] },
+  { file: 'server/', cells: [2, 1, 0, 0, 1, 2, 2, 3] },
+  { file: 'tests/', cells: [0, 0, 1, 0, 0, 1, 1, 1] },
+];
+
+function PillarArt({ kind }: { kind: string }) {
+  if (kind === 'See') {
+    return (
+      <div className="lp2-pillar__art lp2-heat" aria-hidden="true">
+        {HEAT.map((row) => (
+          <div className="lp2-heat__row" key={row.file}>
+            <span>{row.file}</span>
+            {row.cells.map((level, i) => (
+              <i key={i} className={`lvl${level}`} />
+            ))}
+          </div>
+        ))}
+        <div className="lp2-heat__axis">
+          <span>9:00</span>
+          <span>now</span>
+        </div>
+      </div>
+    );
+  }
+  if (kind === 'Prevent') {
+    return (
+      <div className="lp2-pillar__art lp2-when" aria-hidden="true">
+        <div className="lp2-when__row">
+          <span className="lp2-when__label">Without</span>
+          <div className="lp2-when__track">
+            <i />
+            <i />
+            <i />
+            <b className="block">conflict at PR</b>
+          </div>
+        </div>
+        <div className="lp2-when__row">
+          <span className="lp2-when__label">With Hivelane</span>
+          <div className="lp2-when__track">
+            <i />
+            <b className="warn">warned at edit</b>
+            <i />
+            <b className="ok">clean PR</b>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="lp2-pillar__art lp2-chat" aria-hidden="true">
+      <div className="lp2-chat__note">
+        <span>hivelane</span>
+        Maya&apos;s plan: refactor billing totals
+      </div>
+      <div className="lp2-chat__reply">
+        <span>your agent</span>
+        Billing is taken. I&apos;ll do the route tests.
+      </div>
+    </div>
+  );
+}
+
 /** Reveal [data-reveal] elements once as they scroll in (no-op under reduced motion). */
 function useReveal() {
   const root = useRef<HTMLDivElement>(null);
@@ -385,6 +449,7 @@ export default function Landing() {
                 <span className="lp2-kicker">
                   {String(i + 1).padStart(2, '0')} / {pillar.kicker}
                 </span>
+                <PillarArt kind={pillar.kicker} />
                 <h3>{pillar.title}</h3>
                 <p>{pillar.body}</p>
               </article>
