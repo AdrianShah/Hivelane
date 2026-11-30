@@ -14,23 +14,29 @@ const AGENTS = ['Claude Code', 'Codex', 'Cursor', 'Gemini CLI', 'VS Code', 'Wind
 
 const FILES = ['src/api/invoice.ts', 'src/billing/totals.ts', 'server/routes.py'];
 
-const REASONS = [
-  {
+const REASONS = {
+  check: {
     title: 'Checked before every write.',
-    body: 'Agent hooks ask the relay before each edit. The answer is allow, warn or block, down to the function or line range a teammate is in.',
+    body: 'Agent hooks ask the relay before each edit and get allow, warn or block, down to the function a teammate is in.',
   },
-  {
+  lanes: {
     title: 'Every lane, live.',
-    body: "Each agent gets a lane with its intent, prompts, activity captions and diffs, so you can read what your teammates' agents are doing without asking.",
+    body: "See each agent's intent, files and progress without asking.",
   },
-  {
-    title: 'Fails open, never in the way.',
-    body: 'If the daemon or the relay is unreachable, agents keep working. Hivelane only ever adds a warning; it never stalls a session.',
+  failOpen: {
+    title: 'Fails open.',
+    body: "If the daemon or relay can't be reached, the edit goes through. Hivelane never stalls a session.",
   },
-  {
+  privacy: {
     title: 'Private by design.',
-    body: 'No accounts. Rooms expire after seven days, secrets are redacted on your machine, and end-to-end encryption keeps diffs unreadable to the relay.',
+    body: 'Secrets are redacted on your machine, and with end-to-end encryption the relay only sees ciphertext.',
   },
+};
+
+const TEAM_LANES: { who: string; accent: string; state: AvatarState; intent: string; file: string; pct: number }[] = [
+  { who: 'Maya R.', accent: '#7C5CFF', state: 'editing', intent: 'Add retry to connect()', file: 'server/db.py', pct: 72 },
+  { who: 'Tomás O.', accent: '#14B8A6', state: 'waiting', intent: 'Rename invoice totals', file: 'src/billing/totals.ts', pct: 40 },
+  { who: 'Codex', accent: '#F472B6', state: 'idle', intent: 'Write route tests', file: 'tests/test_routes.py', pct: 18 },
 ];
 
 const PILLARS = [
@@ -82,6 +88,70 @@ const LANES: { name: string; app: string; file: string; state: AvatarState; acce
   { name: 'Codex', app: 'Codex CLI', file: 'server/routes.py', state: 'blocked', accent: '#F472B6', status: 'Held', tone: 'block' },
   { name: 'Gemini', app: 'Gemini CLI', file: '—', state: 'idle', accent: '#9CA3AF', status: 'Idle', tone: 'idle' },
 ];
+
+const HEAT: { file: string; cells: number[] }[] = [
+  { file: 'src/billing/', cells: [1, 2, 3, 3, 2, 3, 3, 2] },
+  { file: 'src/api/', cells: [0, 1, 1, 2, 3, 2, 1, 0] },
+  { file: 'server/', cells: [2, 1, 0, 0, 1, 2, 2, 3] },
+  { file: 'tests/', cells: [0, 0, 1, 0, 0, 1, 1, 1] },
+];
+
+function PillarArt({ kind }: { kind: string }) {
+  if (kind === 'See') {
+    return (
+      <div className="lp2-pillar__art lp2-heat" aria-hidden="true">
+        {HEAT.map((row) => (
+          <div className="lp2-heat__row" key={row.file}>
+            <span>{row.file}</span>
+            {row.cells.map((level, i) => (
+              <i key={i} className={`lvl${level}`} />
+            ))}
+          </div>
+        ))}
+        <div className="lp2-heat__axis">
+          <span>9:00</span>
+          <span>now</span>
+        </div>
+      </div>
+    );
+  }
+  if (kind === 'Prevent') {
+    return (
+      <div className="lp2-pillar__art lp2-when" aria-hidden="true">
+        <div className="lp2-when__row">
+          <span className="lp2-when__label">Without</span>
+          <div className="lp2-when__track">
+            <i />
+            <i />
+            <i />
+            <b className="block">conflict at PR</b>
+          </div>
+        </div>
+        <div className="lp2-when__row">
+          <span className="lp2-when__label">With Hivelane</span>
+          <div className="lp2-when__track">
+            <i />
+            <b className="warn">warned at edit</b>
+            <i />
+            <b className="ok">clean PR</b>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="lp2-pillar__art lp2-chat" aria-hidden="true">
+      <div className="lp2-chat__note">
+        <span>hivelane</span>
+        Maya&apos;s plan: refactor billing totals
+      </div>
+      <div className="lp2-chat__reply">
+        <span>your agent</span>
+        Billing is taken. I&apos;ll do the route tests.
+      </div>
+    </div>
+  );
+}
 
 /** Reveal [data-reveal] elements once as they scroll in (no-op under reduced motion). */
 function useReveal() {
@@ -294,22 +364,92 @@ export default function Landing() {
             <br />
             <span className="lp2-muted">the context of the whole team.</span>
           </h2>
-          <div className="lp2-reasons">
-            {REASONS.map((reason, i) => (
-              <p key={reason.title} data-reveal style={{ transitionDelay: `${i * 70}ms` }}>
-                <strong>{reason.title}</strong> {reason.body}
-              </p>
-            ))}
+          <div className="lp2-bento">
+            <article className="lp2-tile lp2-tile--check" data-reveal>
+              <div className="lp2-tile__art" aria-hidden="true">
+                <div className="lp2-code">
+                  <div className="lp2-code__file">server/db.py</div>
+                  <div className="lp2-code__line"><span>38</span>def open_pool(size):</div>
+                  <div className="lp2-code__line"><span>39</span>    return Pool(size)</div>
+                  <div className="lp2-code__hold">
+                    <span className="lp2-code__who">Maya · editing</span>
+                    <div className="lp2-code__line"><span>41</span>def connect(url):</div>
+                    <div className="lp2-code__line"><span>42</span>    retries = 3</div>
+                    <div className="lp2-code__line"><span>43</span>    ...</div>
+                  </div>
+                  <div className="lp2-code__line"><span>58</span>def close(conn):</div>
+                </div>
+                <ul className="lp2-verdicts">
+                  <li><b className="ok">allow</b> close() · nobody else here</li>
+                  <li><b className="warn">warn</b> import block · Tomás added one too</li>
+                  <li><b className="block">block</b> connect() · Maya is in L41–57</li>
+                </ul>
+              </div>
+              <p><strong>{REASONS.check.title}</strong> {REASONS.check.body}</p>
+            </article>
+
+            <article className="lp2-tile lp2-tile--lanes" data-reveal style={{ transitionDelay: '70ms' }}>
+              <div className="lp2-tile__art" aria-hidden="true">
+                {TEAM_LANES.map((lane) => (
+                  <div className="lp2-minilane" key={lane.who}>
+                    <Bee state={lane.state} accent={lane.accent} size={22} />
+                    <div>
+                      <div className="lp2-minilane__who">
+                        {lane.who} <span>{lane.file}</span>
+                      </div>
+                      <div className="lp2-minilane__intent">{lane.intent}</div>
+                      <div className="lp2-minilane__bar"><i style={{ width: `${lane.pct}%` }} /></div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <p><strong>{REASONS.lanes.title}</strong> {REASONS.lanes.body}</p>
+            </article>
+
+            <article className="lp2-tile lp2-tile--open" data-reveal style={{ transitionDelay: '140ms' }}>
+              <div className="lp2-tile__art lp2-flow" aria-hidden="true">
+                <span className="lp2-flow__node">edit</span>
+                <span className="lp2-flow__wire" />
+                <span className="lp2-flow__node lp2-flow__node--down">relay offline</span>
+                <span className="lp2-flow__wire" />
+                <span className="lp2-flow__node lp2-flow__node--ok">written</span>
+              </div>
+              <p><strong>{REASONS.failOpen.title}</strong> {REASONS.failOpen.body}</p>
+            </article>
+
+            <article className="lp2-tile lp2-tile--privacy" data-reveal style={{ transitionDelay: '210ms' }}>
+              <div className="lp2-tile__art lp2-priv" aria-hidden="true">
+                <div className="lp2-priv__pane">
+                  <span className="lp2-priv__label">Your machine</span>
+                  <code><i className="add">+ DB_URL = env("DB_URL")</i></code>
+                  <code><i className="add">+ TOKEN = "[redacted]"</i></code>
+                </div>
+                <span className="lp2-priv__arrow">→</span>
+                <div className="lp2-priv__pane lp2-priv__pane--relay">
+                  <span className="lp2-priv__label">What the relay sees</span>
+                  <code>9f3a·c41e·77b0·e2d9</code>
+                  <code>1b8d·0fa2·5c6e·a913</code>
+                </div>
+              </div>
+              <ul className="lp2-badges">
+                <li>No accounts</li>
+                <li>Rooms expire in 7 days</li>
+                <li>Secrets redacted locally</li>
+                <li>End-to-end encrypted</li>
+              </ul>
+              <p><strong>{REASONS.privacy.title}</strong> {REASONS.privacy.body}</p>
+            </article>
           </div>
         </section>
 
-        <section className="site__wrap lp2-section">
+        <section className="site__wrap lp2-section lp2-section--joined" aria-label="See, prevent, coordinate">
           <div className="lp2-pillars">
             {PILLARS.map((pillar, i) => (
               <article key={pillar.kicker} data-reveal style={{ transitionDelay: `${i * 90}ms` }}>
                 <span className="lp2-kicker">
                   {String(i + 1).padStart(2, '0')} / {pillar.kicker}
                 </span>
+                <PillarArt kind={pillar.kicker} />
                 <h3>{pillar.title}</h3>
                 <p>{pillar.body}</p>
               </article>
