@@ -627,6 +627,11 @@
   margin-top: 7rem;
 }
 
+/* Continues the section above as one block: same 1rem gap as the bento tiles. */
+.lp2-section.lp2-section--joined {
+  margin-top: 1rem;
+}
+
 .lp2-h2 {
   margin: 0 0 2.5rem;
   font-size: clamp(1.9rem, 4.2vw, 3rem);
@@ -635,32 +640,259 @@
   letter-spacing: -0.04em;
 }
 
-.lp2-reasons {
+.lp2-bento {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  border-top: 1px solid var(--lp-hair);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
 }
 
-.lp2-reasons p {
-  margin: 0;
-  padding: 1.6rem 2rem 1.6rem 0;
-  border-bottom: 1px solid var(--lp-hair);
-  font-size: 1rem;
-  line-height: 1.6;
+.lp2-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 1.5rem;
+  border-radius: 1rem;
+  background: var(--lp-sheet);
+  box-shadow: 0 0 0 1px var(--lp-hair), 0 1px 2px rgb(0 0 0 / 0.03);
+}
+
+.lp2-tile--check,
+.lp2-tile--privacy {
+  grid-column: span 2;
+}
+
+.lp2-tile p {
+  margin: auto 0 0;
+  font-size: 0.95rem;
+  line-height: 1.55;
   color: rgb(var(--c-on-muted));
 }
 
-.lp2-reasons p:nth-child(odd) {
-  border-right: 1px solid var(--lp-hair);
-}
-
-.lp2-reasons p:nth-child(even) {
-  padding-left: 2rem;
-}
-
-.lp2-reasons strong {
+.lp2-tile strong {
   color: var(--lp-ink);
   font-weight: 500;
+}
+
+.lp2-tile__art {
+  font: 0.78rem/1.5 var(--font-mono);
+  color: var(--lp-ink);
+}
+
+/* Check: code with a held range, and the three verdicts */
+.lp2-tile--check .lp2-tile__art {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: center;
+}
+
+.lp2-code {
+  padding: 0.75rem 0;
+  border-radius: 0.6rem;
+  box-shadow: 0 0 0 1px var(--lp-hair);
+  overflow: hidden;
+}
+
+.lp2-code__file {
+  padding: 0 0.9rem 0.5rem;
+  color: rgb(var(--c-on-dim));
+}
+
+.lp2-code__line {
+  padding: 0 0.9rem;
+  white-space: pre;
+}
+
+.lp2-code__line span {
+  display: inline-block;
+  width: 2rem;
+  color: rgb(var(--c-on-dim));
+}
+
+.lp2-code__hold {
+  position: relative;
+  margin: 0.2rem 0;
+  padding: 0.2rem 0;
+  background: color-mix(in srgb, var(--lp-block) 9%, transparent);
+  box-shadow: inset 3px 0 0 var(--lp-block);
+}
+
+.lp2-code__who {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.6rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  color: #fff;
+  background: var(--lp-block);
+}
+
+.lp2-verdicts {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: rgb(var(--c-on-muted));
+}
+
+.lp2-verdicts li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+
+.lp2-verdicts b {
+  flex: none;
+  width: 3.4rem;
+  padding: 0.05rem 0;
+  border-radius: 999px;
+  font-weight: 500;
+  text-align: center;
+  color: #fff;
+}
+
+.lp2-verdicts .ok { background: var(--lp-ok); }
+.lp2-verdicts .warn { background: var(--lp-warn); color: #1a1200; }
+.lp2-verdicts .block { background: var(--lp-block); }
+
+/* Lanes: three mini lane rows */
+.lp2-tile--lanes .lp2-tile__art {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.lp2-minilane {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.6rem;
+  align-items: start;
+}
+
+.lp2-minilane__who {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lp2-minilane__who span,
+.lp2-minilane__intent {
+  font-weight: 400;
+  color: rgb(var(--c-on-dim));
+}
+
+.lp2-minilane__intent {
+  font-family: var(--font-sans);
+  font-size: 0.82rem;
+}
+
+.lp2-minilane__bar {
+  height: 3px;
+  margin-top: 0.35rem;
+  border-radius: 2px;
+  background: var(--lp-hair);
+}
+
+.lp2-minilane__bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--lp-ink);
+}
+
+/* Fails open: edit -> relay offline -> written */
+.lp2-flow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.lp2-flow__node {
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  box-shadow: 0 0 0 1px var(--lp-hair);
+}
+
+.lp2-flow__node--down {
+  color: rgb(var(--c-on-dim));
+  text-decoration: line-through;
+  box-shadow: 0 0 0 1px var(--lp-hair) inset;
+  border: 1px dashed var(--lp-hair);
+}
+
+.lp2-flow__node--ok {
+  color: #fff;
+  background: var(--lp-ok);
+  box-shadow: none;
+}
+
+.lp2-flow__wire {
+  height: 1.1rem;
+  margin-left: 1.2rem;
+  border-left: 1px dashed rgb(var(--c-on-dim));
+}
+
+/* Privacy: plain diff vs. ciphertext, plus badges */
+.lp2-priv {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.lp2-priv__pane {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.6rem;
+  box-shadow: 0 0 0 1px var(--lp-hair);
+  overflow: hidden;
+}
+
+.lp2-priv__pane code {
+  white-space: nowrap;
+  font: inherit;
+}
+
+.lp2-priv__pane .add {
+  font-style: normal;
+  color: var(--lp-ok);
+}
+
+.lp2-priv__pane--relay code {
+  color: rgb(var(--c-on-dim));
+  letter-spacing: 0.02em;
+}
+
+.lp2-priv__label {
+  margin-bottom: 0.3rem;
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: rgb(var(--c-on-dim));
+}
+
+.lp2-priv__arrow {
+  color: rgb(var(--c-on-dim));
+}
+
+.lp2-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lp2-badges li {
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  color: rgb(var(--c-on-muted));
+  box-shadow: 0 0 0 1px var(--lp-hair);
 }
 
 .lp2-pillars {
@@ -1008,6 +1240,25 @@
 /* ---- small screens ----------------------------------------------------------- */
 
 @media (max-width: 900px) {
+  .lp2-bento {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lp2-tile--check,
+  .lp2-tile--privacy {
+    grid-column: auto;
+  }
+
+  .lp2-tile--check .lp2-tile__art,
+  .lp2-priv {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lp2-priv__arrow {
+    transform: rotate(90deg);
+    justify-self: center;
+  }
+
   .lp2-frame__side {
     display: none;
   }
@@ -1019,6 +1270,12 @@
 }
 
 @media (max-width: 640px) {
+  .lp2-code__who {
+    position: static;
+    display: inline-block;
+    margin: 0 0 0.2rem 0.9rem;
+  }
+
   .lp2-hero {
     padding-top: 2rem;
   }
@@ -1060,14 +1317,6 @@
   }
   .lp2-lane code {
     display: none;
-  }
-  .lp2-reasons {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .lp2-reasons p,
-  .lp2-reasons p:nth-child(even) {
-    padding: 1.3rem 0;
-    border-right: 0;
   }
   .lp2-section {
     margin-top: 5rem;
