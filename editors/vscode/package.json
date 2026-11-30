@@ -151,10 +151,10 @@
     "vscode:prepublish": "npm run compile"
   },
   "dependencies": {
-    "ws": "^8.23.0"
+    "ws": "^8.23.1"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "@types/vscode": "~1.85.0",
     "@types/ws": "^8.5.10",
     "@vscode/vsce": "^4.1.1",
