@@ -128,9 +128,12 @@ are not kept in the room's replay history. Wire format:
 
 With `e2e = true` the relay sees only keyed `h:` hashes for every path and
 area, and a summary's text and real paths travel only inside that summary's
-own `exploration` e2e blob. A daemon matches its own hashed paths against a
-teammate's, and names the teammate's files by listing the directory it is
-reading in and hashing each entry, so the note can still say `session.py`.
+own `exploration` e2e blob. A teammate's summary is shown only when that
+blob opens under the room key; cleartext summary text or files (no blob, or
+one that does not open) could be the relay's own and are dropped. A daemon
+matches its own hashed paths against a teammate's, and names the teammate's
+files by listing the directory it is reading in and hashing each entry, so
+the note can still say `session.py`.
 The counters are plain numbers in every room. What the relay can still see:
 who read how many hashed files in which hashed directory, and when (stable
 hashes, so it can tell two members read the same file). In a cleartext room

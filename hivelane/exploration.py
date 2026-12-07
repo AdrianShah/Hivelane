@@ -841,15 +841,27 @@ def _area_names(conn: Any, root: Optional[Path], area: str) -> dict[str, str]:
 
 
 def _summary_text(conn: Any, item: PeerSummary) -> str:
-    if item.blob and not item.opened:
+    """A teammate's summary text, from its blob when it has one.
+
+    In an e2e room the text and files are taken only from an `exploration`
+    blob that opens under the room key. Cleartext ones (no blob, or one that
+    does not open) could be the relay's own, so they are dropped before any
+    note or `hivelane explore` shows them."""
+    e2e = getattr(conn, "e2e_key", None) is not None or bool(getattr(conn, "e2e_required", False))
+    if (item.blob or e2e) and not item.opened:
         item.opened = True
-        opened = conn.open_blob(item.blob) if hasattr(conn, "open_blob") else None
+        opened = conn.open_blob(item.blob) if item.blob and hasattr(conn, "open_blob") else None
         if opened is not None and opened[0] == "exploration":
             envelope = opened[1]
             item.text = str(envelope.get("text") or "")[:EXPLORATION_SUMMARY_CHARS]
             files = envelope.get("files")
             if isinstance(files, list):
                 item.files = [f for f in files if isinstance(f, str)][:EXPLORATION_SUMMARY_FILES]
+            elif e2e:
+                item.files = []
+        elif e2e:
+            item.text = ""
+            item.files = []
     return clean_line(item.text, 300)
 
 
