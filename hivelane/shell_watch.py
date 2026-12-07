@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import stat as stat_mod
 import subprocess
 import threading
 import time
@@ -107,9 +108,22 @@ def _stat(path: str) -> Stat:
         st = os.lstat(path)
     except (OSError, ValueError):
         return None
-    if not os.path.isfile(path):
-        return None
+    if not stat_mod.S_ISREG(st.st_mode):
+        return None  # a symlink, directory, socket...: never followed
     return st.st_size, st.st_mtime_ns
+
+
+def _read_inside(root: Path, rel: str) -> Optional[str]:
+    """A work-tree file's text, but only for a regular file (not a symlink)
+    whose real path stays inside the repo, as pre_shell requires of its
+    targets: a link the command made to ~/.netrc must not reach the room."""
+    path = os.path.join(root, rel)
+    if _stat(path) is None:
+        return None
+    real = _relative(path, root)
+    if real is None or not _is_inside(real):
+        return None
+    return base.read_text(path)
 
 
 def _bounded_output(args: list[str], timeout: float, limit: int, stdin: Optional[bytes] = None) -> tuple[bytes, bool]:
@@ -235,7 +249,7 @@ def take_snapshot(
             return
         if stat[0] > base.MAX_CONTENT_BYTES or stat[0] > budget:
             return
-        text = base.read_text(os.path.join(root, rel))
+        text = _read_inside(root, rel)
         if text is not None:
             snap.contents[rel] = text
             budget -= len(text)
@@ -522,10 +536,10 @@ class ShellWatch:
             olds = await asyncio.to_thread(head_contents, root, before.head, from_git) if before.complete else {}
             for rel in rels:
                 path = os.path.join(root, rel)
-                new = await asyncio.to_thread(base.read_text, path)
+                new = await asyncio.to_thread(_read_inside, root, rel)
                 old = before.contents.get(rel, olds.get(rel))
-                if new is None and os.path.exists(path):
-                    continue  # binary or too big now: nothing to diff
+                if new is None and os.path.lexists(path):
+                    continue  # binary, too big, a symlink or outside the repo: nothing to diff
                 await handle(
                     event.model_copy(
                         update={

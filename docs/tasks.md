@@ -96,9 +96,11 @@ your personal config, for every repo on your machine).
   to every repo.
 - **Lease.** A claim lasts 30 minutes unless you set `--lease` (1 minute to
   8 hours). When the lease runs out, the task is open again. A claim is
-  renewed by `renew`, and also automatically whenever one of your agents
-  edits one of the task's files, so a claim stays alive while work is
-  happening on it. A disconnect does not drop the claim.
+  renewed by `renew`, and also automatically whenever one of the task's
+  files is edited under the name that claimed it. Edits from your other
+  lanes (`adrian-claude`) do not renew it: the relay cannot verify that a
+  lane belongs to you, so run `renew` for long work in a lane. A disconnect
+  does not drop the claim.
 - **Who claims.** Tasks are claimed under your main name in the room
   (`adrian`), whichever chat or tool ran the command. All of your lanes
   (`adrian-claude`, `adrian-cursor`, `adrian-explore-3f2a`) can then edit the

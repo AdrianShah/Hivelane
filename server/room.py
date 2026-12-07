@@ -7,6 +7,7 @@ touch older than the conflict window would be ignored anyway."""
 from __future__ import annotations
 
 import asyncio
+import bisect
 import fnmatch
 import hashlib
 import hmac
@@ -213,6 +214,13 @@ MAX_TOUCH_BYTES_PER_ROOM = int(_env_number("HIVELANE_MAX_TOUCH_BYTES_PER_ROOM", 
 # A touch keeps only this much of its diff, bounding a room's memory: no
 # decision reads past the first few kilobytes.
 STORED_DIFF_BYTES = 4 * 1024
+# Bytes of members' latest activity snapshots (spectator catch-up) a room
+# keeps; the oldest snapshots, across members, are dropped past it. Their
+# diffs are cut to STORED_DIFF_BYTES like a touch's. 0 = unlimited.
+# HIVELANE_MAX_LATEST_UPDATE_BYTES_PER_ROOM.
+MAX_LATEST_UPDATE_BYTES_PER_ROOM = int(
+    _env_number("HIVELANE_MAX_LATEST_UPDATE_BYTES_PER_ROOM", 16 * 1024 * 1024)
+)
 # Paths longer than this are not tracked at all (real paths are far shorter;
 # an e2e hash is 34 characters). HIVELANE_MAX_PATH_CHARS.
 MAX_TRACKED_PATH_CHARS = config.MAX_PATH_CHARS
@@ -222,6 +230,10 @@ MAX_RANGES_PER_TOUCH = 256
 # Plans and intents kept per member (one per repo; oldest evicted).
 MAX_PLANS_PER_MEMBER = 8
 MAX_INTENTS_PER_MEMBER = 8
+# Rate-limit keys (member, channel, repo) remembered per room. A key whose
+# interval has passed carries no information and is dropped once the table
+# outgrows this; past it, the oldest keys go first.
+MAX_RATE_KEYS_PER_ROOM = 1024
 # Pending (unpushed) work reports, one per (member, repo), replaced by each
 # report and kept for as long as the work stays unpushed rather than for the
 # touch window. A member that disconnects keeps its last report (judged with
@@ -274,9 +286,12 @@ def hash_owner_token(token: str) -> str:
 # invite), so a reconnect does not ask again.
 INVITE_SECRET_BYTES = 24  # 192 bits, 32 URL-safe characters
 MEMBER_TOKEN_BYTES = 32
-# Remembered members per room; the oldest grant is forgotten beyond this
-# (that person is simply asked again). HIVELANE_MAX_REMEMBERED_MEMBERS.
+# Remembered members per room; the oldest grant no socket is connected under
+# is forgotten beyond this (that person is simply asked again).
+# HIVELANE_MAX_REMEMBERED_MEMBERS.
 MAX_REMEMBERED_MEMBERS = int(_env_number("HIVELANE_MAX_REMEMBERED_MEMBERS", 256))
+# Names the owner token has bound that a room keeps reserved (newest kept).
+MAX_OWNER_NAMES = 16
 # Longer than any secret the relay hands out: anything bigger is not one, and
 # is not worth hashing.
 MAX_SECRET_CHARS = 256
@@ -485,11 +500,21 @@ class FileTouch:
             return None
         if not self.range_seen:
             return self.timestamp
-        times = [
-            seen
-            for start, end, seen in self.range_seen
-            if ranges_near(ranges, [(start, end)], proximity)
-        ]
+        # Merge `ranges` once and binary-search it per seen range: calling
+        # ranges_near per seen range re-sorted all of `ranges` each time,
+        # and the queue sweep runs this for every waiting file against every
+        # touch on the shared event loop.
+        xs = _merged_ranges(ranges)
+        starts = [start for start, _ in xs]
+
+        def near(a: int, b: int) -> bool:
+            start, end = min(a, b), max(a, b)
+            # Merged ranges are disjoint, so their ends ascend with their
+            # starts: the last one starting in reach reaches furthest.
+            i = bisect.bisect_right(starts, end + proximity) - 1
+            return i >= 0 and xs[i][1] + proximity >= start
+
+        times = [seen for start, end, seen in self.range_seen if near(start, end)]
         return max(times) if times else None
 
 
@@ -603,6 +628,24 @@ class FileOverlap:
     other: FileTouch
 
 
+def _update_cost(update: ActivityUpdate) -> int:
+    """Approximate retained bytes of one activity snapshot."""
+    return (
+        len(update.prompt or "")
+        + len(update.caption or "")
+        + len(update.e2e or "")
+        + sum(
+            len(change.file_path)
+            + len(change.diff)
+            + sum(len(symbol) for symbol in change.symbols)
+            + 32 * len(change.line_ranges)
+            + 128
+            for change in update.changes
+        )
+        + 256
+    )
+
+
 def _trim_per_member(store: dict, user_id: str, limit: int) -> None:
     """Keep at most `limit` (user_id, repo) entries for user_id in an
     insertion-ordered dict, dropping its oldest."""
@@ -700,10 +743,11 @@ class Room:
         self._plans: dict[tuple[str, str], PlanUpdate] = {}
         # decision_id -> votes, least recently used first; bounded.
         self._decisions: OrderedDict[str, _DecisionVotes] = OrderedDict()
-        # (user_id, channel, scope) -> last accepted time.monotonic(); each
-        # channel (and each repo within one) is limited independently (see
+        # (user_id, channel, scope) -> time.monotonic() until which the key is
+        # throttled, oldest first; each channel (and each repo within one) is
+        # limited independently, bounded by MAX_RATE_KEYS_PER_ROOM (see
         # is_activity_rate_limited).
-        self._last_activity_at: dict[tuple[str, str, str], float] = {}
+        self._last_activity_at: OrderedDict[tuple[str, str, str], float] = OrderedDict()
         # Queued room broadcasts → flushed as one hivelane_feed every 500ms.
         # Appending never awaits; deliveries are serialized by _deliver_lock
         # (so each socket sees feeds in order), which no broadcast() waits on.
@@ -748,11 +792,19 @@ class Room:
         # links (the code alone admits there, as it always did).
         self._invite_hash: Optional[str] = None
         self._invite_wrap: Optional[dict[str, str]] = None
-        # member_id -> {"hash", "name", "kind", "issued_at"}: people this room
-        # remembers (a member token was issued to them), oldest first.
+        # member_id -> {"hash", "name", "bound_name", "kind", "issued_at"}:
+        # people this room remembers (a member token was issued to them),
+        # oldest first. "name" is the name the token was last used under;
+        # "bound_name" the one it was issued under, the only one it can bind.
         self._remembered: OrderedDict[str, dict[str, object]] = OrderedDict()
+        # Names the owner token has bound, oldest first: no grant binds them.
+        self._owner_names: OrderedDict[str, None] = OrderedDict()
         # Socket -> the member_id it was admitted under (revocation kicks it).
         self._socket_grants: dict[WebSocket, str] = {}
+        # The access_record() this copy last loaded from or wrote to the store
+        # (None: never). What changed since is this copy's own edit; the rest
+        # may be stale (see RoomManager.sync_access).
+        self._access_base: Optional[dict[str, object]] = None
         # request_id -> joiner waiting for approval, oldest first.
         self._pending: OrderedDict[str, PendingJoin] = OrderedDict()
         # Inbound member messages per minute, summed over every member in the
@@ -865,18 +917,40 @@ class Room:
     def is_name_bound(self, user_id: str) -> bool:
         return user_id in self._bound_names
 
-    def grant_name(self, member_id: str) -> Optional[str]:
-        """The name a remembered member's grant was last used under."""
-        grant = self._remembered.get(member_id)
-        name = grant.get("name") if grant else None
-        return name if isinstance(name, str) else None
-
     def name_has_grant(self, name: str, *, exclude: str = "") -> bool:
-        """True when some remembered grant (other than exclude) uses name."""
+        """True when some remembered grant (other than exclude) uses name,
+        or was issued under it."""
         return any(
-            member_id != exclude and grant.get("name") == name
+            member_id != exclude and name in (grant.get("name"), grant.get("bound_name"))
             for member_id, grant in self._remembered.items()
         )
+
+    def grant_bound_name(self, member_id: str) -> Optional[str]:
+        """The name a remembered member's grant was issued under (at an
+        invite-link join or an owner's approval). Using the token under
+        another name later never changes it."""
+        grant = self._remembered.get(member_id)
+        name = grant.get("bound_name") if grant else None
+        return name if isinstance(name, str) else None
+
+    def name_bound_by_grant(self, name: str) -> bool:
+        """True when some remembered grant was issued under name."""
+        return any(grant.get("bound_name") == name for grant in self._remembered.values())
+
+    def is_owner_name(self, name: str) -> bool:
+        """True when the owner token has bound name (reserve_owner_name)."""
+        return name in self._owner_names
+
+    def reserve_owner_name(self, name: str) -> bool:
+        """Record that the owner token bound name, so no grant can bind it
+        later. True if it was new. Keeps the newest MAX_OWNER_NAMES."""
+        if name in self._owner_names:
+            self._owner_names.move_to_end(name)
+            return False
+        self._owner_names[name] = None
+        while len(self._owner_names) > MAX_OWNER_NAMES:
+            self._owner_names.popitem(last=False)
+        return True
 
     def member_agent(self, user_id: str) -> AgentKind:
         return self._member_agents.get(user_id, "unknown")
@@ -937,8 +1011,8 @@ class Room:
         for store in (self._latest_updates, self._latest_intents, self._plans):
             for key in [k for k in store if k[0] == user_id]:
                 del store[key]
-        for key in [k for k in self._last_activity_at if k[0] == user_id]:
-            self._last_activity_at.pop(key, None)
+        for activity_key in [k for k in self._last_activity_at if k[0] == user_id]:
+            self._last_activity_at.pop(activity_key, None)
         for key in [k for k in self._pending_checks if k[2] == user_id]:
             del self._pending_checks[key]
         for key in [k for k in self.deferred_activity if k[0] == user_id]:
@@ -1035,6 +1109,8 @@ class Room:
         self._socket_grants.pop(socket, None)
         self._stalled.discard(socket)
         self._catching_up.pop(socket, None)
+        # handle_dashboard_task throttles each spectator socket under this key.
+        self._last_activity_at.pop((f"dashboard:{id(socket)}", "task", ""), None)
 
     # --- catch-up ------------------------------------------------------------
     #
@@ -1190,21 +1266,30 @@ class Room:
     ) -> tuple[str, str]:
         """Issue a member token for someone just admitted: (member_id, token).
         Only the token's hash is kept. The oldest grant is forgotten past
-        MAX_REMEMBERED_MEMBERS."""
+        MAX_REMEMBERED_MEMBERS, skipping grants a socket is still connected
+        under (and this one): forgetting those would leave a socket an owner
+        can no longer see or remove."""
         token = new_member_token()
         member_id = secrets.token_hex(8)
         self._remembered[member_id] = {
             "hash": hash_owner_token(token),
             "name": name,
+            "bound_name": name,
             "kind": "dashboard" if kind == "dashboard" else "member",
             "issued_at": time.time() if now is None else now,
         }
+        online = set(self._socket_grants.values())
+        online.add(member_id)
         while MAX_REMEMBERED_MEMBERS > 0 and len(self._remembered) > MAX_REMEMBERED_MEMBERS:
-            self._remembered.popitem(last=False)
+            victim = next((mid for mid in self._remembered if mid not in online), None)
+            if victim is None:
+                break  # every grant is in use: keep them all revocable
+            del self._remembered[victim]
         return member_id, token
 
     def rename_member(self, member_id: str, name: str) -> bool:
-        """Record the name a remembered member now uses. True if it changed."""
+        """Record the name a remembered member now uses. True if it changed.
+        Display only: what the grant binds stays its bound_name."""
         grant = self._remembered.get(member_id)
         if grant is None or grant.get("name") == name:
             return False
@@ -1261,12 +1346,15 @@ class Room:
             record["invite_wrap"] = dict(self._invite_wrap or {})
         if self._remembered:
             record["members"] = {k: dict(v) for k, v in self._remembered.items()}
+        if self._owner_names:
+            record["owner_names"] = list(self._owner_names)
         return record
 
     def load_access(self, record: Optional[dict]) -> None:
         """Restore access_record() output from the store. Tolerates a missing
         or foreign record: a room without one has no owner and no approval."""
         if not isinstance(record, dict):
+            self._access_base = self.access_record()
             return
         owner_hash = record.get("owner_hash")
         self._owner_hash = (
@@ -1308,6 +1396,10 @@ class Room:
                         {
                             "hash": token_hash,
                             "name": str(grant.get("name") or ""),
+                            # Records from before bound_name: the last name.
+                            "bound_name": str(
+                                grant.get("bound_name", grant.get("name")) or ""
+                            ),
                             "kind": "dashboard" if grant.get("kind") == "dashboard" else "member",
                             "issued_at": issued,
                         },
@@ -1315,6 +1407,18 @@ class Room:
                 )
             for _, member_id, grant in sorted(grants, key=lambda g: g[0]):
                 self._remembered[member_id] = grant
+        self._owner_names = OrderedDict()
+        owner_names = record.get("owner_names")
+        if self.has_owner and isinstance(owner_names, list):
+            for name in owner_names[-MAX_OWNER_NAMES:]:
+                if isinstance(name, str) and name:
+                    self._owner_names[name] = None
+        self._access_base = self.access_record()
+
+    @property
+    def access_base(self) -> Optional[dict[str, object]]:
+        """The access record as last loaded or saved (None: never)."""
+        return self._access_base
 
     def open_pending(
         self,
@@ -1427,20 +1531,30 @@ class Room:
     ) -> bool:
         """Return True if this user sent this kind of message too recently.
 
-        On acceptance, records the current time for the next check. Each
+        On acceptance, records when the next message may come. Each
         channel gets its own budget: an agent broadcasts its intent and then
         edits within milliseconds, so a shared budget would drop the first
         activity of every prompt. `scope` (the repo_id) splits a channel
         further: a daemon flushes one activity per repo back to back.
 
+        The scope is client-chosen, so the table is bounded: past
+        MAX_RATE_KEYS_PER_ROOM keys, expired ones are dropped, then the
+        oldest.
+
         Monotonic: a wall-clock step backwards must not silence a member.
         """
         now = time.monotonic()
         key = (user_id, channel, scope)
-        last = self._last_activity_at.get(key)
-        if last is not None and now - last < min_interval_seconds:
+        until = self._last_activity_at.get(key)
+        if until is not None and now < until:
             return True
-        self._last_activity_at[key] = now
+        self._last_activity_at.pop(key, None)
+        self._last_activity_at[key] = now + min_interval_seconds
+        if len(self._last_activity_at) > MAX_RATE_KEYS_PER_ROOM:
+            for expired in [k for k, until in self._last_activity_at.items() if until <= now]:
+                del self._last_activity_at[expired]
+            while len(self._last_activity_at) > MAX_RATE_KEYS_PER_ROOM:
+                self._last_activity_at.popitem(last=False)
         return False
 
     # --- file activity -------------------------------------------------------
@@ -1535,7 +1649,10 @@ class Room:
                 while len(symbol_seen) > MAX_SYMBOLS_PER_TOUCH:
                     symbol_seen.pop(next(iter(symbol_seen)))
             if change.line_ranges:
-                fresh = [(int(a), int(b)) for a, b in change.line_ranges]
+                # Deduplicate in order and look ranges up in a set: a list
+                # scan here is quadratic and runs on the event loop.
+                fresh = list(dict.fromkeys((int(a), int(b)) for a, b in change.line_ranges))
+                fresh_set = set(fresh)
                 if previous is not None and previous.line_ranges:
                     earlier = previous.range_seen or [
                         (a, b, previous.timestamp) for a, b in previous.line_ranges
@@ -1543,7 +1660,7 @@ class Room:
                     range_seen = [
                         (a, b, seen)
                         for a, b, seen in earlier
-                        if now - seen <= horizon and (a, b) not in fresh
+                        if now - seen <= horizon and (a, b) not in fresh_set
                     ]
                 range_seen.extend((a, b, now) for a, b in fresh)
                 del range_seen[:-MAX_RANGES_PER_TOUCH]
@@ -1586,10 +1703,34 @@ class Room:
         self._enforce_touch_bounds()
 
     def remember_update(self, update: ActivityUpdate) -> None:
+        # The catch-up snapshot keeps only what a touch keeps of each diff;
+        # the broadcast itself still carries the full update.
+        if any(len(change.diff) > STORED_DIFF_BYTES for change in update.changes):
+            update = update.model_copy(
+                update={
+                    "changes": [
+                        change.model_copy(update={"diff": change.diff[:STORED_DIFF_BYTES]})
+                        if len(change.diff) > STORED_DIFF_BYTES
+                        else change
+                        for change in update.changes
+                    ]
+                }
+            )
         key = (update.user_id, update.repo_id)
         self._latest_updates.pop(key, None)
         self._latest_updates[key] = update
         _trim_per_member(self._latest_updates, update.user_id, MAX_INTENTS_PER_MEMBER)
+        self._enforce_latest_update_bounds()
+
+    def _enforce_latest_update_bounds(self) -> None:
+        """Drop the oldest snapshots, across members, until the room's kept
+        snapshots fit MAX_LATEST_UPDATE_BYTES_PER_ROOM (the newest stays)."""
+        if MAX_LATEST_UPDATE_BYTES_PER_ROOM <= 0:
+            return
+        total = sum(_update_cost(update) for update in self._latest_updates.values())
+        while total > MAX_LATEST_UPDATE_BYTES_PER_ROOM and len(self._latest_updates) > 1:
+            oldest = next(iter(self._latest_updates))
+            total -= _update_cost(self._latest_updates.pop(oldest))
 
     def latest_updates(self) -> list[ActivityUpdate]:
         return list(self._latest_updates.values())

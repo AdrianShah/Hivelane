@@ -91,6 +91,11 @@ NAMED_SYMBOLS = 3
 # An extent above this many lines counts as this many (one runaway file must
 # not decide a whole order).
 MAX_EXTENT = 5000
+# Shared files compared per answer, across every repo it plans: what bounds
+# the work of one merge_order_request (pairs x shared files), since reports
+# outlive their sockets and each may name 200 files. Members are taken oldest
+# first while their comparisons fit; the rest are listed as not ordered.
+MAX_FILE_COMPARISONS = 20_000
 
 
 @dataclass(frozen=True)
@@ -150,16 +155,26 @@ def lines_overlap(
     a: tuple[tuple[int, int], ...], b: tuple[tuple[int, int], ...], proximity: int = LINE_PROXIMITY
 ) -> Optional[int]:
     """Base lines a and b share (merged ranges), at least 1 when they are
-    only within proximity of each other; None when they are further apart."""
+    only within proximity of each other; None when they are further apart.
+
+    Both are sorted and disjoint (_merged), so one linear walk sees every
+    pair of ranges that can touch: O(len(a) + len(b)), not their product."""
     shared = 0
     near = False
-    for a_start, a_end in a:
-        for b_start, b_end in b:
-            low, high = max(a_start, b_start), min(a_end, b_end)
-            if low <= high:
-                shared += high - low + 1
-            elif low - high <= proximity:
-                near = True
+    i = j = 0
+    while i < len(a) and j < len(b):
+        a_start, a_end = a[i]
+        b_start, b_end = b[j]
+        low, high = max(a_start, b_start), min(a_end, b_end)
+        if low <= high:
+            shared += high - low + 1
+        elif low - high <= proximity:
+            near = True
+        # The range that ends first cannot reach anything after the other.
+        if a_end < b_end:
+            i += 1
+        else:
+            j += 1
     if shared:
         return shared
     return 1 if near else None
@@ -370,8 +385,32 @@ def _pair_summary(pair: _Pair) -> str:
 # --- entry point ---------------------------------------------------------------
 
 
-def plan_repo(updates: list[PendingUpdate], repo_id: str = "") -> MergePlan:
-    """The suggested landing order for one repo's pending reports."""
+def _within_budget(members: list[_Member], budget: int) -> tuple[int, int]:
+    """How many of members (in order) fit in budget shared-file comparisons,
+    and the comparisons they take: each one added is compared with every
+    earlier one on each file both change. The first always fits (it is
+    compared with nobody)."""
+    holders: dict[str, int] = {}
+    used = 0
+    for count, member in enumerate(members):
+        adds = sum(holders.get(path, 0) for path in member.files)
+        if count and used + adds > budget:
+            return count, used
+        used += adds
+        for path in member.files:
+            holders[path] = holders.get(path, 0) + 1
+    return len(members), used
+
+
+def plan_repo(
+    updates: list[PendingUpdate], repo_id: str = "", budget: int = MAX_FILE_COMPARISONS
+) -> MergePlan:
+    """The suggested landing order for one repo's pending reports, comparing
+    at most budget shared files."""
+    return _plan_repo(updates, repo_id, budget)[0]
+
+
+def _plan_repo(updates: list[PendingUpdate], repo_id: str, budget: int) -> tuple[MergePlan, int]:
     reports = [u for u in updates if u.files]
     members = sorted((_member(u) for u in reports), key=lambda m: (m.since, m.user_id))
     # One report per member and repo is what the relay keeps; be safe anyway.
@@ -379,11 +418,14 @@ def plan_repo(updates: list[PendingUpdate], repo_id: str = "") -> MergePlan:
     members = [m for m in members if not (m.user_id in seen or seen.add(m.user_id))]
     extra = members[MAX_MEMBERS:]
     members = members[:MAX_MEMBERS]
+    fit, used = _within_budget(members, max(0, budget))
+    over_budget = members[fit:]
+    members = members[:fit]
     n = len(members)
     plan = MergePlan(repo_id=repo_id)
     if n == 0:
         plan.summary = "No unpushed work is reported in this repo."
-        return plan
+        return plan, used
 
     # Pairwise overlaps, through an index of who changes which file.
     by_path: dict[str, list[int]] = {}
@@ -468,7 +510,10 @@ def plan_repo(updates: list[PendingUpdate], repo_id: str = "") -> MergePlan:
                 summary=_pair_summary(pair),
             )
         )
-    for member in extra:
+    for member, why in [
+        *((m, "the comparison budget for one answer ran out") for m in over_budget),
+        *((m, f"only the {MAX_MEMBERS} oldest reports in a repo are compared") for m in extra),
+    ]:
         plan.steps.append(
             MergeStep(
                 user_id=member.user_id,
@@ -477,12 +522,12 @@ def plan_repo(updates: list[PendingUpdate], repo_id: str = "") -> MergePlan:
                 online=member.update.online,
                 files=len(member.update.files),
                 truncated=member.update.truncated,
-                reason=f"Not ordered: only the {MAX_MEMBERS} oldest reports in a repo are compared.",
+                reason=f"Not ordered: {why}.",
                 e2e=member.update.e2e,
             )
         )
     plan.summary = _plan_summary(plan, members, order, group_of, edges)
-    return plan
+    return plan, used
 
 
 def _edge(edges: dict[tuple[int, int], _Pair], i: int, j: int) -> Optional[_Pair]:
@@ -588,14 +633,21 @@ def _plan_summary(
     return " ".join(sentences)
 
 
-def plan_room(updates: list[PendingUpdate], repo_id: str = "") -> list[MergePlan]:
+def plan_room(
+    updates: list[PendingUpdate], repo_id: str = "", budget: int = MAX_FILE_COMPARISONS
+) -> list[MergePlan]:
     """Plans for every repo with pending reports (or just repo_id), in repo
-    order."""
+    order, sharing budget shared-file comparisons between them."""
     by_repo: dict[str, list[PendingUpdate]] = {}
     for update in updates:
         if repo_id and update.repo_id != repo_id:
             continue
         by_repo.setdefault(update.repo_id, []).append(update)
     if repo_id and repo_id not in by_repo:
-        return [plan_repo([], repo_id)]
-    return [plan_repo(by_repo[key], key) for key in sorted(by_repo)]
+        return [plan_repo([], repo_id, budget)]
+    plans: list[MergePlan] = []
+    for key in sorted(by_repo):
+        plan, used = _plan_repo(by_repo[key], key, budget)
+        plans.append(plan)
+        budget -= used
+    return plans

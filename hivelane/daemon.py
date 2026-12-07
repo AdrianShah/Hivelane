@@ -435,6 +435,18 @@ def repo_relative_path(
     return relative_path(file_path, cwd)
 
 
+def resolves_inside(file_path: str, cwd: str, root: Path) -> bool:
+    """Whether the file really lives in the repo once symlinks are followed.
+    A link committed or made in the work tree can point anywhere (../.env,
+    ~/.netrc); its text must never be shared under the link's in-repo name,
+    where withholding and redaction only ever see that name."""
+    try:
+        real = (Path(cwd) / file_path).resolve()
+        return real.is_relative_to(root) or real.is_relative_to(root.resolve())
+    except (OSError, ValueError):
+        return False
+
+
 # --- repo identity -------------------------------------------------------------
 
 # scp-like git address: [user@]host:path. The host must be longer than one
@@ -785,6 +797,9 @@ def find_nested_project(cwd: str) -> Optional[Path]:
 
     For agents started a folder above the repo they work in: their cwd is
     outside it, so walking *up* from the cwd never finds the project.
+    A cwd inside a git repository belongs to that repository, coordinated or
+    not: a project below it (a vendored library, a submodule) is not where
+    its prompts and plans go, so there is no search.
     Breadth-first, hidden and dependency folders skipped, bounded by
     NESTED_SEARCH_DEPTH and NESTED_SEARCH_DIRS. Blocking: run in a thread.
     """
@@ -792,7 +807,7 @@ def find_nested_project(cwd: str) -> Optional[Path]:
         start = Path(cwd).resolve()
     except (OSError, ValueError):
         return None
-    if not cwd or not start.is_dir():
+    if not cwd or not start.is_dir() or _find_git_root(cwd) is not None:
         return None
     found: list[Path] = []
     frontier = [start]
@@ -901,90 +916,8 @@ def lane_name(base: str, suffix: str) -> str:
 
 # --- ignore globs ----------------------------------------------------------------
 
-
-def _glob_regex(pattern: str) -> str:
-    out: list[str] = []
-    i, n = 0, len(pattern)
-    while i < n:
-        char = pattern[i]
-        if char == "*":
-            if pattern.startswith("**", i):
-                i += 2
-                if pattern.startswith("/", i):
-                    out.append("(?:.*/)?")
-                    i += 1
-                else:
-                    out.append(".*")
-                continue
-            out.append("[^/]*")
-        elif char == "?":
-            out.append("[^/]")
-        elif char == "[":
-            end = i + 1
-            if end < n and pattern[end] in "!^":
-                end += 1
-            if end < n and pattern[end] == "]":
-                end += 1
-            end = pattern.find("]", end)
-            if end == -1:
-                out.append(re.escape(char))
-            else:
-                body = pattern[i + 1 : end]
-                if body and body[0] in "!^":
-                    body = "^" + body[1:]
-                out.append("[" + body.replace("\\", "\\\\") + "]")
-                i = end + 1
-                continue
-        else:
-            out.append(re.escape(char))
-        i += 1
-    return "".join(out)
-
-
-class IgnoreRules:
-    """Files a repo keeps out of coordination entirely (generated code,
-    lockfiles, vendored trees): no edit_check before them, no activity after.
-
-    Matched against the repo-relative POSIX path with the gitignore flavour
-    people already write globs in: `*` and `?` stay within one path segment,
-    `**` spans any number of them (and `**/` also matches none), a pattern
-    without a slash matches at any depth, and a pattern that matches a
-    directory covers everything under it.
-    """
-
-    def __init__(self, patterns: Iterable[str] = ()) -> None:
-        kept: list[str] = []
-        bodies: list[str] = []
-        for raw in patterns:
-            pattern = raw.strip().replace("\\", "/")
-            if not pattern or pattern.startswith("#"):
-                continue
-            kept.append(raw.strip())
-            anchored = "/" in pattern.rstrip("/")
-            pattern = pattern.strip("/")
-            if pattern.startswith("./"):
-                pattern = pattern[2:]
-            if not pattern:
-                continue
-            body = _glob_regex(pattern)
-            bodies.append(body if anchored else f"(?:.*/)?{body}")
-        self.patterns: tuple[str, ...] = tuple(kept)
-        self._regex = (
-            re.compile("|".join(f"(?:{body})" for body in bodies)) if bodies else None
-        )
-
-    def __bool__(self) -> bool:
-        return self._regex is not None
-
-    def matches(self, rel: str) -> bool:
-        if self._regex is None:
-            return False
-        parts = rel.replace("\\", "/").split("/")
-        # The file itself, then each directory above it.
-        return any(
-            self._regex.fullmatch("/".join(parts[:end]))
-            for end in range(len(parts), 0, -1)
-        )
+# Lives in a stdlib-only module so the config loader can validate globs too.
+from hivelane.ignore import IgnoreRules  # noqa: E402
 
 
 # --- one room ----------------------------------------------------------------------
@@ -1559,16 +1492,21 @@ class RoomConnection:
 
     def _open_feed_event(self, event: dict[str, Any]) -> dict[str, Any]:
         """A feed event (dict) with a teammate's blob opened: real paths and
-        diffs for depgraph, and their latest task remembered."""
-        blob = event.get("e2e")
-        if not blob or self.e2e_key is None or not isinstance(blob, str):
+        diffs for depgraph, and their latest task remembered.
+
+        In an e2e room a teammate's changes and prompt are taken only from a
+        blob that opens under the room key. Cleartext ones (no blob, or one
+        that does not open) could be the relay's own, so they are dropped
+        before depgraph and ghost merge see them."""
+        if self.e2e_key is None:
             return event
         user_id = event.get("user_id")
         if isinstance(user_id, str) and user_id in self._self_ids:
             return event
-        opened = self.open_blob(blob)
+        blob = event.get("e2e")
+        opened = self.open_blob(blob) if isinstance(blob, str) and blob else None
         if opened is None:
-            return event
+            return self._without_cleartext_content(event)
         kind, envelope = opened
         task = envelope.get("prompt") or envelope.get("summary")
         if isinstance(user_id, str) and isinstance(task, str) and task:
@@ -1581,7 +1519,15 @@ class RoomConnection:
                 if isinstance(envelope.get(key), str):
                     opened_event[key] = envelope[key]
             return opened_event
-        return event
+        return self._without_cleartext_content(event)
+
+    @staticmethod
+    def _without_cleartext_content(event: dict[str, Any]) -> dict[str, Any]:
+        """event without the changes and prompt an e2e room's relay could
+        have written (the blob, which it cannot forge, did not supply them)."""
+        if "changes" not in event and "prompt" not in event:
+            return event
+        return {**event, "changes": [], "prompt": None}
 
     @property
     def queued_events(self) -> int:
@@ -1652,6 +1598,10 @@ class RoomConnection:
                 if note:
                     ack = with_note(ack, note)
             return ack
+        if root is not None and not resolves_inside(event.file_path, event.cwd, root):
+            # Outside the repo (a symlink out of it, or a stray absolute
+            # path): its contents are not the room's business.
+            return EventAck(file_path=rel)
         if head is not None:
             self._heads[repo_id] = (head.branch or "", head.commit or "")
         self._remember_bounded(self._last_editor, (repo_id, rel), event.session_id)
@@ -1690,7 +1640,11 @@ class RoomConnection:
         files = [
             f for f in resolve_plan_files(event.files or [], tracked) if not binding.ignore.matches(f)
         ]
-        if not files and not event.symbols:
+        # Symbols are backticked text from the same plan: one that redaction
+        # would change is a secret, not an identifier, so it is dropped.
+        names = [clean_text(s) or "" for s in (event.symbols or [])]
+        names = [s for s in names if binding.redactor.text(s) == s][:50]
+        if not files and not names:
             return EventAck()
         head = gitinfo.head_for(root)
         future: asyncio.Future[PlanConflicts] = asyncio.get_running_loop().create_future()
@@ -1699,7 +1653,7 @@ class RoomConnection:
             "user_id": self.name,
             "summary": summary[:2000],
             "files": files,
-            "symbols": [clean_text(s) or "" for s in (event.symbols or [])][:50],
+            "symbols": names,
             "repo_id": repo_id,
             "branch": (head.branch or "") if head else "",
         }
@@ -2786,7 +2740,8 @@ class RoomConnection:
             self._add_session_note(session_id, note)
 
     def _note_feedback(self, event: dict[str, Any]) -> None:
-        """A dashboard's useful/noise tally: a label for our own decision."""
+        """A dashboard's useful/noise tally (OutcomeBook ignores it: room-wide
+        and unattributed, so not a label for our own decision)."""
         if self.outcomes is None:
             return
         try:
@@ -2859,7 +2814,7 @@ class RoomConnection:
         from hivelane.config import set_personal_secret
 
         try:
-            set_personal_secret("member_tokens", self.room, token)
+            set_personal_secret("member_tokens", self.room, token, self.server)
         except (ConfigFileError, OSError, ValueError) as exc:
             print(
                 f"hivelane: room {self.room}: could not save the member token ({exc}); "
@@ -3857,17 +3812,20 @@ class Daemon:
         for raw in body.files:
             rel = self._wait_path(raw, body.cwd, binding)
             (ignored if binding.ignore.matches(rel) else files).append(rel)
+        # Free text is redacted here, before framing and E2E sealing, like
+        # every other outbound path (intents, plans, exploration summaries).
+        red = binding.redactor
         answer = await conn.task_request(
             body.op,
             repo_id,
             task_id=body.task_id,
             next=body.next,
-            title=body.title,
-            body=body.body,
+            title=red.text(body.title) or "",
+            body=red.text(body.body) or "",
             files=files,
             depends_on=body.depends_on,
             lease_seconds=body.lease_seconds,
-            text=body.text,
+            text=red.text(body.text) or "",
             include_closed=body.include_closed,
             suggested_for=body.suggested_for,
         )
@@ -3905,6 +3863,8 @@ class Daemon:
         primary = binding.connection
         conns = self._negotiation_conns(binding)
         repo_id = await primary.repo_id_for_cwd(body.cwd, binding)
+        # Redacted before the request is framed or sealed for E2E rooms.
+        text = binding.redactor.text(body.text) or ""
         if body.op == "list":
             threads: dict[str, dict[str, Any]] = {}
             reasons = []
@@ -3924,7 +3884,7 @@ class Daemon:
                     break
             else:
                 conn, thread_id = primary, body.thread_id
-            return await conn.negotiation.request(body.op, thread_id=thread_id, text=body.text)
+            return await conn.negotiation.request(body.op, thread_id=thread_id, text=text)
         if body.op != "ask":
             return {"ok": False, "reason": "invalid"}
         if not body.file_path:
@@ -3939,7 +3899,7 @@ class Daemon:
             repo_id=repo_id,
             file_path=rel,
             symbols=body.symbols,
-            text=body.text,
+            text=text,
             to_user_id=relay_user_id(body.to) if body.to else "",
             session_id=body.session_id,
             own_names=self._own_names(primary),
@@ -4772,7 +4732,14 @@ class Daemon:
             if not event.steps or not event.session_id:
                 return
             repo_id = await primary.repo_id_for_cwd(event.cwd, binding)
-            self.plan_tasks.submit(primary, key, repo_id, conn.name, event.steps, bool(event.plan_partial))
+            # Step titles become task titles on the relay: redact them first.
+            steps = [
+                {**step, "content": binding.redactor.text(step["content"]) or ""}
+                if isinstance(step, dict) and isinstance(step.get("content"), str)
+                else step
+                for step in event.steps
+            ]
+            self.plan_tasks.submit(primary, key, repo_id, conn.name, steps, bool(event.plan_partial))
             return
         if not event.file_path or not event.session_id:
             return

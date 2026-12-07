@@ -75,7 +75,8 @@ class ExplorationRecord:
 
 def _path_ok(value: str) -> bool:
     limit = config.MAX_PATH_CHARS
-    return bool(value) and (limit <= 0 or len(value) <= limit)
+    # Teammates print these; control characters are never part of a real path.
+    return bool(value) and value.isprintable() and (limit <= 0 or len(value) <= limit)
 
 
 def cap_report(message: ExplorationReport) -> None:
@@ -87,7 +88,7 @@ def cap_report(message: ExplorationReport) -> None:
     for entry in message.paths:
         if not _path_ok(entry.path):
             continue
-        if limit > 0 and len(entry.area) > limit:
+        if not entry.area.isprintable() or (limit > 0 and len(entry.area) > limit):
             entry.area = ""
         kept.append(entry)
         if len(kept) >= WIRE_MAX_PATHS:

@@ -102,6 +102,7 @@ try:
         settings_problem,
     )
     from .room_manager import (
+        CreatorRoomLimitError,
         RepoAlreadyBoundError,
         RoomManager,
         is_plausible_code,
@@ -113,6 +114,7 @@ try:
     from .store import StoreReadError, store_kind
     from .tasks import TaskError
     from .sanitize import (
+        MAX_FILES,
         MAX_FRAME_BYTES,
         cap_activity,
         cap_edit_check,
@@ -211,6 +213,7 @@ except ImportError:  # Render runs with rootDir=server as a flat module tree
         settings_problem,
     )
     from room_manager import (  # type: ignore[no-redef]
+        CreatorRoomLimitError,
         RepoAlreadyBoundError,
         RoomManager,
         is_plausible_code,
@@ -222,6 +225,7 @@ except ImportError:  # Render runs with rootDir=server as a flat module tree
     from store import StoreReadError, store_kind  # type: ignore[no-redef]
     from tasks import TaskError  # type: ignore[no-redef]
     from sanitize import (  # type: ignore[no-redef]
+        MAX_FILES,
         MAX_FRAME_BYTES,
         cap_activity,
         cap_edit_check,
@@ -598,11 +602,13 @@ async def create_room(
     the secret a share link carries (`#invite=`): a join presenting it is let
     in without approval, while a join with the code alone waits for an owner.
 
-    Unauthenticated, so it is rate-limited per IP, and a room nobody joins
-    is evicted (code and all) after HIVELANE_UNCLAIMED_ROOM_TTL_SECONDS
-    (room_manager.UNCLAIMED_ROOM_TTL_SECONDS). Together they bound how long
-    a script can hold HIVELANE_MAX_ROOMS (when one is set) or grow an
-    unlimited relay's memory.
+    Unauthenticated, so it is rate-limited per IP, a room nobody joins is
+    evicted (code and all) after HIVELANE_UNCLAIMED_ROOM_TTL_SECONDS
+    (room_manager.UNCLAIMED_ROOM_TTL_SECONDS), and with HIVELANE_MAX_ROOMS
+    set one IP (or IPv6 /64) holds at most HIVELANE_MAX_ROOMS_PER_CREATOR
+    live rooms at once, joined or not (429 past it). Together they stop one
+    address from holding HIVELANE_MAX_ROOMS, and bound how fast a script can
+    grow an unlimited relay's memory.
     """
     # Off the event loop when the limiter is Redis-backed.
     allowance = await check_room_creation_async(request)
@@ -617,12 +623,18 @@ async def create_room(
     settings = body.settings if body is not None else None
     repo_key = body.repo_key if body is not None else None
     try:
-        room_id = room_manager.create_room(settings, repo_key=repo_key)
+        room_id = room_manager.create_room(
+            settings, repo_key=repo_key, creator=limits.rate_key(request)
+        )
     except RepoAlreadyBoundError as exc:
         raise HTTPException(
             status_code=409,
             detail="This repository already has a room on this relay.",
         ) from exc
+    except CreatorRoomLimitError as exc:
+        # This caller's share is used up; the relay itself still has room.
+        log.warning("Room creation refused for %s: %s", client_ip(request), exc)
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
     except RuntimeError as exc:
         # 503 means the relay itself is full, not that this caller is throttled;
         # the dashboard shows different copy for each.
@@ -935,18 +947,28 @@ def name_binding(
     """Whether name is bound to who is joining, as far as the relay can tell
     (it cannot authenticate people; see docs/security.md):
 
-    - a member token whose grant was last used under this same name, and no
-      other remembered grant uses it (the token keeps the name);
-    - an owner's approval of this join under this name (a person looked);
-    - the owner token, while no remembered grant uses the name.
+    - a member token used under the name its grant was issued under, when
+      no other remembered grant uses or was issued under it and the owner
+      token has not bound it (the token keeps the name);
+    - an owner's approval of this join under this name (a person looked),
+      when no remembered grant uses or was issued under it;
+    - the owner token, under a name it bound before or that no grant was
+      issued under.
 
     A code-only join, a first join by invite link (its name is a first
-    claim) and a token used under a new name are not bound."""
+    claim) and a token used under a new name are not bound. Using a token
+    under another name never moves what it binds, so a member cannot take
+    over the owner's (or another member's) bound name by reconnecting
+    under it."""
     if grant is not None:
-        return room.grant_name(grant) == name and not room.name_has_grant(name, exclude=grant)
+        return (
+            room.grant_bound_name(grant) == name
+            and not room.name_has_grant(name, exclude=grant)
+            and not room.is_owner_name(name)
+        )
     if is_owner:
-        return not room.name_has_grant(name)
-    return approved
+        return room.is_owner_name(name) or not room.name_bound_by_grant(name)
+    return approved and not room.name_has_grant(name)
 
 
 async def _remember_joiner(
@@ -1049,9 +1071,10 @@ async def handshake(socket: WebSocket, room: Room) -> Admission:
     MAX_HANDSHAKE_ATTEMPTS joins within HANDSHAKE_TIMEOUT_SECONDS (the clock
     restarts after an approval wait, which has its own timeout). A join
     carrying the room's owner token is an owner. In an approval-required room
-    every other joiner (spectators too) waits in await_approval first; an
-    approval survives a later "Name taken" or "Room full", so retrying does
-    not queue the joiner again.
+    every other joiner (spectators too) waits in await_approval first. An
+    approval covers only the name the owner saw: it survives a later "Name
+    taken" or "Room full" when the joiner retries under that name, but a
+    join under another name (or as a spectator) queues it again.
 
     A member is registered (room.add_member) here, synchronously after the
     last check passes, so two concurrent joins under one name cannot both get
@@ -1061,6 +1084,8 @@ async def handshake(socket: WebSocket, room: Room) -> Admission:
     deadline = time.monotonic() + HANDSHAKE_TIMEOUT_SECONDS
     attempts = 0
     approved: Optional[str] = None
+    # The name the owner saw in the join_request that approved this socket.
+    approved_name: Optional[str] = None
     ip = client_ip(socket)
 
     async def reject(reason: str) -> None:
@@ -1109,10 +1134,13 @@ async def handshake(socket: WebSocket, room: Room) -> Admission:
             if not is_owner and spectators_full(room):
                 await reject("Room full")
                 continue
+            if approved_name != SPECTATOR_DISPLAY_NAME:
+                approved = None
             if needs_approval and approved is None:
                 approved = await await_approval(
                     socket, room, SPECTATOR_DISPLAY_NAME, join.agent, ip=ip
                 )
+                approved_name = SPECTATOR_DISPLAY_NAME
                 await admit_joiner(socket, room, approved)
             if remember:
                 await _remember_joiner(socket, room, SPECTATOR_DISPLAY_NAME, "dashboard", grant)
@@ -1168,8 +1196,12 @@ async def handshake(socket: WebSocket, room: Room) -> Admission:
             await reject("Room full")
             continue
 
+        # An approval covers only the name the owner saw.
+        if approved_name != user_id:
+            approved = None
         if needs_approval and approved is None:
             approved = await await_approval(socket, room, user_id, join.agent, ip=ip)
+            approved_name = user_id
             deadline = time.monotonic() + HANDSHAKE_TIMEOUT_SECONDS
             # Waiting took time: the name or the last seat may be gone since.
             if room.is_taken(user_id):
@@ -1186,6 +1218,8 @@ async def handshake(socket: WebSocket, room: Room) -> Admission:
         # checks, so a concurrent join under the same name sees it taken.
         room.add_member(user_id, socket, join.agent, member_meta(join))
         room.set_name_bound(user_id, bound)
+        if is_owner and bound and room.reserve_owner_name(user_id) and room.code:
+            room_manager.save_access(room.code, room)
         room.begin_catch_up(socket)
         try:
             if approved is not None:
@@ -1337,16 +1371,32 @@ def _merge_deferred(pending: ActivityMessage, message: ActivityMessage) -> Activ
     """Fold a rate-limited activity into the one already waiting.
 
     In an e2e room the blob describes exactly one message, so the newer one
-    replaces the older; otherwise their changes merge (newest per file)."""
+    replaces the older; otherwise their changes merge (newest per file).
+    The result keeps the caps of one inbound frame (MAX_FILES files,
+    MAX_FRAME_BYTES serialized), dropping the least recently changed files
+    first, so a burst of frames cannot coalesce into an oversized update."""
     if message.e2e or pending.e2e:
         return message
     by_path = {change.file_path: change for change in pending.changes}
     for change in message.changes:
         by_path.pop(change.file_path, None)
         by_path[change.file_path] = change
+    changes = list(by_path.values())
+    if MAX_FILES > 0:
+        changes = changes[-MAX_FILES:]
     merged = message.model_copy()
-    merged.changes = list(by_path.values())
+    merged.changes = []
     merged.prompt = message.prompt or pending.prompt
+    if MAX_FRAME_BYTES > 0:
+        size = len(merged.model_dump_json().encode("utf-8"))
+        costs = [len(change.model_dump_json().encode("utf-8")) + 1 for change in changes]
+        size += sum(costs)
+        start = 0
+        while size > MAX_FRAME_BYTES and start < len(changes) - 1:
+            size -= costs[start]
+            start += 1
+        changes = changes[start:]
+    merged.changes = changes
     return merged
 
 
@@ -1828,9 +1878,11 @@ async def handle_edit_check(
             branch=request.branch,
             e2e=request.e2e,
         )
-        # The claimer working on its task's files keeps the lease alive.
+        # The claimer working on its task's files keeps the lease alive. Only
+        # this socket's own name counts: own_names is the sender's unverified
+        # claim and must never extend a lease held by someone else.
         for renewed in room.tasks.renew_on_edit(
-            [user_id, *request.own_names], request.repo_id, request.file_path, now
+            [user_id], request.repo_id, request.file_path, now
         ):
             await room.broadcast(TaskUpdate(task=renewed), spectators_only=True)
     reason = outcome.reason or verdict.reason or _edit_check_reason(
@@ -2409,11 +2461,13 @@ async def serve_member(
             if kind == "edit_check":
                 # Its own per-member budget, never the room's: a throttled
                 # edit check is answered (warn), never silently dropped.
-                await room.tick_file_queues()
+                # Throttled before the queue sweep, so an over-budget member
+                # cannot buy sweeps of the room's file queues.
                 if not room.allow_edit_check(user_id):
                     metrics.messages_dropped_total.inc("edit_check_quota")
                     await _answer_throttled_edit_check(room, socket, raw)
                     continue
+                await room.tick_file_queues()
                 await handle_edit_check(room, socket, user_id, raw)
                 continue
             if _over_quota(room):
@@ -2472,6 +2526,8 @@ async def serve_member(
         # handler must not evict (or announce the departure of) its successor.
         had_grant = room.grant_of(socket) is not None
         removed = room.remove_member(user_id, socket)
+        # Synchronously, before an await lets a joiner re-take the name.
+        expired = negotiation.expire_departed(room) if removed else []
         if had_grant:
             with contextlib.suppress(Exception):
                 await room.send_to_owners(room.access_update())
@@ -2479,6 +2535,9 @@ async def serve_member(
             # Files it held go to whoever waits for them; its places in line go.
             with contextlib.suppress(Exception):
                 await room.tick_file_queues()
+            for thread in expired:
+                with contextlib.suppress(Exception):
+                    await negotiation.notify(room, thread)
             log.info(
                 "%s left room %s (%d in room)", user_id, redact_code(room_id), room.member_count
             )

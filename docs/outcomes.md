@@ -37,12 +37,18 @@ Evidence is gathered for 7 days after a decision (the **horizon**):
 
 | Evidence | How it is captured | Label |
 |----------|--------------------|-------|
-| A vote: dashboard Useful / Noise (the tally the relay broadcasts), or `hivelane feedback ID useful\|noise` | the daemon hears `decision_feedback_update` for its own decision ids | useful: `conflict`; noise: `no_conflict` |
+| A vote: `hivelane feedback ID useful\|noise` on this machine | recorded directly by the CLI or daemon | useful: `conflict`; noise: `no_conflict` |
 | A **merge conflict** on the file during a merge, rebase, cherry-pick or revert | every 30 s, and from the git hooks below: while `MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `REBASE_HEAD`, `rebase-merge/` or `rebase-apply/` exists, the paths `git diff --name-only --diff-filter=U` lists plus the `# Conflicts:` list git writes into `MERGE_MSG` (which survives staging the resolution) | `conflict` |
 | **Upstream changes landed** in the file (a merge, pull or rebase brought them in without a conflict on it) | new entries in the HEAD reflog (a file read from a saved offset); the files the other side changed (`git diff --name-only <merge-base> <new>`) and, for files with a record, the definitions those hunks touch | same definitions your agent was editing: `conflict`; other definitions: `no_conflict`; no symbols on either side: `no_conflict` only if your agent went ahead (both sides changed the file and it merged cleanly), else no label |
 | Nothing within the horizon | | `unknown` (counted on neither side) |
 
-Precedence: a vote, then a merge conflict, then landed changes. Until the
+Precedence: a vote, then a merge conflict, then landed changes.
+
+The dashboard's Useful / Noise buttons still send a vote to the room, but the
+tally the relay broadcasts (`decision_feedback_update`) is not used as a
+label: any room participant can vote on any decision, so a peer could
+otherwise relabel your real conflicts as false alarms and quiet your
+warnings. Only votes made on your own machine count. Until the
 horizon passes with no evidence a decision is `pending`.
 
 Honest limits: a merge conflict "on the file" may come from someone else's

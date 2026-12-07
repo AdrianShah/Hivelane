@@ -257,6 +257,11 @@ things:
    - room codes and settings live in Redis, so a code created on one instance
      is valid on every one. Each instance keeps a local copy (SQLite or
      memory) that it uses while Redis is unreachable;
+   - who may join (owner, invite link, remembered members) is read from Redis
+     whenever an instance looks the room up, and each instance writes back
+     only what it changed itself. An invite rotated or a member revoked on any
+     instance, over HTTP or WebSocket, takes effect on the instance that
+     admits the room's joins, and a copy on another instance cannot undo it;
    - rate limits are shared, so a caller gets one budget, not one per instance;
    - each room is **leased** to one instance: the key
      `hivelane:room:<code>:owner` holds that instance's id, set only if absent
@@ -441,6 +446,7 @@ is 10-20x a real agent; target: edit-check p95 under 50 ms):
 | `HIVELANE_MAX_MEMBERS` | `0` (unlimited) | `25` | One room stayed under 50 ms p95 up to 25 busy members and failed at 35-50: fan-out is O(members x sockets). |
 | `HIVELANE_MAX_ROOMS` | `0` (unlimited) | `500` | Bounds memory (about 0.2 MB per connected socket, 52 MB idle) and ghost-room flooding. A process saturated at ~200 busy members (stress rate), so size instances by members, not rooms. |
 | `ROOM_CREATE_LIMIT` | `10` per IP per hour | keep | Without it one script fills `HIVELANE_MAX_ROOMS`. `0` turns it off. |
+| `HIVELANE_MAX_ROOMS_PER_CREATOR` | `20` (with `HIVELANE_MAX_ROOMS` set) | keep | Live rooms one IP (or IPv6 /64) holds at once, joined or not; `POST /rooms` answers 429 past it. Without it one address that joins its own rooms keeps them all and fills `HIVELANE_MAX_ROOMS`. Not enforced while `HIVELANE_MAX_ROOMS` is `0`; `0` turns it off. |
 | `REPO_LOOKUP_LIMIT` | `30` per IP per minute | keep | Bounds `GET /rooms/by-repo/<key>` probing for repo-bound rooms. `0` turns it off. |
 | `WS_ATTEMPT_LIMIT` | `30` per IP per minute | keep | Makes room codes impractical to brute-force. `0` turns it off (load tests). |
 | `ROOM_MESSAGE_LIMIT` | `600` per room per minute | keep, or `100 x HIVELANE_MAX_MEMBERS` for big rooms | Shared by everyone in the room; 600 is ample for 25 real agents. `0` turns it off. |

@@ -121,7 +121,9 @@ would reveal the conflicting files and output to the relay.
 * **Plain-text rooms.** There the relay operator could forge a teammate's
   diffs, so the check is skipped unless `check_in_cleartext_rooms = true`.
   Textual merges still run, because they only ever produce a warning. In e2e
-  rooms the diffs are authenticated with the room key.
+  rooms the diffs are authenticated with the room key: only diffs from a
+  blob that opens under it are used, and cleartext diffs on a teammate's
+  activity (no blob, or one that does not open) are dropped.
 * **Paths.** Paths from the relay must be repo-relative with no `..`. Every
   write is confined to the scratch directory. Branch names are checked
   before they are used as refs.
@@ -136,6 +138,10 @@ would reveal the conflicting files and output to the relay.
   repo knows. Edits outside agent hooks, withheld or truncated diffs, files
   over 2 MB, binary or non-UTF-8 files, and files without a trailing newline
   edited on their last line all give up (unverified), never guess.
+* Rebuilding is bounded: a replay of one file's diffs gives up (unverified)
+  after 1,000,000 line comparisons finding where hunks fit, or when the
+  rebuilt file passes 2 MiB, and a round stops rebuilding after 10 seconds,
+  listing the files it did not reach as unverified.
 * Diffs are kept for 8 hours after a file's last edit, at most 200 per file,
   2,000 files and 16 MiB in all. The oldest are dropped first, and those
   files then rebuild only on top of your version.

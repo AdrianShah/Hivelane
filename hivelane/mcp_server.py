@@ -634,9 +634,12 @@ class McpServer:
             return str(exc)
         raw_room = str(args.get("room") or "").strip()
         wanted: Optional[str] = None
+        wanted_relay: Optional[str] = None
         if raw_room:
             try:
-                wanted = cli.room_argument(raw_room)[0]
+                wanted, wanted_relay, _ = cli.room_argument(raw_room)
+                if wanted_relay:
+                    wanted_relay = cli.normalize_relay(wanted_relay)
             except cli.ConfigError as exc:
                 return f"Not joined: {exc}"
         _, entry = self._entry_for(root)
@@ -645,6 +648,22 @@ class McpServer:
             return (
                 f"Not joined: {root} is already in room {current}. Ask the user whether to move it "
                 f"to {wanted}; if they agree, call join_room again with switch=true."
+            )
+        # Same room code, other relay: a room code is public, so a link can
+        # pair it with any relay. Moving there is the user's call.
+        from hivelane.config import relay_origin
+
+        current_relay = str(entry.get("relay") or "") if entry else ""
+        if (
+            wanted_relay
+            and current_relay
+            and relay_origin(wanted_relay) != relay_origin(current_relay)
+            and not args.get("switch")
+        ):
+            return (
+                f"Not joined: {root} is in room {current} on relay {current_relay}, and this link points "
+                f"at relay {wanted_relay}. Ask the user whether to move it there; if they agree, call "
+                "join_room again with switch=true."
             )
         argv = ["up", "-y", "--root", str(root)]
         if raw_room:

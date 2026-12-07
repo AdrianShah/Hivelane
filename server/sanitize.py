@@ -169,11 +169,25 @@ MAX_TASK_DEPENDS = 10
 MAX_TASK_PATH_CHARS = 1024
 
 
+# C0 controls (ESC among them), DEL, C1 controls and bidi overrides/isolates:
+# enough to drive or reorder a teammate's terminal when `hivelane task` prints
+# a task. A body keeps its tabs and newlines; titles and notes are one line.
+_BIDI = r"\u200e\u200f\u202a-\u202e\u2066-\u2069"
+_TASK_LINE_CONTROL = re.compile(rf"[\x00-\x1f\x7f-\x9f{_BIDI}]")
+_TASK_BODY_CONTROL = re.compile(rf"[\x00-\x08\x0b-\x1f\x7f-\x9f{_BIDI}]")
+
+
 def cap_task(message: TaskRequest) -> None:
-    message.title = truncate_utf8(message.title, MAX_TASK_TITLE_BYTES)
-    message.body = truncate_utf8(message.body, MAX_TASK_BODY_BYTES)
-    message.text = truncate_utf8(message.text, MAX_TASK_TEXT_BYTES)
-    message.files = [f for f in message.files if f and len(f) <= MAX_TASK_PATH_CHARS]
+    """Trim a task request in place, turning control and bidi characters in
+    its text into spaces and dropping file paths that hold any (no real
+    path does; e2e hashes never do)."""
+    message.title = truncate_utf8(_TASK_LINE_CONTROL.sub(" ", message.title), MAX_TASK_TITLE_BYTES)
+    message.body = truncate_utf8(_TASK_BODY_CONTROL.sub(" ", message.body), MAX_TASK_BODY_BYTES)
+    message.text = truncate_utf8(_TASK_LINE_CONTROL.sub(" ", message.text), MAX_TASK_TEXT_BYTES)
+    message.files = [
+        f for f in message.files
+        if f and len(f) <= MAX_TASK_PATH_CHARS and not _TASK_LINE_CONTROL.search(f)
+    ]
     _trim(message.files, MAX_TASK_FILES)
     _trim(message.depends_on, MAX_TASK_DEPENDS)
     message.depends_on = [d[:16] for d in message.depends_on]
@@ -187,6 +201,18 @@ MAX_PENDING_SYMBOLS = 32
 MAX_PENDING_REF_CHARS = 256
 # Base line ranges per pending file (merge order advice, server/merge_order.py).
 MAX_PENDING_LINE_RANGES = 32
+
+
+# C0 controls, DEL and C1 controls: never in a git ref name (git check-ref-format
+# refuses the first two), but enough to drive a teammate's terminal.
+_REF_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def _pending_ref(ref: str) -> str:
+    """A pending report's branch or base, capped; "" if it holds control
+    characters (no real ref does; e2e `h:` hashes never do)."""
+    ref = ref[:MAX_PENDING_REF_CHARS]
+    return "" if _REF_CONTROL.search(ref) else ref
 
 
 def cap_pending(message: PendingChanges) -> None:
@@ -203,6 +229,6 @@ def cap_pending(message: PendingChanges) -> None:
         pending.line_ranges = [
             (start, end) for start, end in pending.line_ranges if 0 < start <= end
         ][:MAX_PENDING_LINE_RANGES]
-    message.branch = message.branch[:MAX_PENDING_REF_CHARS]
-    message.base = message.base[:MAX_PENDING_REF_CHARS]
+    message.branch = _pending_ref(message.branch)
+    message.base = _pending_ref(message.base)
     message.base_rev = message.base_rev[:MAX_PENDING_REF_CHARS]

@@ -172,7 +172,7 @@ def test_windows_bee_fetch_sends_token_and_host_with_port(tmp_path: Any) -> None
     import socket
     import threading
 
-    from hivelane import bee_win
+    from hivelane import auth, bee_win
 
     srv = socket.socket()
     srv.bind(("127.0.0.1", 0))
@@ -181,6 +181,12 @@ def test_windows_bee_fetch_sends_token_and_host_with_port(tmp_path: Any) -> None
     seen: dict[str, bytes] = {}
 
     def serve() -> None:
+        # First the daemon proves it holds the token, then the real request.
+        conn, _ = srv.accept()
+        with conn:
+            nonce = conn.recv(4096).split(b"nonce=", 1)[1][:32].decode()
+            body = json.dumps({"ok": True, "proof": auth.daemon_proof("sekret", nonce)}).encode()
+            conn.sendall(b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n" + body)
         conn, _ = srv.accept()
         with conn:
             seen["req"] = conn.recv(4096)

@@ -132,6 +132,14 @@ def refusal(reply: dict[str, Any], task_id: str) -> str:
     return f"hivelane: {text}"
 
 
+def _printable(line: str) -> str:
+    """line with every control, escape, bidi and other non-printable
+    character turned into a space. Titles, bodies, notes, files and names come
+    from teammates (in e2e rooms decrypted by this daemon, so the relay could
+    not clean them) and must not drive the terminal they are printed to."""
+    return "".join(ch if ch.isprintable() else " " for ch in str(line))
+
+
 def _left(task: dict[str, Any]) -> str:
     lease = task.get("lease_until")
     if not lease:
@@ -154,17 +162,17 @@ def task_line(task: dict[str, Any]) -> str:
         who += f" [for {task['suggested_for']}]"
     files = task.get("files") or []
     shown = f"  ({', '.join(files[:3])}{', …' if len(files) > 3 else ''})" if files else ""
-    return f"{task.get('task_id', '?'):>4}  {status:<9} {task.get('title') or '(encrypted)'}{who}{shown}"
+    return _printable(f"{task.get('task_id', '?'):>4}  {status:<9} {task.get('title') or '(encrypted)'}{who}{shown}")
 
 
 def _details(task: dict[str, Any]) -> list[str]:
     lines = [task_line(task)]
     if task.get("body"):
-        lines.append(f"      {task['body']}")
-    lines.append(f"      created by {task.get('created_by')}")
+        lines.extend(f"      {_printable(line)}" for line in str(task["body"]).split("\n"))
+    lines.append(_printable(f"      created by {task.get('created_by')}"))
     for note in task.get("notes") or []:
         label = {"done": "result", "cancel": "cancelled"}.get(note.get("kind"), "note")
-        lines.append(f"      {label} from {note.get('user_id')}: {note.get('text')}")
+        lines.append(_printable(f"      {label} from {note.get('user_id')}: {note.get('text')}"))
     return lines
 
 
@@ -248,13 +256,13 @@ def cmd_task(
     task = reply.get("task") or {}
     tid = task.get("task_id", task_id.upper())
     if action == "add":
-        say(f"hivelane: created {tid}: {task.get('title') or args.title}")
+        say(_printable(f"hivelane: created {tid}: {task.get('title') or args.title}"))
         if reply.get("ignored_files"):
             say(f"hivelane: not reserving ignored files: {', '.join(reply['ignored_files'])}", err=True)
     elif action == "claim":
         files = task.get("files") or []
         reserved = f"; reserved for you: {', '.join(files)}" if files else ""
-        say(f"hivelane: claimed {tid}: {task.get('title') or ''} ({_left(task)}{reserved})")
+        say(_printable(f"hivelane: claimed {tid}: {task.get('title') or ''} ({_left(task)}{reserved})"))
     elif action == "renew":
         say(f"hivelane: renewed {tid} ({_left(task)})")
     elif action == "note":

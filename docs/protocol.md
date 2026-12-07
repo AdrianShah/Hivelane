@@ -278,7 +278,7 @@ with `warn` and a reason saying it was not checked.
 | `branch` | string | `""` | Git branch the work is on; `""` if unknown. Different known branches turn a block into a merge-conflict warning. |
 | `e2e` | string (at most 262,144 chars) | `""` | End-to-end encrypted payload (base64url), copied through untouched; `""` outside [encrypted rooms](#end-to-end-encrypted-rooms). |
 | `base_version` | string (at most 64 chars) | `""` | Fingerprint of the file version `line_ranges` count lines in (the sender's current content). Line ranges are compared only between equal versions; see [Conflict detection](conflict-detection.md#inputs). |
-| `own_names` | string[] (at most 32) | `[]` | Every name the sender's daemon speaks under in the room (its main name and agent lanes). Files reserved by a [task](#task) claimed under any of them do not block the sender. |
+| `own_names` | string[] (at most 32) | `[]` | Every name the sender's daemon speaks under in the room (its main name and agent lanes). Files reserved by a [task](#task) claimed under any of them do not block the sender. Advisory only: it never renews a task's lease. |
 | `same_chat` | string[] (at most 32) | `[]` | Members that are agents of the sender's own chat (a parent and its subagents, see [several agents per person](conflict-detection.md#several-agents-per-person)). Their touches, plans and intents are left out of the decision: a hand-off is not a conflict. |
 | `siblings` | string[] (at most 32) | `[]` | Sibling subagents of the sender's chat. Their touches warn at most, never block. |
 
@@ -955,7 +955,7 @@ Membership changes, broadcast. A joining member also receives a
 |-------|------|---------|-------------|
 | `user_id` | string | required | The member who joined (or, in catch-up, who is already here). |
 | `agent` | [agent kind](#agent-kinds) | `"unknown"` | The agent behind the member. Labelling only; never used for decisions. |
-| `name_bound` | boolean | `false` | The member's name is bound to a stable identity in this room. That means a member token used under the name its grant last had (and no other grant uses it), an owner's approval of this join, or the owner token (with no grant using the name). Daemons apply per-teammate [negotiation trust](negotiation.md#trust-needs-a-bound-name) only to bound names. |
+| `name_bound` | boolean | `false` | The member's name is bound to a stable identity in this room. That means a member token used under the name its grant was issued under (no other grant uses it and the owner token has not bound it), an owner's approval of this join, or the owner token (under a name it bound before or that no grant was issued under). Daemons apply per-teammate [negotiation trust](negotiation.md#trust-needs-a-bound-name) only to bound names. |
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -1175,7 +1175,7 @@ dashboards as a feed event.
 | `e2e` | string | `""` | The asker's `"negotiate"` blob. |
 | `reply_e2e` | string | `""` | The holder's `"negotiate"` blob. |
 | `delivered` | boolean | `true` | `false` when the holder could not be reached when asked. |
-| `from_bound`, `to_bound` | boolean | `false` | Whether each party's name is bound (see `user_joined.name_bound`) when asked. |
+| `from_bound`, `to_bound` | boolean | `false` | Whether each party's name is bound (see `user_joined.name_bound`) when asked; `to_bound` is refreshed when the holder answers, `from_bound` when the asker cancels. |
 | `reply_undelivered` | boolean | `false` | The asker's person declined to pass the answer to their agent. |
 
 ### history_chunk
@@ -1255,7 +1255,7 @@ and clients should not depend on the exact numbers.
 | Symbols per file change, plan or edit check | 64 | The first 64 are kept |
 | Line ranges per file change or edit check | 256 | The first 256 are kept |
 | An `e2e` blob | 262,144 characters | The message fails validation and is dropped |
-| `activity` from one member, per `repo_id` | one broadcast per 0.5 s | Always recorded for conflict checks; the broadcast is coalesced and sent when the 0.5 s are up |
+| `activity` from one member, per `repo_id` | one broadcast per 0.5 s | Always recorded for conflict checks; the broadcast is coalesced and sent when the 0.5 s are up, within one frame's file and byte caps (least recently changed files dropped) |
 | `intent` from one member, per `repo_id` | one per 0.5 s | Dropped silently |
 | `plan` from one member, per `repo_id` | one per 0.5 s | `plan_conflicts` with `reason: "rate_limited"` |
 | Inbound member frames per room (`ROOM_MESSAGE_LIMIT`), edit checks excluded | 600 per minute | Dropped silently (a `plan` is answered with `reason: "rate_limited"`) |
@@ -1264,6 +1264,7 @@ and clients should not depend on the exact numbers.
 | Joiners waiting for approval, per address | 2 | `room_rejected`, close 4403 |
 | Tracked file touches per room (`HIVELANE_MAX_TOUCHES_PER_ROOM`, `HIVELANE_MAX_TOUCH_BYTES_PER_ROOM`) | 5,000 touches, 64 MB | Least recently updated touches are forgotten |
 | Plans and intents per member | one per repo, up to 8 repos | Oldest dropped |
+| Latest `activity_update` snapshots kept for catch-up | one per member and repo, up to 8 repos; each diff cut to 4 KiB; 16 MB per room (`HIVELANE_MAX_LATEST_UPDATE_BYTES_PER_ROOM`) | Oldest snapshots dropped |
 | `pending_changes` from one member, per `repo_id` | one per 0.5 s | Dropped silently |
 | Pending reports | one per member and repo, up to 8 repos; 200 files and 32 symbols per file; 256 reports and 16 MB per room (`HIVELANE_MAX_PENDING_REPORTS_PER_ROOM`, `HIVELANE_MAX_PENDING_BYTES_PER_ROOM`); kept 4 h after the member leaves (`HIVELANE_PENDING_OFFLINE_SECONDS`) | Extra files and symbols cut (`truncated` set); oldest reports dropped |
 | Connection attempts per address (`WS_ATTEMPT_LIMIT`) | 30 per minute | `rate_limited`, close 4429 |

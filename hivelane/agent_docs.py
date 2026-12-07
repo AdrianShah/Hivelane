@@ -78,9 +78,11 @@ class DocChange:
     action: str  # "created", "added", "updated", "unchanged"
 
 
-def targets(root: Path) -> list[tuple[Path, bool]]:
-    """(path, is_cursor_rule) for every file `up` keeps the section in."""
-    found = [(root / rel, False) for rel in MARKDOWN_FILES if (root / rel).is_file()]
+def _candidates(root: Path) -> list[tuple[Path, bool]]:
+    # A symlink counts as present even when dangling, so a committed link
+    # is skipped (see targets) rather than replaced by a new AGENTS.md that
+    # would be written through it.
+    found = [(root / rel, False) for rel in MARKDOWN_FILES if (root / rel).is_file() or (root / rel).is_symlink()]
     if not found:
         found.append((root / DEFAULT_FILE, False))
     # Claude Code reads CLAUDE.md, not AGENTS.md: where it is set up for this
@@ -91,6 +93,24 @@ def targets(root: Path) -> list[tuple[Path, bool]]:
     if (root / ".cursor").is_dir():
         found.append((root / CURSOR_RULE, True))
     return found
+
+
+def targets(root: Path) -> list[tuple[Path, bool]]:
+    """(path, is_cursor_rule) for every file `up` keeps the section in. A
+    file that is a symlink, or under a symlinked directory, or that leads
+    outside the repo is left out (see skipped): the repo's contents come
+    from whoever committed them, and `up` writes only inside the checkout."""
+    from hivelane.adapters.base import inside_root
+
+    return [(path, cursor) for path, cursor in _candidates(root) if inside_root(root, path)]
+
+
+def skipped(root: Path) -> list[Path]:
+    """Instruction files `up` will not touch because they are symlinks or
+    lead outside the repo (reported, never written through)."""
+    from hivelane.adapters.base import inside_root
+
+    return [path for path, _ in _candidates(root) if not inside_root(root, path)]
 
 
 def _replace_block(text: str, new_block: str) -> Optional[str]:

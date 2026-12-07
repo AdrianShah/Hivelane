@@ -64,13 +64,20 @@ through the background daemon. Safe to re-run.
    `hivelane status`, and `hivelane up -y` (installing Hivelane first if
    needed) when the repo is not connected, so a teammate who opens the repo
    in their agent needs no command. Re-running `up` rewrites the section in
-   place and leaves the rest of each file alone. Commit the files.
+   place and leaves the rest of each file alone. Commit the files. `up` only
+   writes inside the repo: an instruction file or project settings file that
+   is a symlink, or leads outside the checkout, is never written through, and
+   `up` says so instead.
 2. **Room**: `--room`, else `.hivelane.toml` (when present), else the room
    remembered for this repo on this machine (`~/.hivelane/config.toml`), else an
    automatic lookup on the relay by hashed repository identity
    (`GET /rooms/by-repo/<key>`), else a new room created on the relay
    (automatically bound to that repo lookup key unless `--no-repo-lookup` is
-   given). When a teammate finds a repo-bound room via lookup, their join is
+   given). A room found by lookup is joined only after you say yes on a
+   terminal: anyone on the relay can register a repo's lookup key, and the
+   room's owner sees your activity, so `--yes`, scripts and agents never join
+   it (`up` stops and points to `--room <invite link>` or
+   `--no-repo-lookup`). When a teammate joins a repo-bound room via lookup, their join is
    always held for the room owner to approve from the desktop bee or
    `hivelane room approve`. `hivelane up` does not wait for that answer: it
    says the join is waiting and returns, and the daemon finishes joining in
@@ -100,7 +107,7 @@ through the background daemon. Safe to re-run.
 | Option | Description |
 |--------|-------------|
 | `--room CODE_OR_LINK` | Join this room, given as a code or as the invite / share link a teammate sent (`.../j/<ROOM>?relay=...#invite=...`, `.../r/<ROOM>`): the link's `?relay=` is used unless `--relay` is given, an `#invite=` secret lets you in without approval and a `#key=` fragment is saved as the room's e2e key, both in your personal config, never `.hivelane.toml`. Default: `.hivelane.toml`, remembered room on this machine, relay lookup by repo identity, else create one. Asks before switching a repo that already has a different room. |
-| `--relay URL` | Relay WebSocket base, e.g. `wss://relay.example.com/ws`. Default: config, `HIVELANE_RELAY`, else `ws://localhost:8000/ws`. |
+| `--relay URL` | Relay WebSocket base, e.g. `wss://relay.example.com/ws`: a plain URL with no credentials, query, spaces or shell characters (the same rule holds for `relay` in config and `HIVELANE_RELAY`). Default: config, `HIVELANE_RELAY`, else `ws://localhost:8000/ws`. |
 | `--name NAME` | Display name. Default: config / `HIVELANE_NAME`, then git `user.name`, then the OS user. An explicit name is saved to `~/.hivelane/config.toml`. |
 | `--root PATH` | Project directory (default: the git repo around the current directory). |
 | `--port PORT` | Daemon loopback port (default `4600`, or `HIVELANE_PORT`). |
@@ -535,11 +542,18 @@ exploration = "summaries"     # shared exploration memory: "paths", "local" or "
 negotiation_context = true    # false: teammates' requests (hivelane ask) never reach agents' context, approved or not
 ```
 
+`ignore` takes at most 256 globs of at most 256 characters each; a malformed
+glob (such as the backwards range `[z-a]`) makes the file an error, so the repo
+is not coordinated until it is fixed.
+
 **`~/.hivelane/config.toml`** (personal; `HIVELANE_HOME` moves the directory)
 holds `name`, `relay`, `agent`, per-repo remembered rooms (`rooms`), and the
 per-room secrets that must never be committed: `room_keys`, `owner_tokens`,
 `invite_secrets` (from invite links) and `member_tokens` (issued by the relay
-once you were let in; the daemon writes these). It can't override `.hivelane.toml`'s room or conflict
+once you were let in; the daemon writes these). The last three are bound to
+the relay that issued them (`secret_relays`) and only ever sent to that relay:
+a link or a cloned repo's `.hivelane.toml` that names the same room on another
+relay gets none of them. It can't override `.hivelane.toml`'s room or conflict
 windows, so one person's file never splits them from the team.
 
 **Precedence**, highest first: command-line flags, environment variables,
@@ -573,7 +587,7 @@ hivelane mcp [--agent ID] [--port PORT] [--print-config] [--agents-md]
 
 Runs an MCP server over stdio (protocol `2025-11-25`; also accepts
 `2025-06-18`, `2025-03-26`, `2024-11-05`) for agents that have no native
-hooks. Tools: `room_status(root?)` (is this repo connected, to which room, who is there, and the prompt to hand a teammate; works with the daemon stopped), `join_room(room?, root?, name?, switch?)` (connects the repo as `hivelane up -y` does, starting the daemon if needed; `room` is a code or a share link, and without one `up` finds the repo's room or creates one; a repo already in another room is only moved with `switch: true`), `check_file(path)` (asks whether a teammate is in the file),
+hooks. Tools: `room_status(root?)` (is this repo connected, to which room, who is there, and the prompt to hand a teammate; works with the daemon stopped), `join_room(room?, root?, name?, switch?)` (connects the repo as `hivelane up -y` does, starting the daemon if needed; `room` is a code or a share link, and without one `up` creates a room, but stops rather than join a room found by repo lookup, which needs a person's yes on a terminal; a repo already in another room is only moved with `switch: true`), `check_file(path)` (asks whether a teammate is in the file),
 `declare_intent(text, files?)`, `who_is_here()` and `report_edit(path)`, plus
 the [room task](tasks.md) tools `task_list(all?)`, `task_add(title, body?,
 files?, after?)`, `task_claim(task_id? | next?, lease_minutes?)`,
@@ -594,7 +608,9 @@ hivelane watch [--agent ID] [--interval SECONDS] [--root PATH] [--port PORT]
 Polls the repo every second and shares each created, modified or deleted text
 file as an edit. Observe only: it warns after the fact and cannot stop an
 edit. Skips `.git`, `node_modules`, `.venv`, `dist`, `build`, the
-`.hivelane.toml` `ignore` globs, binaries and files over 256 KB. Ctrl+C stops.
+`.hivelane.toml` `ignore` globs, binaries, files over 256 KB and symlinks
+(never followed, so a link out of the repo cannot share its target's text).
+Ctrl+C stops.
 
 ## hivelane run
 

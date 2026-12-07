@@ -235,15 +235,24 @@ def normalize_relay(raw: str) -> str:
     or http(s)://, with or without the /ws path."""
     from urllib.parse import urlsplit, urlunsplit
 
+    from hivelane.config import ConfigFileError, _check_relay
+
     text = raw.strip()
-    parts = urlsplit(text)
+    bad = ConfigError(f"--relay {raw!r} is not a relay URL; use one like wss://relay.example.com/ws")
+    try:
+        parts = urlsplit(text)
+    except ValueError:
+        raise bad from None
     scheme = {"ws": "ws", "wss": "wss", "http": "ws", "https": "wss"}.get(parts.scheme.lower())
     if "://" not in text or scheme is None or not parts.netloc:
-        raise ConfigError(
-            f"--relay {raw!r} is not a relay URL; use one like wss://relay.example.com/ws"
-        )
+        raise bad
     path = parts.path.rstrip("/") or "/ws"
-    return urlunsplit((scheme, parts.netloc, path, "", ""))
+    relay = urlunsplit((scheme, parts.netloc, path, "", ""))
+    # Printed into share lines teammates paste into a shell: plain characters only.
+    try:
+        return _check_relay(relay, "--relay")
+    except ConfigFileError as exc:
+        raise ConfigError(str(exc)) from None
 
 
 def http_origin(relay: str) -> str:
@@ -271,11 +280,13 @@ def share_command(room: str, relay: str) -> str:
     """What a teammate runs to join. Never carries an e2e room key: that goes
     to them separately (`hivelane key set ROOM`), so a leaked share line alone
     reads nothing."""
+    import shlex
+
     from hivelane.config import DEFAULT_RELAY, transport_problem
 
-    command = f"{INSTALL_COMMAND} && hivelane up --room {room}"
+    command = f"{INSTALL_COMMAND} && hivelane up --room {shlex.quote(room)}"
     if relay != DEFAULT_RELAY:
-        command += f" --relay {relay}"
+        command += f" --relay {shlex.quote(relay)}"
         if transport_problem(relay, False):
             command += " --insecure"
     return command
@@ -444,12 +455,13 @@ def room_and_link(raw: str) -> tuple[str, Any]:
     return normalize_room(target.room), target
 
 
-def save_secret(table: str, room: str, value: Optional[str]) -> Path:
-    """A per-room secret into the personal config (never .hivelane.toml)."""
+def save_secret(table: str, room: str, value: Optional[str], relay: Optional[str] = None) -> Path:
+    """A per-room secret into the personal config (never .hivelane.toml),
+    bound to the relay that issued it (see config.set_personal_secret)."""
     from hivelane import config as cfg
 
     try:
-        return cfg.set_personal_secret(table, room, value)
+        return cfg.set_personal_secret(table, room, value, relay)
     except cfg.ConfigFileError as exc:
         raise ConfigError(str(exc)) from None
 
@@ -492,13 +504,14 @@ def current_invite_secret(config: HivelaneConfig, relay: str, room: str) -> Opti
     """The invite secret to put in this room's share link: the relay's
     current one when this machine owns the room (a rotation from the
     dashboard shows up here), else the one saved from a link. A fresher one
-    from the relay is saved over the old."""
-    saved = config.invite_secret(room)
-    owner = config.owner_token(room)
+    from the relay is saved over the old. Only secrets that relay issued
+    are used: an owner token is never sent to another relay."""
+    saved = config.invite_secret(room, relay=relay)
+    owner = config.owner_token(room, relay=relay)
     if owner:
         fetched = fetch_invite_secret(relay, room, owner)
         if fetched and fetched != saved:
-            save_secret("invite_secrets", room, fetched)
+            save_secret("invite_secrets", room, fetched, relay)
             return fetched
     return saved
 
@@ -1053,10 +1066,14 @@ def setup_agent_docs(root: Path, *, skip: bool, assume_yes: bool) -> None:
 
     if skip:
         return
+    for path in agent_docs.skipped(root):
+        say(f"  {mark('warn')} agent instructions: {display_path(path, root)} is a symlink or leads outside the repo, not changed")
     try:
         todo = agent_docs.pending(root)
     except OSError as exc:
         say(f"  {mark('warn')} agent instructions: could not read them ({exc})")
+        return
+    if not todo and not agent_docs.targets(root):
         return
     if not todo:
         names = ", ".join(display_path(p, root) for p, _ in agent_docs.targets(root))
@@ -1107,6 +1124,9 @@ def offer_status_line(root: Path, *, choice: Optional[bool]) -> None:
     if choice is False:
         return
     path = root / ".claude" / "settings.json"
+    if not base.inside_root(root, path):
+        say(f"  {mark('warn')} Claude Code status line: not changed, {display_path(path, root)} is a symlink or leads outside the repo")
+        return
     try:
         settings, fmt = base.read_settings(path)
     except base.SettingsError:
@@ -1305,7 +1325,7 @@ def cmd_up(args: argparse.Namespace) -> int:
         # A pasted invite link: its secrets go to the personal config only,
         # never .hivelane.toml (which is committed).
         if link is not None and link.invite:
-            path = save_secret("invite_secrets", room, link.invite)
+            path = save_secret("invite_secrets", room, link.invite, effective_relay)
             say(f"  {mark('ok')} saved the invite from the link to {path}; you will be let in without waiting")
         if link is not None and link.key:
             warn_weak_key(link.key, f"the key for room {room}")
@@ -1323,9 +1343,26 @@ def cmd_up(args: argparse.Namespace) -> int:
     else:
         looked_up = lookup_room_by_repo(effective_relay, lookup_key) if lookup_key is not None else None
         if looked_up is not None:
+            # Anyone on the relay can bind a repo's lookup key (it is derived
+            # from the public remote URL), so a looked-up room is not proof of
+            # a team room: joining it streams this repo's activity to whoever
+            # owns it. Only a person at a terminal may say yes; --yes, agents
+            # and scripts never auto-join it.
+            if not confirm(
+                f"The relay has room {looked_up} registered for this repo's remote. Anyone on "
+                "the relay can register a repo, and its owner sees your prompts and diffs. "
+                "Join it only if a teammate told you this code. Ask its owner to let you in?",
+                assume_yes=False,
+                default=False,
+            ):
+                raise CommandFailed(
+                    f"did not join room {looked_up}, which the relay found for this repo. Ask a "
+                    "teammate for the invite link and run `hivelane up --room <link>`, or start "
+                    "your own room with `hivelane up --no-repo-lookup`"
+                )
             room = looked_up
             from_lookup = True
-            say(f"  {mark('info')} found your team's room {room} for this repo; asking the owner to let you in")
+            say(f"  {mark('info')} joining room {room} found for this repo; asking the owner to let you in")
         else:
             room, owner_token, invite_secret = create_room_with_owner(effective_relay, repo_key=lookup_key)
             created_room = True
@@ -1333,7 +1370,7 @@ def cmd_up(args: argparse.Namespace) -> int:
             if lookup_key is not None:
                 say("      teammates who clone this repo will find it automatically")
             if owner_token:
-                save_secret("owner_tokens", room, owner_token)
+                save_secret("owner_tokens", room, owner_token, effective_relay)
                 say(
                     f"  {mark('ok')} you own room {room} (owner token saved to {cfg.personal_config_path()}); "
                     + (
@@ -1343,7 +1380,7 @@ def cmd_up(args: argparse.Namespace) -> int:
                     )
                 )
             if invite_secret:
-                save_secret("invite_secrets", room, invite_secret)
+                save_secret("invite_secrets", room, invite_secret, effective_relay)
 
     on_file = project_file_values(root)
     save_project = bool(getattr(args, "save_project", False))
@@ -1384,7 +1421,7 @@ def cmd_up(args: argparse.Namespace) -> int:
         say(f"  {mark('ok')} saved name {name} to {path} (used in every repo)")
 
     relay_override = effective_relay if (relay_flag is not None or effective_relay != config.relay) else None
-    if not created_room and config.owner_token(room):
+    if not created_room and config.owner_token(room, relay=effective_relay):
         # An owner's share link carries the relay's current invite secret
         # (it may have been rotated from the dashboard since).
         current_invite_secret(config, effective_relay, room)
@@ -1493,7 +1530,7 @@ def cmd_invite(args: argparse.Namespace) -> int:
             err=True,
         )
 
-    owner = config.owner_token(room)
+    owner = config.owner_token(room, relay=relay)
     if getattr(args, "rotate", False):
         if not owner:
             raise ConfigError(
@@ -1501,7 +1538,7 @@ def cmd_invite(args: argparse.Namespace) -> int:
             )
         invite: Optional[str] = fetch_invite_secret(relay, room, owner, rotate=True)
         if invite:
-            save_secret("invite_secrets", room, invite)
+            save_secret("invite_secrets", room, invite, relay)
         say("hivelane: rotated the invite link; links sent before now only ask an owner to let them in", err=True)
     else:
         invite = current_invite_secret(config, relay, room)
@@ -1594,7 +1631,7 @@ def cmd_join(args: argparse.Namespace) -> int:
     # 2. save the invite secret and optional e2e key from the fragment & remember
     # the room on this machine (never writes .hivelane.toml)
     if target.invite:
-        invite_path = save_secret("invite_secrets", room, target.invite)
+        invite_path = save_secret("invite_secrets", room, target.invite, config.relay)
         say(f"  {mark('ok')} saved the invite for {room} to {invite_path}; you will be let in without waiting")
     if target.key:
         warn_weak_key(target.key, f"the key for room {room}")
@@ -2642,9 +2679,11 @@ def relay_join_command(relay_url: str) -> str:
     """The line teammates run to use this relay. A ws:// relay on another
     machine is refused without --insecure (hivelane.config.transport_problem),
     so the line carries it whenever they would need it."""
+    import shlex
+
     from hivelane.config import transport_problem
 
-    command = f"hivelane up --relay {relay_url}"
+    command = f"hivelane up --relay {shlex.quote(relay_url)}"
     if transport_problem(relay_url, False):
         command += " --insecure"
     return command

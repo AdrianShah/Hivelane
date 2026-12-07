@@ -6,7 +6,9 @@ person and per machine: display name, a private relay, remembered rooms per
 repo (`rooms`), and the secrets that must never be committed: e2e room keys
 (`room_keys`), room owner tokens (`owner_tokens`), invite-link secrets
 (`invite_secrets`) and the member tokens a relay issues once someone is let in
-(`member_tokens`), kept owner-only (0600).
+(`member_tokens`), kept owner-only (0600). Each of the last three is bound to
+the relay that issued it (`secret_relays`) and is only ever handed to that
+relay, so a share link or a cloned repo naming another relay gets none of them.
 Precedence, highest first: explicit overrides (CLI flags) > environment >
 personal file > project file > defaults, except `room`, the windows, `e2e` and
 `history_hours`, which the project file owns when present so one person's
@@ -25,6 +27,8 @@ import tomllib
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Optional
+
+from hivelane.ignore import IgnoreRules
 
 PROJECT_FILE = ".hivelane.toml"
 DEFAULT_RELAY = "ws://localhost:8000/ws"
@@ -80,16 +84,27 @@ _PERSONAL_KEYS = (
     "owner_tokens",
     "invite_secrets",
     "member_tokens",
+    "secret_relays",
     "rooms",
     "trust",
 )
 # Secrets: personal file only. One found in the committed project file has
 # already leaked to everyone with the repo, so it is an error, not ignored.
 _SECRET_TABLES = ("room_keys", "owner_tokens", "invite_secrets", "member_tokens")
+# The secrets presented to a relay. Each is bound to the relay that issued it
+# (personal `secret_relays`, table -> ROOM -> relay URL) and never handed to
+# another: a room code is public, so a link or a project file that names a
+# known room on some other relay must not receive this room's credentials.
+# room_keys never leave the machine and are not bound.
+_RELAY_BOUND_TABLES = ("owner_tokens", "invite_secrets", "member_tokens")
 
 # A room code ends up in the relay's WebSocket path, so keep it path-safe.
 _ROOM_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _RELAY_SCHEMES = ("ws://", "wss://")
+# A relay URL is printed into copy-paste shell lines and links, so its host
+# and path keep to plain URL characters: no userinfo, query, fragment,
+# whitespace, quotes, `$`, `;` or `(` (mirrors frontend/src/relayUrl.ts).
+_PLAIN_RELAY_RE = re.compile(r"^wss?://[A-Za-z0-9.:\[\]-]+(?:/[A-Za-z0-9._~/-]*)?$")
 
 
 # How shell commands are checked (hivelane/shell_watch.py): "warn" before a
@@ -161,6 +176,13 @@ class HivelaneConfig:
     # the relay issued after this machine was let in, per room.
     invite_secrets: tuple[tuple[str, str], ...] = ()
     member_tokens: tuple[tuple[str, str], ...] = ()
+    # Which relay issued each of those: ((table, ROOM, relay), ...).
+    secret_relays: tuple[tuple[str, str, str], ...] = ()
+    # Relays this person chose (personal-file relay, HIVELANE_RELAY) and the
+    # (ROOM, relay) pairs remembered per repo: where a secret saved before
+    # secret_relays existed may still go. Never from the project file.
+    own_relays: tuple[str, ...] = ()
+    remembered_relays: tuple[tuple[str, str], ...] = ()
     # Directory holding the project file, or None when there is none.
     root: Optional[Path] = None
     # Which files contributed, for `hivelane doctor`.
@@ -206,18 +228,45 @@ class HivelaneConfig:
             return value, f"{personal_config_path()} (room_keys)"
         return None
 
-    def owner_token(self, room: Optional[str] = None) -> Optional[str]:
-        """The owner token `hivelane up` stored when it created room."""
-        return _lookup(self.owner_tokens, room or self.room)
+    def owner_token(self, room: Optional[str] = None, relay: Optional[str] = None) -> Optional[str]:
+        """The owner token `hivelane up` stored when it created room, if it
+        was issued by relay (default: this config's relay)."""
+        return self._bound_secret("owner_tokens", self.owner_tokens, room, relay)
 
-    def invite_secret(self, room: Optional[str] = None) -> Optional[str]:
+    def invite_secret(self, room: Optional[str] = None, relay: Optional[str] = None) -> Optional[str]:
         """The invite secret from the share link this machine joined with
-        (or that `hivelane up` got back when it created room)."""
-        return _lookup(self.invite_secrets, room or self.room)
+        (or that `hivelane up` got back when it created room), if it belongs
+        to relay (default: this config's relay)."""
+        return self._bound_secret("invite_secrets", self.invite_secrets, room, relay)
 
-    def member_token(self, room: Optional[str] = None) -> Optional[str]:
-        """The member token the relay issued once this machine was let in."""
-        return _lookup(self.member_tokens, room or self.room)
+    def member_token(self, room: Optional[str] = None, relay: Optional[str] = None) -> Optional[str]:
+        """The member token the relay issued once this machine was let in,
+        if relay (default: this config's relay) is the one that issued it."""
+        return self._bound_secret("member_tokens", self.member_tokens, room, relay)
+
+    def _bound_secret(
+        self,
+        table: str,
+        pairs: tuple[tuple[str, str], ...],
+        room: Optional[str],
+        relay: Optional[str],
+    ) -> Optional[str]:
+        """`table`'s secret for room, only when it may be presented to relay:
+        the relay it is bound to, or, for an entry saved before bindings
+        existed, a relay this person chose themselves (never one a link or a
+        project file named)."""
+        code = room or self.room
+        value = _lookup(pairs, code)
+        if value is None:
+            return None
+        target = relay_origin(relay or self.relay)
+        wanted = canonical_room(code or "")
+        bound = [r for t, c, r in self.secret_relays if t == table and canonical_room(c) == wanted]
+        if bound:
+            return value if relay_origin(bound[0]) == target else None
+        trusted = {DEFAULT_RELAY, *self.own_relays}
+        trusted.update(r for c, r in self.remembered_relays if canonical_room(c) == wanted)
+        return value if target in {relay_origin(r) for r in trusted} else None
 
 
 # Mirrors hivelane.crypto.normalize_room (the relay's rule): whitespace and
@@ -229,6 +278,34 @@ def canonical_room(room: str) -> str:
     """`k7q2-xm9p`, ` K7Q2 XM9P ` and `K7Q2XM9P` are one relay room, so
     they must find one `room_keys` / `owner_tokens` entry."""
     return _ROOM_SEPARATORS.sub("", room or "").upper()
+
+
+_DEFAULT_PORTS = {"ws": 80, "wss": 443}
+
+
+def relay_origin(relay: Optional[str]) -> str:
+    """Where a relay's secrets go, for comparing two relay URLs: scheme
+    (http(s) read as ws(s)), lower-case host, non-default port and path
+    without a trailing `/ws`. `wss://R.example:443/ws/` and
+    `https://r.example` are one relay; ws:// and wss:// are not."""
+    from urllib.parse import urlsplit
+
+    text = (relay or "").strip()
+    try:
+        parts = urlsplit(text)
+        port = parts.port
+    except ValueError:
+        return text
+    scheme = {"http": "ws", "https": "wss"}.get(parts.scheme.lower(), parts.scheme.lower())
+    host = (parts.hostname or "").lower()
+    if ":" in host:
+        host = f"[{host}]"
+    if port is not None and port != _DEFAULT_PORTS.get(scheme):
+        host = f"{host}:{port}"
+    path = parts.path.rstrip("/")
+    if path.endswith("/ws"):
+        path = path[: -len("/ws")]
+    return f"{scheme}://{host}{path.rstrip('/')}"
 
 
 def _lookup(pairs: tuple[tuple[str, str], ...], room: Optional[str]) -> Optional[str]:
@@ -331,6 +408,11 @@ def _check_relay(value: str, source: str) -> str:
         raise ConfigFileError(
             f"{source}: relay must be a ws:// or wss:// URL (got {value!r})"
         )
+    if not _PLAIN_RELAY_RE.fullmatch(value):
+        raise ConfigFileError(
+            f"{source}: relay must be a plain ws:// or wss:// URL with no credentials, "
+            f"query, spaces or shell characters (got {value!r})"
+        )
     return value
 
 
@@ -354,6 +436,24 @@ def _secret_table(data: dict[str, Any], key: str, path: Path) -> tuple[tuple[str
             raise ConfigFileError(f"{path}: {key}.{room} must be a non-empty string")
         pairs.append((room.strip().upper(), value.strip()))
     return tuple(pairs)
+
+
+def _secret_relays_table(data: dict[str, Any], path: Path) -> tuple[tuple[str, str, str], ...]:
+    table = data["secret_relays"]
+    shape = f'{path}: secret_relays must be a table of TABLE = {{ ROOM = "relay URL" }}'
+    if not isinstance(table, dict):
+        raise ConfigFileError(shape)
+    bound: list[tuple[str, str, str]] = []
+    for name, rooms in table.items():
+        if name not in _RELAY_BOUND_TABLES or not isinstance(rooms, dict):
+            raise ConfigFileError(shape)
+        for room, relay in rooms.items():
+            if not isinstance(room, str) or not _ROOM_RE.match(room.strip()):
+                raise ConfigFileError(f"{path}: secret_relays.{name} has a key that is not a room code ({room!r})")
+            if not isinstance(relay, str) or not relay.strip():
+                raise ConfigFileError(f"{path}: secret_relays.{name}.{room} must be a relay URL")
+            bound.append((name, canonical_room(room), _check_relay(relay.strip(), f"{path}: secret_relays")))
+    return tuple(bound)
 
 
 def _rooms_table(data: dict[str, Any], path: Path) -> dict[str, tuple[str, str]]:
@@ -423,7 +523,12 @@ def _apply(base: dict[str, Any], data: dict[str, Any], path: Path, *, project: b
         ignore = data["ignore"]
         if not isinstance(ignore, list) or not all(isinstance(g, str) for g in ignore):
             raise ConfigFileError(f"{path}: ignore must be a list of glob strings")
-        base["ignore"] = tuple(base.get("ignore", ())) + tuple(ignore)
+        combined = tuple(base.get("ignore", ())) + tuple(ignore)
+        try:
+            IgnoreRules(combined)  # bounded and well-formed, or no config at all
+        except ValueError as exc:
+            raise ConfigFileError(f"{path}: invalid ignore: {exc}") from None
+        base["ignore"] = combined
     if "share_diffs" in data:
         if not isinstance(data["share_diffs"], bool):
             raise ConfigFileError(f"{path}: share_diffs must be true or false")
@@ -496,16 +601,22 @@ def _apply(base: dict[str, Any], data: dict[str, Any], path: Path, *, project: b
             raise ConfigFileError(f"{path}: redact_patterns must be a list of regular expressions")
         from hivelane.redact import validate_patterns
 
-        problem = validate_patterns(patterns)
+        # Once each: the personal file repeats a project pattern to confirm it.
+        combined = tuple(dict.fromkeys((*base.get("redact_patterns", ()), *patterns)))
+        problem = validate_patterns(combined)
         if problem:
             raise ConfigFileError(f"{path}: redact_patterns: {problem}")
-        base["redact_patterns"] = tuple(base.get("redact_patterns", ())) + tuple(patterns)
+        base["redact_patterns"] = combined
     if not project:
         for key in _SECRET_TABLES:
             if key in data:
                 base[key] = _secret_table(data, key, path)
+        if "secret_relays" in data:
+            base["secret_relays"] = _secret_relays_table(data, path)
+        if "relay" in data:
+            base["own_relays"] = (*base.get("own_relays", ()), str(data["relay"]).strip())
         if "rooms" in data:
-            _rooms_table(data, path)
+            base["remembered_relays"] = tuple(_rooms_table(data, path).values())
 
 
 def load_config(
@@ -532,6 +643,7 @@ def load_config(
 
     if os.environ.get(RELAY_ENV, "").strip():
         values["relay"] = _check_relay(os.environ[RELAY_ENV].strip(), RELAY_ENV)
+        values["own_relays"] = (*values.get("own_relays", ()), values["relay"])
     if os.environ.get(NAME_ENV, "").strip():
         values["name"] = os.environ[NAME_ENV].strip()
 
@@ -564,8 +676,11 @@ def unconfirmed_project_optouts(config: HivelaneConfig) -> list[str]:
     choice, honoured when the developer runs `hivelane up` in that repo. The
     daemon also adopts repos on its own, though, and a cloned repo's file is
     untrusted: these opt-outs would let it send plaintext, unredacted diffs to
-    a relay it names. Returns the ones the personal config does not also set,
-    so auto-adoption can refuse them.
+    a relay it names. Its `redact_patterns` are regexes the daemon runs on a
+    backtracking engine over every prompt and diff, so a hostile one could
+    stall the daemon for every repo. Returns the ones the personal config does
+    not also set (for patterns: list each one), so auto-adoption can refuse
+    them.
     """
     if config.root is None:
         return []
@@ -580,6 +695,10 @@ def unconfirmed_project_optouts(config: HivelaneConfig) -> list[str]:
         found.append("insecure = true")
     if project_data.get("redact") is False and personal_data.get("redact") is not False:
         found.append("redact = false")
+    patterns = project_data.get("redact_patterns")
+    confirmed = personal_data.get("redact_patterns")
+    if patterns and not (isinstance(confirmed, list) and set(patterns) <= set(confirmed)):
+        found.append("redact_patterns")
     return found
 
 _BASIC_ESCAPES = {
@@ -743,16 +862,21 @@ def personal_values() -> dict[str, Any]:
     return _read_toml(path)
 
 
-def set_personal_secret(table: str, room: str, value: Optional[str]) -> Path:
+def set_personal_secret(
+    table: str, room: str, value: Optional[str], relay: Optional[str] = None
+) -> Path:
     """Set (or with None remove) `table`.ROOM in the personal file, keeping
     the table's other rooms. table is one of _SECRET_TABLES: "room_keys",
-    "owner_tokens", "invite_secrets" or "member_tokens"."""
+    "owner_tokens", "invite_secrets" or "member_tokens". For the last three,
+    relay is the relay that issued the secret: it is recorded in
+    secret_relays and the secret is only ever presented to that relay."""
     if table not in _SECRET_TABLES:
         raise ValueError(f"not a secret table: {table!r}")
     if not _ROOM_RE.match(room.strip()):
         raise ConfigFileError(f"{room!r} is not a room code")
     code = canonical_room(room)
-    current = personal_values().get(table) or {}
+    data = personal_values()
+    current = data.get(table) or {}
     if not isinstance(current, dict):
         raise ConfigFileError(f"{personal_config_path()}: {table} must be a table")
     merged = {canonical_room(str(k)): v for k, v in current.items()}
@@ -760,7 +884,26 @@ def set_personal_secret(table: str, room: str, value: Optional[str]) -> Path:
         merged.pop(code, None)
     else:
         merged[code] = value
-    return write_personal_config(**{table: merged})
+    updates: dict[str, Any] = {table: merged}
+    if table in _RELAY_BOUND_TABLES:
+        bindings = data.get("secret_relays") or {}
+        if not isinstance(bindings, dict):
+            raise ConfigFileError(f"{personal_config_path()}: secret_relays must be a table")
+        nested = {
+            str(name): {canonical_room(str(k)): v for k, v in rooms.items()}
+            for name, rooms in bindings.items()
+            if isinstance(rooms, dict)
+        }
+        rooms = nested.setdefault(table, {})
+        if value is not None and relay:
+            rooms[code] = _check_relay(relay.strip(), "relay")
+        else:
+            # A secret saved without its relay must not inherit the old one's.
+            rooms.pop(code, None)
+        kept = {name: rooms for name, rooms in nested.items() if rooms}
+        if kept or "secret_relays" in data:
+            updates["secret_relays"] = kept
+    return write_personal_config(**updates)
 
 
 def remembered_room(repo_id: str) -> Optional[tuple[str, str]]:

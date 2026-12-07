@@ -420,9 +420,22 @@ NESTED_SEARCH_DIRS = 400
 def find_nested_project_file(cwd: str) -> Optional[str]:
     """A .hivelane.toml up to NESTED_SEARCH_DEPTH folders *below* cwd, when
     exactly one is found: an agent started a folder above its repo. Bounded
-    and only run when the daemon is down, so cheap enough for the hook."""
+    and only run when the daemon is down, so cheap enough for the hook.
+    None for a cwd inside a git repository: that repository owns it, and the
+    daemon would not route its events to a project nested below."""
     if not cwd:
         return None
+    try:
+        current = os.path.abspath(cwd)
+    except (OSError, ValueError):
+        return None
+    while True:
+        if os.path.exists(os.path.join(current, ".git")):
+            return None
+        parent = os.path.dirname(current)
+        if parent == current:
+            break
+        current = parent
     found: list[str] = []
     frontier = [cwd]
     visited = 0

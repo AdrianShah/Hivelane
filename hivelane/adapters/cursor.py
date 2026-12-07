@@ -419,10 +419,10 @@ class CursorAdapter(base.JsonHooksAdapter):
         return base.PROCEED
 
     def install(self, scope: str, root: Any = None) -> list[str]:
-        return install_hooks(self.settings_path(scope, root), self.hook_settings())
+        return install_hooks(self.writable_settings_path(scope, root), self.hook_settings())
 
     def uninstall(self, scope: str, root: Any = None) -> list[str]:
-        return uninstall_hooks(self.settings_path(scope, root))
+        return uninstall_hooks(self.writable_settings_path(scope, root))
 
     def is_installed(self, scope: str, root: Any = None) -> bool:
         return hooks_installed(self.settings_path(scope, root), tuple(self.hook_settings()))

@@ -367,6 +367,17 @@ async def sweep(room: Any, now: Optional[float] = None) -> None:
         await notify(room, thread)
 
 
+def expire_departed(room: Any) -> list[NegotiationThread]:
+    """Expire, at once, the open threads of members no longer in the room.
+    Call right after remove_member and before any await, so a joiner who
+    re-takes the freed name cannot answer the departed member's threads;
+    then notify() each returned thread."""
+    board: NegotiationBoard = room.negotiations
+    if not board:
+        return []
+    return board.sweep(time.time(), room.is_active)
+
+
 def ensure_sweeper(room: Any) -> None:
     """Expire threads once a second while there are any."""
     board: NegotiationBoard = room.negotiations
@@ -419,6 +430,9 @@ async def handle(room: Any, socket: "WebSocket", user_id: str, raw: dict) -> Non
             thread = board.answer(
                 message.thread_id, user_id, outcome, now, text=text, e2e=message.e2e
             )
+            # Bound as of this answer, not the ask: the name may since have
+            # been freed and re-taken by an unbound joiner.
+            thread.to_bound = room.is_name_bound(user_id)
             if message.op == "yield":
                 position = room.yield_file(
                     thread.repo_id, thread.file_path, user_id, thread.from_user, now, e2e=thread.e2e
@@ -428,6 +442,7 @@ async def handle(room: Any, socket: "WebSocket", user_id: str, raw: dict) -> Non
             thread = board.decline(message.thread_id, user_id, now)
         else:  # cancel
             thread = board.cancel(message.thread_id, user_id, now)
+            thread.from_bound = room.is_name_bound(user_id)
     except NegotiationError as refusal:
         reply.ok = False
         reply.reason = refusal.reason

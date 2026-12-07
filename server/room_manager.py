@@ -21,16 +21,16 @@ try:
     from . import config
     from .directory import RoomDirectory, RoomRoute, build_room_directory
     from .models import RoomSettings
-    from .room import Room, hash_owner_token, settings_problem
-    from .store import ROOM_TTL_SECONDS, RoomStore, build_room_store
+    from .room import MAX_OWNER_NAMES, Room, hash_owner_token, settings_problem
+    from .store import ROOM_TTL_SECONDS, RoomStore, StoreReadError, build_room_store
 except ImportError:  # Render rootDir=server
     if __package__:  # imported as server.*: a real missing dependency, not the flat tree
         raise
     import config  # type: ignore[no-redef]
     from directory import RoomDirectory, RoomRoute, build_room_directory
     from models import RoomSettings
-    from room import Room, hash_owner_token, settings_problem
-    from store import ROOM_TTL_SECONDS, RoomStore, build_room_store  # type: ignore[no-redef]
+    from room import MAX_OWNER_NAMES, Room, hash_owner_token, settings_problem
+    from store import ROOM_TTL_SECONDS, RoomStore, StoreReadError, build_room_store  # type: ignore[no-redef]
 
 log = logging.getLogger(__name__)
 
@@ -52,6 +52,14 @@ _PLAUSIBLE_CODE = re.compile(rf"[A-Z0-9]{{{MIN_CODE_LENGTH},{MAX_CODE_LENGTH}}}"
 # Repo lookup keys are SHA-256 hex digests derived from the repo id so the raw
 # remote URL never leaves the client.
 REPO_KEY_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+class CreatorRoomLimitError(RuntimeError):
+    """The creator already holds MAX_ROOMS_PER_CREATOR live rooms here."""
+
+    def __init__(self, limit: int) -> None:
+        super().__init__(f"Too many open rooms from this address ({limit})")
+        self.limit = limit
 
 
 class RepoAlreadyBoundError(RuntimeError):
@@ -84,11 +92,18 @@ def is_plausible_repo_key(raw: str) -> Optional[str]:
 MAX_MEMBERS = config.MAX_MEMBERS
 MAX_SPECTATORS = config.MAX_SPECTATORS
 MAX_ROOMS = config.MAX_ROOMS
+# Live rooms one creator (POST /rooms caller's rate-limit key) holds at once
+# when MAX_ROOMS is set (HIVELANE_MAX_ROOMS_PER_CREATOR, 0 = unlimited). The
+# unclaimed TTL below stops applying once the creator joins its own room, so
+# this is what keeps one address from holding HIVELANE_MAX_ROOMS for as long
+# as it stays joined. A relay with no room cap has no shared budget to hold.
+MAX_ROOMS_PER_CREATOR = config.MAX_ROOMS_PER_CREATOR
 
 # A room created by POST /rooms that nobody joins within this long is evicted,
 # code and all: otherwise a script could hold HIVELANE_MAX_ROOMS (or grow an
 # unlimited relay) for the store's week-long TTL. Once anyone has joined, the
-# room follows the normal empty-room grace instead.
+# room follows the normal empty-room grace instead, and the creator's share of
+# live rooms is bounded by MAX_ROOMS_PER_CREATOR.
 # HIVELANE_UNCLAIMED_ROOM_TTL_SECONDS; 0 disables the eviction.
 def _ttl_from_env(name: str, default: float) -> float:
     raw = (os.environ.get(name) or "").strip()
@@ -166,6 +181,62 @@ def _settings_from_store(room_id: str, stored: Optional[dict]) -> Optional[RoomS
     return settings
 
 
+# Access record fields that change together; a copy that changed one of a
+# group wins the whole group in merge_access.
+_ACCESS_FIELD_GROUPS = (("owner_hash",), ("require_approval",), ("invite_hash", "invite_wrap"))
+
+
+def merge_access(
+    base: Optional[dict], current: dict, stored: Optional[dict]
+) -> dict[str, Any]:
+    """Three-way merge of a room's access record. `stored` is what the store
+    holds now (another relay instance may have written it), `base` what this
+    copy last loaded or saved, `current` this copy's record. Only what this
+    copy changed since `base` overrides the store, so a stale copy can never
+    undo a rotation or revocation made elsewhere. No stored record (unknown
+    code, unreadable store): `current` as it is."""
+    if not isinstance(stored, dict):
+        return dict(current)
+    base = base if isinstance(base, dict) else {}
+    merged: dict[str, Any] = {}
+    for group in _ACCESS_FIELD_GROUPS:
+        changed = any(current.get(key) != base.get(key) for key in group)
+        source = current if changed else stored
+        for key in group:
+            if key in source:
+                merged[key] = source[key]
+
+    def members_of(record: dict) -> dict[str, Any]:
+        members = record.get("members")
+        return dict(members) if isinstance(members, dict) else {}
+
+    base_members, current_members = members_of(base), members_of(current)
+    members = members_of(stored)
+    for member_id in base_members:
+        if member_id not in current_members:
+            members.pop(member_id, None)  # revoked (or trimmed) here
+    for member_id, grant in current_members.items():
+        if member_id not in base_members:
+            members[member_id] = grant  # issued here
+        elif grant != base_members[member_id] and member_id in members:
+            # renamed here (name, bound_name: the whole grant); never
+            # revives a revoked one
+            members[member_id] = grant
+    if members:
+        merged["members"] = members
+
+    def owner_names_of(record: dict) -> list[str]:
+        names = record.get("owner_names")
+        return [n for n in names if isinstance(n, str) and n] if isinstance(names, list) else []
+
+    base_names, current_names = owner_names_of(base), owner_names_of(current)
+    owner_names = [n for n in owner_names_of(stored) if n in current_names or n not in base_names]
+    owner_names += [n for n in current_names if n not in base_names and n not in owner_names]
+    if owner_names:
+        merged["owner_names"] = owner_names[-MAX_OWNER_NAMES:]
+    return merged
+
+
 def _set_lifetime(room: Room, created_at: float) -> None:
     """A room code works for ROOM_TTL_SECONDS from its creation (the store
     forgets it after that): what the dashboard shows as the room's expiry."""
@@ -201,17 +272,27 @@ class RoomManager:
         # Called with a room code when its live state is evicted (main.py
         # registers the webhook cache's forget()). One that raises is logged.
         self.evict_listeners: list[Callable[[str], None]] = []
+        # Live rooms each creator made, by the creator key create_room was
+        # given, and the reverse map, so eviction gives the slot back.
+        self._held_by: dict[str, set[str]] = {}
+        self._creator_of: dict[str, str] = {}
 
     def create_room(
         self,
         settings: Optional[RoomSettings] = None,
         *,
         repo_key: Optional[str] = None,
+        creator: Optional[str] = None,
     ) -> str:
         """Generate a fresh room code and register an empty Room under it.
 
         settings, when given, must already be valid (see settings_problem);
         POST /rooms checks them so a bad request is a 422, not a silent default.
+
+        creator, when given, identifies who asked (POST /rooms passes the
+        caller's rate-limit key). With MAX_ROOMS set it may hold
+        MAX_ROOMS_PER_CREATOR live rooms at once, and CreatorRoomLimitError
+        refuses one more until one of them is evicted.
         """
         problem = None if settings is None else settings_problem(settings)
         if problem is not None:
@@ -228,6 +309,13 @@ class RoomManager:
         # cap (the default) the store is not counted at all.
         if MAX_ROOMS > 0 and max(len(self._rooms), self._store.count()) >= MAX_ROOMS:
             raise RuntimeError(f"Maximum number of rooms reached ({MAX_ROOMS})")
+        if (
+            creator is not None
+            and MAX_ROOMS > 0
+            and MAX_ROOMS_PER_CREATOR > 0
+            and len(self._held_by.get(creator, ())) >= MAX_ROOMS_PER_CREATOR
+        ):
+            raise CreatorRoomLimitError(MAX_ROOMS_PER_CREATOR)
         for _ in range(10):  # collisions are astronomically unlikely; bound retries anyway
             room_id = _generate_code()
             if room_id not in self._rooms and not self._store.exists(room_id):
@@ -247,6 +335,9 @@ class RoomManager:
                         raise RepoAlreadyBoundError(existing)
                     room.set_repo_key(normalized_key)
                 self._rooms[room_id] = room
+                if creator is not None:
+                    self._held_by.setdefault(creator, set()).add(room_id)
+                    self._creator_of[room_id] = creator
                 log.info(
                     "Room %s created (%d room(s) live)", redact_code(room_id), len(self._rooms)
                 )
@@ -266,6 +357,9 @@ class RoomManager:
         normalized = normalize_room_code(room_id)
         room = self._rooms.get(normalized)
         if room is not None:
+            # Another relay instance sharing the store may have rotated the
+            # invite or revoked a member since this copy loaded its access.
+            self.sync_access(normalized, room)
             return room
         if not is_plausible_code(normalized):
             return None
@@ -339,8 +433,26 @@ class RoomManager:
         self._store.set_settings(normalize_room_code(room_id), settings.model_dump())
 
     def save_access(self, room_id: str, room: Room) -> None:
-        """Persist a room's owner-token hash and join policy (never the token)."""
-        self._store.set_access(normalize_room_code(room_id), room.access_record())
+        """Persist a room's owner-token hash and join policy (never the token),
+        merged with what the store holds so only this copy's own changes land."""
+        self.sync_access(room_id, room, write=True)
+
+    def sync_access(self, room_id: str, room: Room, *, write: bool = False) -> None:
+        """Bring a live room's access up to date with the store, keeping the
+        changes this copy made since it last synced (merge_access), and with
+        write=True persist the result. The store is the source of truth when
+        several relay instances share it: each holds its own Room copy."""
+        normalized = normalize_room_code(room_id)
+        try:
+            stored = self._store.get_access(normalized)
+        except StoreReadError:
+            # Keep serving from memory; a save still writes this copy's record.
+            log.warning("Could not refresh access for room %s", redact_code(normalized))
+            stored = None
+        merged = merge_access(room.access_base, room.access_record(), stored)
+        if write:
+            self._store.set_access(normalized, merged)
+        room.load_access(merged)
 
     def find_by_repo_key(self, raw_key: str) -> Optional[str]:
         """Look up the unexpired room bound to `raw_key`, or None."""
@@ -430,6 +542,7 @@ class RoomManager:
         room = self._rooms.get(normalized)
         if room is not None and room.is_empty:
             del self._rooms[normalized]
+            self._release_creator_slot(normalized)
             timer = self._cleanup_timers.pop(normalized, None)
             if timer is not None:
                 timer.cancel()
@@ -459,6 +572,16 @@ class RoomManager:
                 redact_code(normalized),
                 len(self._rooms),
             )
+
+    def _release_creator_slot(self, room_id: str) -> None:
+        creator = self._creator_of.pop(room_id, None)
+        if creator is None:
+            return
+        held = self._held_by.get(creator)
+        if held is not None:
+            held.discard(room_id)
+            if not held:
+                del self._held_by[creator]
 
     # --- which instance serves a room (see directory.py) ---------------------
 

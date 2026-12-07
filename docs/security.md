@@ -166,7 +166,7 @@ Limits and edge cases:
   token, are never held.
 - If the requested name was taken while the joiner waited, it gets
   `name_rejected` after approval and joins again under another name (which
-  needs approval again).
+  needs approval again: an approval covers only the name the owner saw).
 - `join_decision` and `room_policy` from a socket that is not an owner are
   ignored.
 
@@ -204,6 +204,15 @@ remote URL can compute the same lookup key) — the relay enforces approval
   Teammates sent the invite link (or already remembered) are not held.
   Teams using a public repository URL who do not want repo-based discovery should
   pass `--no-repo-lookup`.
+- **Squatted lookup keys**: the relay cannot prove who controls a repository,
+  so anyone can create a room bound to a repo's lookup key first (later binds
+  get HTTP 409) and approve the joins it receives. `hivelane up` therefore
+  never joins a looked-up room on its own: it names the room and asks on a
+  terminal (default no), and `--yes`, scripts and agents (the MCP
+  `join_room` tool) stop with a pointer to `--room <invite link>` or
+  `--no-repo-lookup` instead. Only join a looked-up room whose code a
+  teammate confirmed; share invite links or commit `.hivelane.toml` so
+  teammates never rely on lookup.
 
 ### Payload caps and quotas
 
@@ -355,9 +364,9 @@ thread, so a slow Redis does not stall every room on the instance.
   webhooks](#history-and-webhooks)). Removed when the room expires (7 days) or
   about 30 minutes after it empties.
 - **In memory only, lost on restart:** each connected member's latest activity
-  (prompt and diffs, within the caps above), latest intent and current plan
-  (all dropped when the member leaves; a plan also expires after its TTL, 30
-  minutes by default and at most 24 hours); recent file touches (paths,
+  (prompt and the first 4 KiB of each diff, at most 16 MB per room), latest
+  intent and current plan (all dropped when the member leaves; a plan also
+  expires after its TTL, 30 minutes by default and at most 24 hours); recent file touches (paths,
   symbols, line ranges, diffs), swept once older than the room's warn window
   (at least 60 s); the last 1,000 warn/block decision ids with their vote
   tallies; for a short time after each passed edit check, the functions it
@@ -445,10 +454,13 @@ By default nothing a teammate sends reaches your agent until you approve
 that message. Each person sets per-teammate trust (`approve`, `partial`,
 `full`) in their personal config only, never in `.hivelane.toml`, which is
 refused if it contains `trust`. A level above `approve` applies only to a
-name the relay **binds**: a member token kept under the same name (with no
-other grant using it), an owner's approval of that join, or the owner token.
-Code-only joins, a first join by invite link and a token used under a new
-name are capped at `approve`. A relay that lies about bindings could lift
+name the relay **binds**: a member token kept under the name it was issued
+under (with no other grant using it), an owner's approval of that join under
+the name the owner saw (with no remembered grant using it), or the owner
+token. Code-only joins, a first join by invite link and a token used
+under a new name are capped at `approve`. Reconnecting under another name
+never moves what a token binds, and a name the owner token has bound is never
+bound to a member token. A relay that lies about bindings could lift
 that cap, as it could lie about who is in the room. Approving is
 human-only. There is no MCP tool for it, nothing in hook payloads or from the
 relay can approve, and the CLI demands a person at a terminal. An agent that
@@ -482,6 +494,12 @@ anything else from a dashboard with `not_allowed`). The rules:
 - **Encrypted rooms.** A dashboard adds a task only with the room key, sealed
   like a daemon's (title and body in the blob, files hashed). The relay
   refuses a dashboard's task with readable text in an e2e room.
+
+Whoever adds a task (member or dashboard), the relay turns control and bidi
+characters in its title, body (tabs and newlines kept) and note text into
+spaces and drops file paths that contain any, and `hivelane task` turns every
+control, escape or other non-printable character in what it prints (decrypted
+e2e text included) into a space, so a task cannot drive your terminal.
 
 ### History and webhooks
 
@@ -618,12 +636,12 @@ bare `GET /health` requires a per-install secret:
 **The daemon proves itself first.** The token also has to protect clients from
 the port: on a shared machine, another user's program could bind `4600` while
 your daemon is stopped and wait for the token, prompts and file contents. So
-before sending anything, every client (the hooks, `hivelane mcp`, the CLI and
-the VS Code extension) asks `GET /health?nonce=<32 hex>` without its token, and
-only a listener that answers with `HMAC-SHA256(token, "hivelane-daemon-proof:"
-+ nonce)` gets the real request. Anything else is treated as offline: the hook
-fails open with a notice that nothing was sent, and nothing about you reaches
-that process. A daemon under another `HIVELANE_HOME` cannot answer either, so
+before sending anything, every client (the hooks, `hivelane mcp`, the CLI, the
+VS Code extension and the desktop bee) asks `GET /health?nonce=<32 hex>` without
+its token, and only a listener that answers with `HMAC-SHA256(token,
+"hivelane-daemon-proof:" + nonce)` gets the real request. Anything else is
+treated as offline: the hook fails open with a notice that nothing was sent, the
+bee shows Hivelane as not running, and nothing about you reaches that process. A daemon under another `HIVELANE_HOME` cannot answer either, so
 it gets the same notice; `hivelane down` then `hivelane up` replaces a daemon
 from before this check.
 
@@ -644,8 +662,10 @@ small file read per hook; with the daemon up the hook still takes well under
 150 ms p95 (`scripts/bench_hook.py`).
 
 **What leaves the machine: secret redaction.** Before a diff, prompt, plan
-summary or intent is sent (and, in an end-to-end room, before it is
-encrypted), the daemon replaces likely secrets with `[REDACTED:<kind>]`:
+summary, intent, negotiation message (ask, reply, yield) or task text (title,
+body, note, result, plan step) is sent (and, in an end-to-end room, before it
+is encrypted), the daemon replaces likely secrets with `[REDACTED:<kind>]`
+(a backticked plan symbol that would be redacted is dropped instead):
 
 | Kind | What |
 | --- | --- |
@@ -704,6 +724,10 @@ redact = true                                # default; false turns the patterns
 redact_patterns = ["ACME-[0-9]{6}", "corp_[a-z0-9]{32}"]   # extra regexes (Python syntax)
 ```
 
+At most 64 `redact_patterns` of up to 256 characters each. They run on
+Python's backtracking regex engine, so a careless pattern such as `(a+)+$` can
+be slow on matching text: keep them simple.
+
 `redact = false` never un-withholds sensitive files. Redaction is a safety net
 for the patterns above, not a guarantee: a secret in a shape it does not know
 still goes out. Use `share_diffs = false` to send paths and symbols only, and
@@ -718,9 +742,11 @@ machine (`localhost`, `127.0.0.0/8`, `::1`, `*.localhost`): every path, diff,
 prompt and the room code would cross the network unencrypted. Use `wss://`, or
 opt in on a network you trust with `hivelane up --insecure` (or
 `insecure = true` in `.hivelane.toml`). A repo the daemon adopts on its own,
-such as a fresh clone, is refused when its committed file sets `insecure = true`
-or `redact = false`: run `hivelane up` in it to accept the team's choice, or
-set the same key in your personal config. `hivelane doctor` fails a plaintext
+such as a fresh clone, is refused when its committed file sets `insecure = true`,
+`redact = false` or `redact_patterns` (custom regexes run inside the daemon
+that serves all your repos): run `hivelane up` in it to accept the team's
+choice, or set the same key in your personal config (for `redact_patterns`,
+list each of the repo's patterns there). `hivelane doctor` fails a plaintext
 remote relay and warns about one you opted into.
 
 **Prompt blame.** The daemon keeps a provenance journal of agent edits in
@@ -735,7 +761,16 @@ notes: they leave the machine only through `hivelane notes push`. See
 **Room ownership.** `hivelane up` keeps the owner token `POST /rooms` returns
 when it creates a room in the personal config (`owner_tokens`, file mode
 `0600`) and presents it when it joins that room; it is never written to the
-project file, never printed and never in `hivelane status` output. As the
+project file, never printed and never in `hivelane status` output. The owner
+token, invite secret and member token are each bound to the relay that issued
+them (`secret_relays` in the personal config) and presented only to that
+relay: room codes are public, so a share link or a committed `.hivelane.toml`
+that pairs a known room code with another relay connects without them. A
+secret saved before this binding existed is presented only to a relay you
+chose yourself (the personal-file `relay`, `HIVELANE_RELAY`, the room's
+remembered relay or the default). The MCP `join_room` tool also refuses a
+link that would move the repo to another relay unless called with
+`switch=true`. As the
 owner you can make newcomers wait for approval (`hivelane room
 require-approval on`); waiting requests appear in `hivelane status` and as one
 line in the daemon log, and `hivelane room approve|deny <request_id>` answers
@@ -852,7 +887,11 @@ switches the room's e2e flag off.
 alone, so `merge_order` answers are the same in e2e rooms but name hashes; each
 step carries that member's `pending` blob so key holders (`hivelane order`,
 the dashboard with the key) show names. Pending reports add base line numbers
-(cleartext, like edit line ranges) and the merge-base commit (hashed). See
+(cleartext, like edit line ranges) and the merge-base commit (hashed). The
+relay drops a reported branch or base that contains control characters, and
+`hivelane order` turns any control, escape or other non-printable character in
+what it prints (names, branches, paths, reasons, decrypted e2e names included)
+into a space, so a teammate cannot drive your terminal. See
 [Merge order](merge-order.md#end-to-end-encrypted-rooms).
 
 **Always-warn files.** The relay judges manifests, lockfiles and config
