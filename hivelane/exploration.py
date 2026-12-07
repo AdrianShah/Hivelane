@@ -99,6 +99,7 @@ MAX_OPEN_WINDOWS = 512
 MAX_QUEUED_PATHS = 1000
 MAX_QUEUED_SUMMARIES = 5
 MAX_LISTED_ENTRIES = 500
+SHOWN_AREA_CHARS = 256  # longest teammate area or name `explore show` prints
 SUMMARY_MIN_CHARS = 10
 
 SessionKey = tuple[str, str, str]  # (agent, session_id, subagent_id)
@@ -671,19 +672,22 @@ class Exploration:
         for (user_id, peer_repo), record in peers.records.items():
             if peer_repo != wire_repo or user_id.lower() in own:
                 continue
+            # Everything here is teammate-supplied and printed to a terminal:
+            # areas, names and agents get the same clean_line as summary text.
             areas: dict[str, int] = {}
             for _, (path_area, kind, _) in record.paths.items():
                 if kind == "read":
-                    shown = conn.reveal(path_area) if hasattr(conn, "reveal") else path_area
-                    areas[shown or ""] = areas.get(shown or "", 0) + 1
+                    shown = clean_line(conn.reveal(path_area) if hasattr(conn, "reveal") else path_area, SHOWN_AREA_CHARS)
+                    areas[shown] = areas.get(shown, 0) + 1
             summaries = []
             for item in record.summaries.values():
                 text = _summary_text(conn, item)
-                area = conn.reveal(item.area) if hasattr(conn, "reveal") else item.area
+                area = clean_line(conn.reveal(item.area) if hasattr(conn, "reveal") else item.area, SHOWN_AREA_CHARS)
                 if text:
                     summaries.append({"area": area, "text": text, "ago": ago(wall - item.at)})
             out.append({
-                "user_id": user_id, "agent": record.agent, "areas": areas, "summaries": summaries,
+                "user_id": clean_line(user_id, SHOWN_AREA_CHARS), "agent": clean_line(record.agent, SHOWN_AREA_CHARS),
+                "areas": areas, "summaries": summaries,
                 "ago": ago(wall - record.updated),
             })
         return out
