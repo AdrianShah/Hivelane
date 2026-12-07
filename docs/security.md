@@ -655,7 +655,8 @@ small file read per hook; with the daemon up the hook still takes well under
 **What leaves the machine: secret redaction.** Before a diff, prompt, plan
 summary, intent, negotiation message (ask, reply, yield) or task text (title,
 body, note, result, plan step) is sent (and, in an end-to-end room, before it
-is encrypted), the daemon replaces likely secrets with `[REDACTED:<kind>]`:
+is encrypted), the daemon replaces likely secrets with `[REDACTED:<kind>]`
+(a backticked plan symbol that would be redacted is dropped instead):
 
 | Kind | What |
 | --- | --- |

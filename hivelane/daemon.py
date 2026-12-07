@@ -1719,7 +1719,11 @@ class RoomConnection:
         files = [
             f for f in resolve_plan_files(event.files or [], tracked) if not binding.ignore.matches(f)
         ]
-        if not files and not event.symbols:
+        # Symbols are backticked text from the same plan: one that redaction
+        # would change is a secret, not an identifier, so it is dropped.
+        names = [clean_text(s) or "" for s in (event.symbols or [])]
+        names = [s for s in names if binding.redactor.text(s) == s][:50]
+        if not files and not names:
             return EventAck()
         head = gitinfo.head_for(root)
         future: asyncio.Future[PlanConflicts] = asyncio.get_running_loop().create_future()
@@ -1728,7 +1732,7 @@ class RoomConnection:
             "user_id": self.name,
             "summary": summary[:2000],
             "files": files,
-            "symbols": [clean_text(s) or "" for s in (event.symbols or [])][:50],
+            "symbols": names,
             "repo_id": repo_id,
             "branch": (head.branch or "") if head else "",
         }
