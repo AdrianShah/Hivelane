@@ -797,6 +797,9 @@ def find_nested_project(cwd: str) -> Optional[Path]:
 
     For agents started a folder above the repo they work in: their cwd is
     outside it, so walking *up* from the cwd never finds the project.
+    A cwd inside a git repository belongs to that repository, coordinated or
+    not: a project below it (a vendored library, a submodule) is not where
+    its prompts and plans go, so there is no search.
     Breadth-first, hidden and dependency folders skipped, bounded by
     NESTED_SEARCH_DEPTH and NESTED_SEARCH_DIRS. Blocking: run in a thread.
     """
@@ -804,7 +807,7 @@ def find_nested_project(cwd: str) -> Optional[Path]:
         start = Path(cwd).resolve()
     except (OSError, ValueError):
         return None
-    if not cwd or not start.is_dir():
+    if not cwd or not start.is_dir() or _find_git_root(cwd) is not None:
         return None
     found: list[Path] = []
     frontier = [start]
