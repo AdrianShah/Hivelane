@@ -601,10 +601,12 @@ def _apply(base: dict[str, Any], data: dict[str, Any], path: Path, *, project: b
             raise ConfigFileError(f"{path}: redact_patterns must be a list of regular expressions")
         from hivelane.redact import validate_patterns
 
-        problem = validate_patterns(patterns)
+        # Once each: the personal file repeats a project pattern to confirm it.
+        combined = tuple(dict.fromkeys((*base.get("redact_patterns", ()), *patterns)))
+        problem = validate_patterns(combined)
         if problem:
             raise ConfigFileError(f"{path}: redact_patterns: {problem}")
-        base["redact_patterns"] = tuple(base.get("redact_patterns", ())) + tuple(patterns)
+        base["redact_patterns"] = combined
     if not project:
         for key in _SECRET_TABLES:
             if key in data:
@@ -674,8 +676,11 @@ def unconfirmed_project_optouts(config: HivelaneConfig) -> list[str]:
     choice, honoured when the developer runs `hivelane up` in that repo. The
     daemon also adopts repos on its own, though, and a cloned repo's file is
     untrusted: these opt-outs would let it send plaintext, unredacted diffs to
-    a relay it names. Returns the ones the personal config does not also set,
-    so auto-adoption can refuse them.
+    a relay it names. Its `redact_patterns` are regexes the daemon runs on a
+    backtracking engine over every prompt and diff, so a hostile one could
+    stall the daemon for every repo. Returns the ones the personal config does
+    not also set (for patterns: list each one), so auto-adoption can refuse
+    them.
     """
     if config.root is None:
         return []
@@ -690,6 +695,10 @@ def unconfirmed_project_optouts(config: HivelaneConfig) -> list[str]:
         found.append("insecure = true")
     if project_data.get("redact") is False and personal_data.get("redact") is not False:
         found.append("redact = false")
+    patterns = project_data.get("redact_patterns")
+    confirmed = personal_data.get("redact_patterns")
+    if patterns and not (isinstance(confirmed, list) and set(patterns) <= set(confirmed)):
+        found.append("redact_patterns")
     return found
 
 _BASIC_ESCAPES = {

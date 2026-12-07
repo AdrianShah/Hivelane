@@ -702,9 +702,23 @@ class Redactor:
 DEFAULT = Redactor()
 
 
+# Custom patterns run on the backtracking `re` engine over every prompt and
+# diff. Bounds keep a config from adding unbounded work; they cannot make a
+# pattern linear, which is why a cloned repo's patterns need confirming
+# (config.unconfirmed_project_optouts) before the daemon adopts it alone.
+MAX_REDACT_PATTERNS = 64
+MAX_REDACT_PATTERN_CHARS = 256
+
+
 def validate_patterns(patterns: Iterable[str]) -> Optional[str]:
-    """None if every pattern compiles, else a message naming the bad one."""
+    """None if the patterns are within bounds and each compiles, else a
+    message naming the problem."""
+    patterns = list(patterns)
+    if len(patterns) > MAX_REDACT_PATTERNS:
+        return f"at most {MAX_REDACT_PATTERNS} patterns (got {len(patterns)})"
     for pattern in patterns:
+        if len(pattern) > MAX_REDACT_PATTERN_CHARS:
+            return f"{pattern[:40]!r}... is longer than {MAX_REDACT_PATTERN_CHARS} characters"
         try:
             re.compile(pattern)
         except re.error as exc:

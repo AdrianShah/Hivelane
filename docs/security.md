@@ -724,6 +724,10 @@ redact = true                                # default; false turns the patterns
 redact_patterns = ["ACME-[0-9]{6}", "corp_[a-z0-9]{32}"]   # extra regexes (Python syntax)
 ```
 
+At most 64 `redact_patterns` of up to 256 characters each. They run on
+Python's backtracking regex engine, so a careless pattern such as `(a+)+$` can
+be slow on matching text: keep them simple.
+
 `redact = false` never un-withholds sensitive files. Redaction is a safety net
 for the patterns above, not a guarantee: a secret in a shape it does not know
 still goes out. Use `share_diffs = false` to send paths and symbols only, and
@@ -738,9 +742,11 @@ machine (`localhost`, `127.0.0.0/8`, `::1`, `*.localhost`): every path, diff,
 prompt and the room code would cross the network unencrypted. Use `wss://`, or
 opt in on a network you trust with `hivelane up --insecure` (or
 `insecure = true` in `.hivelane.toml`). A repo the daemon adopts on its own,
-such as a fresh clone, is refused when its committed file sets `insecure = true`
-or `redact = false`: run `hivelane up` in it to accept the team's choice, or
-set the same key in your personal config. `hivelane doctor` fails a plaintext
+such as a fresh clone, is refused when its committed file sets `insecure = true`,
+`redact = false` or `redact_patterns` (custom regexes run inside the daemon
+that serves all your repos): run `hivelane up` in it to accept the team's
+choice, or set the same key in your personal config (for `redact_patterns`,
+list each of the repo's patterns there). `hivelane doctor` fails a plaintext
 remote relay and warns about one you opted into.
 
 **Prompt blame.** The daemon keeps a provenance journal of agent edits in
