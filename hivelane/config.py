@@ -28,6 +28,8 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Optional
 
+from hivelane.ignore import IgnoreRules
+
 PROJECT_FILE = ".hivelane.toml"
 DEFAULT_RELAY = "ws://localhost:8000/ws"
 DEFAULT_BLOCK_WINDOW = 20.0
@@ -521,7 +523,12 @@ def _apply(base: dict[str, Any], data: dict[str, Any], path: Path, *, project: b
         ignore = data["ignore"]
         if not isinstance(ignore, list) or not all(isinstance(g, str) for g in ignore):
             raise ConfigFileError(f"{path}: ignore must be a list of glob strings")
-        base["ignore"] = tuple(base.get("ignore", ())) + tuple(ignore)
+        combined = tuple(base.get("ignore", ())) + tuple(ignore)
+        try:
+            IgnoreRules(combined)  # bounded and well-formed, or no config at all
+        except ValueError as exc:
+            raise ConfigFileError(f"{path}: invalid ignore: {exc}") from None
+        base["ignore"] = combined
     if "share_diffs" in data:
         if not isinstance(data["share_diffs"], bool):
             raise ConfigFileError(f"{path}: share_diffs must be true or false")

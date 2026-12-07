@@ -542,6 +542,10 @@ exploration = "summaries"     # shared exploration memory: "paths", "local" or "
 negotiation_context = true    # false: teammates' requests (hivelane ask) never reach agents' context, approved or not
 ```
 
+`ignore` takes at most 256 globs of at most 256 characters each; a malformed
+glob (such as the backwards range `[z-a]`) makes the file an error, so the repo
+is not coordinated until it is fixed.
+
 **`~/.hivelane/config.toml`** (personal; `HIVELANE_HOME` moves the directory)
 holds `name`, `relay`, `agent`, per-repo remembered rooms (`rooms`), and the
 per-room secrets that must never be committed: `room_keys`, `owner_tokens`,
