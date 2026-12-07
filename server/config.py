@@ -44,6 +44,12 @@ DEFAULT_TRUSTED_PROXY_HOPS = 1
 # relay sets both (and keeps ROOM_CREATE_LIMIT) to bound memory.
 DEFAULT_MAX_ROOMS = 0
 DEFAULT_MAX_MEMBERS = 0
+# Live rooms one creator (client IP, or IPv6 /64) holds at once, enforced
+# whenever HIVELANE_MAX_ROOMS is set: POST /rooms is anonymous, and a creator
+# who joins each of its rooms keeps them past the unclaimed-room TTL, so
+# without this one address could hold all of HIVELANE_MAX_ROOMS for as long
+# as its sockets stay open.
+DEFAULT_MAX_ROOMS_PER_CREATOR = 20
 # Dashboards (spectator sockets) per room. Bounded by default, unlike
 # members: each one receives every broadcast, so an unbounded count lets one
 # code holder hold enough sockets to starve every room on the relay.
@@ -126,6 +132,7 @@ class Settings:
     room_message_limit: int = DEFAULT_ROOM_MESSAGE_LIMIT
     # Capacity limits; 0 = unlimited (see the DEFAULT_* constants above).
     max_rooms: int = DEFAULT_MAX_ROOMS
+    max_rooms_per_creator: int = DEFAULT_MAX_ROOMS_PER_CREATOR
     max_members: int = DEFAULT_MAX_MEMBERS
     max_spectators: int = DEFAULT_MAX_SPECTATORS
     max_pending_joins: int = DEFAULT_MAX_PENDING_JOINS
@@ -218,6 +225,11 @@ def _limit(env: Mapping[str, str], name: str, default: int) -> int:
 # that reads 0 as unlimited. Webhooks per room is not here: it is at least 1.
 LIMITS: tuple[tuple[str, str, int], ...] = (
     ("max_rooms", "HIVELANE_MAX_ROOMS", DEFAULT_MAX_ROOMS),
+    (
+        "max_rooms_per_creator",
+        "HIVELANE_MAX_ROOMS_PER_CREATOR",
+        DEFAULT_MAX_ROOMS_PER_CREATOR,
+    ),
     ("max_members", "HIVELANE_MAX_MEMBERS", DEFAULT_MAX_MEMBERS),
     ("max_spectators", "HIVELANE_MAX_SPECTATORS", DEFAULT_MAX_SPECTATORS),
     ("max_pending_joins", "HIVELANE_MAX_PENDING_JOINS", DEFAULT_MAX_PENDING_JOINS),
@@ -464,6 +476,7 @@ HSTS_ENABLED: bool = SETTINGS.hsts_enabled
 # Capacity limits (0 = unlimited). Each module copies the ones it enforces
 # into a constant of its own at import, so a test can patch that constant.
 MAX_ROOMS: int = SETTINGS.max_rooms
+MAX_ROOMS_PER_CREATOR: int = SETTINGS.max_rooms_per_creator
 MAX_MEMBERS: int = SETTINGS.max_members
 MAX_SPECTATORS: int = SETTINGS.max_spectators
 MAX_PENDING_JOINS: int = SETTINGS.max_pending_joins

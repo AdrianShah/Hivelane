@@ -102,6 +102,7 @@ try:
         settings_problem,
     )
     from .room_manager import (
+        CreatorRoomLimitError,
         RepoAlreadyBoundError,
         RoomManager,
         is_plausible_code,
@@ -211,6 +212,7 @@ except ImportError:  # Render runs with rootDir=server as a flat module tree
         settings_problem,
     )
     from room_manager import (  # type: ignore[no-redef]
+        CreatorRoomLimitError,
         RepoAlreadyBoundError,
         RoomManager,
         is_plausible_code,
@@ -598,11 +600,13 @@ async def create_room(
     the secret a share link carries (`#invite=`): a join presenting it is let
     in without approval, while a join with the code alone waits for an owner.
 
-    Unauthenticated, so it is rate-limited per IP, and a room nobody joins
-    is evicted (code and all) after HIVELANE_UNCLAIMED_ROOM_TTL_SECONDS
-    (room_manager.UNCLAIMED_ROOM_TTL_SECONDS). Together they bound how long
-    a script can hold HIVELANE_MAX_ROOMS (when one is set) or grow an
-    unlimited relay's memory.
+    Unauthenticated, so it is rate-limited per IP, a room nobody joins is
+    evicted (code and all) after HIVELANE_UNCLAIMED_ROOM_TTL_SECONDS
+    (room_manager.UNCLAIMED_ROOM_TTL_SECONDS), and with HIVELANE_MAX_ROOMS
+    set one IP (or IPv6 /64) holds at most HIVELANE_MAX_ROOMS_PER_CREATOR
+    live rooms at once, joined or not (429 past it). Together they stop one
+    address from holding HIVELANE_MAX_ROOMS, and bound how fast a script can
+    grow an unlimited relay's memory.
     """
     # Off the event loop when the limiter is Redis-backed.
     allowance = await check_room_creation_async(request)
@@ -617,12 +621,18 @@ async def create_room(
     settings = body.settings if body is not None else None
     repo_key = body.repo_key if body is not None else None
     try:
-        room_id = room_manager.create_room(settings, repo_key=repo_key)
+        room_id = room_manager.create_room(
+            settings, repo_key=repo_key, creator=limits.rate_key(request)
+        )
     except RepoAlreadyBoundError as exc:
         raise HTTPException(
             status_code=409,
             detail="This repository already has a room on this relay.",
         ) from exc
+    except CreatorRoomLimitError as exc:
+        # This caller's share is used up; the relay itself still has room.
+        log.warning("Room creation refused for %s: %s", client_ip(request), exc)
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
     except RuntimeError as exc:
         # 503 means the relay itself is full, not that this caller is throttled;
         # the dashboard shows different copy for each.

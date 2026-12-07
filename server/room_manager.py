@@ -54,6 +54,14 @@ _PLAUSIBLE_CODE = re.compile(rf"[A-Z0-9]{{{MIN_CODE_LENGTH},{MAX_CODE_LENGTH}}}"
 REPO_KEY_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
+class CreatorRoomLimitError(RuntimeError):
+    """The creator already holds MAX_ROOMS_PER_CREATOR live rooms here."""
+
+    def __init__(self, limit: int) -> None:
+        super().__init__(f"Too many open rooms from this address ({limit})")
+        self.limit = limit
+
+
 class RepoAlreadyBoundError(RuntimeError):
     """Another active room is already bound to this repo lookup key."""
 
@@ -84,11 +92,18 @@ def is_plausible_repo_key(raw: str) -> Optional[str]:
 MAX_MEMBERS = config.MAX_MEMBERS
 MAX_SPECTATORS = config.MAX_SPECTATORS
 MAX_ROOMS = config.MAX_ROOMS
+# Live rooms one creator (POST /rooms caller's rate-limit key) holds at once
+# when MAX_ROOMS is set (HIVELANE_MAX_ROOMS_PER_CREATOR, 0 = unlimited). The
+# unclaimed TTL below stops applying once the creator joins its own room, so
+# this is what keeps one address from holding HIVELANE_MAX_ROOMS for as long
+# as it stays joined. A relay with no room cap has no shared budget to hold.
+MAX_ROOMS_PER_CREATOR = config.MAX_ROOMS_PER_CREATOR
 
 # A room created by POST /rooms that nobody joins within this long is evicted,
 # code and all: otherwise a script could hold HIVELANE_MAX_ROOMS (or grow an
 # unlimited relay) for the store's week-long TTL. Once anyone has joined, the
-# room follows the normal empty-room grace instead.
+# room follows the normal empty-room grace instead, and the creator's share of
+# live rooms is bounded by MAX_ROOMS_PER_CREATOR.
 # HIVELANE_UNCLAIMED_ROOM_TTL_SECONDS; 0 disables the eviction.
 def _ttl_from_env(name: str, default: float) -> float:
     raw = (os.environ.get(name) or "").strip()
@@ -257,17 +272,27 @@ class RoomManager:
         # Called with a room code when its live state is evicted (main.py
         # registers the webhook cache's forget()). One that raises is logged.
         self.evict_listeners: list[Callable[[str], None]] = []
+        # Live rooms each creator made, by the creator key create_room was
+        # given, and the reverse map, so eviction gives the slot back.
+        self._held_by: dict[str, set[str]] = {}
+        self._creator_of: dict[str, str] = {}
 
     def create_room(
         self,
         settings: Optional[RoomSettings] = None,
         *,
         repo_key: Optional[str] = None,
+        creator: Optional[str] = None,
     ) -> str:
         """Generate a fresh room code and register an empty Room under it.
 
         settings, when given, must already be valid (see settings_problem);
         POST /rooms checks them so a bad request is a 422, not a silent default.
+
+        creator, when given, identifies who asked (POST /rooms passes the
+        caller's rate-limit key). With MAX_ROOMS set it may hold
+        MAX_ROOMS_PER_CREATOR live rooms at once, and CreatorRoomLimitError
+        refuses one more until one of them is evicted.
         """
         problem = None if settings is None else settings_problem(settings)
         if problem is not None:
@@ -284,6 +309,13 @@ class RoomManager:
         # cap (the default) the store is not counted at all.
         if MAX_ROOMS > 0 and max(len(self._rooms), self._store.count()) >= MAX_ROOMS:
             raise RuntimeError(f"Maximum number of rooms reached ({MAX_ROOMS})")
+        if (
+            creator is not None
+            and MAX_ROOMS > 0
+            and MAX_ROOMS_PER_CREATOR > 0
+            and len(self._held_by.get(creator, ())) >= MAX_ROOMS_PER_CREATOR
+        ):
+            raise CreatorRoomLimitError(MAX_ROOMS_PER_CREATOR)
         for _ in range(10):  # collisions are astronomically unlikely; bound retries anyway
             room_id = _generate_code()
             if room_id not in self._rooms and not self._store.exists(room_id):
@@ -303,6 +335,9 @@ class RoomManager:
                         raise RepoAlreadyBoundError(existing)
                     room.set_repo_key(normalized_key)
                 self._rooms[room_id] = room
+                if creator is not None:
+                    self._held_by.setdefault(creator, set()).add(room_id)
+                    self._creator_of[room_id] = creator
                 log.info(
                     "Room %s created (%d room(s) live)", redact_code(room_id), len(self._rooms)
                 )
@@ -507,6 +542,7 @@ class RoomManager:
         room = self._rooms.get(normalized)
         if room is not None and room.is_empty:
             del self._rooms[normalized]
+            self._release_creator_slot(normalized)
             timer = self._cleanup_timers.pop(normalized, None)
             if timer is not None:
                 timer.cancel()
@@ -536,6 +572,16 @@ class RoomManager:
                 redact_code(normalized),
                 len(self._rooms),
             )
+
+    def _release_creator_slot(self, room_id: str) -> None:
+        creator = self._creator_of.pop(room_id, None)
+        if creator is None:
+            return
+        held = self._held_by.get(creator)
+        if held is not None:
+            held.discard(room_id)
+            if not held:
+                del self._held_by[creator]
 
     # --- which instance serves a room (see directory.py) ---------------------
 

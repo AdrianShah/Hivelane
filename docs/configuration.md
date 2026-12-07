@@ -39,6 +39,7 @@ every command: [docs/cli.md](cli.md).
 | `ROOM_MESSAGE_LIMIT` | `600` | Inbound messages per minute per room, summed over every socket in it (token bucket). Raise it for rooms bigger than ~6 busy agents; `0` = unlimited. |
 | `RATE_LIMIT_MAX_TRACKED_IPS` | `4096` | Bound on tracked IPs so the limiter cannot leak memory. `0` = unbounded. |
 | `HIVELANE_MAX_ROOMS` | `0` (unlimited) | Valid room codes this relay holds at once; `POST /rooms` answers 503 at the cap. |
+| `HIVELANE_MAX_ROOMS_PER_CREATOR` | `20` | With `HIVELANE_MAX_ROOMS` set, live rooms one IP (or IPv6 /64) holds at once, joined or not; `POST /rooms` answers 429 past it. A slot comes back when the room is evicted. `0` = unlimited. |
 | `HIVELANE_MAX_MEMBERS` | `0` (unlimited) | Named members (agent connections) per room; the next joiner gets `Room full`. |
 | `HIVELANE_MAX_SPECTATORS` | `64` | Dashboards (spectator connections) per room; the next one gets `Room full`. The room's owner always gets in. `0` turns the cap off. |
 | `HIVELANE_MAX_FRAME_BYTES`, `HIVELANE_MAX_DIFF_BYTES`, `HIVELANE_MAX_TEXT_BYTES`, `HIVELANE_MAX_FILES_PER_MESSAGE`, `HIVELANE_MAX_SYMBOLS_PER_MESSAGE`, `HIVELANE_MAX_LINE_RANGES_PER_MESSAGE`, `HIVELANE_MAX_PATH_CHARS` | 512 KiB, 64 KiB, 4 KiB, 50, 64, 256, 1024 | Per-message safety caps. Keep the defaults on a public relay. |
