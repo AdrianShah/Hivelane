@@ -447,15 +447,33 @@ EDGE_OPEN = 240
 EDGE_HEIGHT = 64
 
 
+def fetch_view(port: int, token_file: str, timeout: float = 1.0) -> Any:
+    """The daemon's GET /bee, sent only once the listener on `port` has proved
+    it holds the install token (hivelane.auth.verify_daemon), so another local
+    user who took the port never receives it. Raises OSError when nothing
+    answers or the listener cannot prove itself, ValueError on a bad reply."""
+    import json
+    import urllib.request
+
+    from hivelane import auth
+
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    base = f"http://127.0.0.1:{port}"
+    token = auth.read_token(Path(token_file))
+    if not auth.verify_daemon(opener, base, timeout, token):
+        raise OSError(f"the process at {base} did not prove it is the hivelane daemon")
+    req = urllib.request.Request(f"{base}/bee", headers={auth.TOKEN_HEADER: token or ""})
+    with opener.open(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode())
+
+
 def run_edge(port: int, token_file: str, hivelane: str, home: str) -> None:  # pragma: no cover - needs a display
     """A colour tab tucked against the right edge of the screen: only a
     EDGE_PEEK-px strip in the state's colour shows; hovering slides it out to
     the room's status; clicking opens the dashboard; dragging moves it up or
     down (remembered)."""
-    import json
     import time
     import tkinter as tk
-    import urllib.request
 
     spot = Path(home) / "bee-edge.txt"
     root = tk.Tk()
@@ -487,10 +505,7 @@ def run_edge(port: int, token_file: str, hivelane: str, home: str) -> None:  # p
 
     def poll() -> None:
         try:
-            token = Path(token_file).read_text().strip()
-            req = urllib.request.Request(f"http://127.0.0.1:{port}/bee", headers={"X-Hivelane-Token": token})
-            with urllib.request.urlopen(req, timeout=1) as resp:  # noqa: S310 - loopback only
-                view = json.loads(resp.read().decode())
+            view = fetch_view(port, token_file)
             state["fails_since"] = None
         except (OSError, ValueError):
             state["fails_since"] = state["fails_since"] or time.time()
@@ -584,8 +599,83 @@ function readText(path) {
   return s.isNil() ? null : s.js;
 }
 
+// SHA-256 and HMAC over ASCII strings (the token and the nonce), in plain
+// JavaScript: JXA has no crypto of its own. Returns lowercase hex.
+function sha256(bytes) {
+  const K = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ];
+  const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  const msg = bytes.slice();
+  const bits = bytes.length * 8;
+  msg.push(0x80);
+  while (msg.length % 64 !== 56) msg.push(0);
+  for (let i = 7; i >= 0; i--) msg.push(i > 3 ? 0 : (bits >>> (i * 8)) & 255);
+  const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+  const W = new Array(64);
+  for (let off = 0; off < msg.length; off += 64) {
+    for (let t = 0; t < 16; t++) {
+      W[t] = (msg[off + 4 * t] << 24) | (msg[off + 4 * t + 1] << 16) | (msg[off + 4 * t + 2] << 8) | msg[off + 4 * t + 3];
+    }
+    for (let t = 16; t < 64; t++) {
+      const s0 = rotr(W[t - 15], 7) ^ rotr(W[t - 15], 18) ^ (W[t - 15] >>> 3);
+      const s1 = rotr(W[t - 2], 17) ^ rotr(W[t - 2], 19) ^ (W[t - 2] >>> 10);
+      W[t] = (W[t - 16] + s0 + W[t - 7] + s1) | 0;
+    }
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let t = 0; t < 64; t++) {
+      const t1 = (h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K[t] + W[t]) | 0;
+      const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+    }
+    [a, b, c, d, e, f, g, h].forEach((v, i) => { H[i] = (H[i] + v) | 0; });
+  }
+  const out = [];
+  H.forEach((v) => { for (let i = 3; i >= 0; i--) out.push((v >>> (i * 8)) & 255); });
+  return out;
+}
+
+function hmacHex(key, text) {
+  const ascii = (s) => Array.from(s, (ch) => ch.charCodeAt(0) & 255);
+  let k = ascii(key);
+  if (k.length > 64) k = sha256(k);
+  while (k.length < 64) k.push(0);
+  const inner = sha256(k.map((b) => b ^ 0x36).concat(ascii(text)));
+  return sha256(k.map((b) => b ^ 0x5c).concat(inner)).map((b) => (b < 16 ? '0' : '') + b.toString(16)).join('');
+}
+
+// The daemon proves it holds the token before the bee sends it: GET
+// /health?nonce=<32 hex> without the token, answered with
+// HMAC-SHA256(token, 'hivelane-daemon-proof:' + nonce) (hivelane/auth.py).
+// Anything else on the port (another user's process that took it) gets
+// nothing, and the bee shows Hivelane as not running.
+function proveDaemon(token, timeout) {
+  if (!token || !/^[\x21-\x7e]+$/.test(token)) return false;
+  // A UUID is 122 random bits from the system's secure generator.
+  const nonce = $.NSUUID.UUID.UUIDString.js.replace(/-/g, '').toLowerCase();
+  const req = $.NSMutableURLRequest.requestWithURLCachePolicyTimeoutInterval(
+    $.NSURL.URLWithString('http://127.0.0.1:' + args[0] + '/health?nonce=' + nonce), 1, timeout);
+  const data = $.NSURLConnection.sendSynchronousRequestReturningResponseError(req, null, null);
+  if (data.isNil()) return false;
+  let reply = null;
+  try { reply = JSON.parse($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding).js); } catch (e) { return false; }
+  const proof = reply && typeof reply.proof === 'string' ? reply.proof : '';
+  const want = hmacHex(token, 'hivelane-daemon-proof:' + nonce);
+  let diff = proof.length ^ want.length;
+  for (let i = 0; i < want.length; i++) diff |= (proof.charCodeAt(i) | 0) ^ want.charCodeAt(i);
+  return diff === 0;
+}
+
 function fetchView() {
   const token = (readText(args[1]) || '').trim();
+  if (!proveDaemon(token, 1.0)) return null;
   const req = $.NSMutableURLRequest.requestWithURLCachePolicyTimeoutInterval(
     $.NSURL.URLWithString('http://127.0.0.1:' + args[0] + '/bee'), 1, 1.0);
   req.setValueForHTTPHeaderField(token, 'X-Hivelane-Token');
@@ -767,6 +857,7 @@ function decideJoin(requestId, approve) {
   // Answered: if they ask again later, that is news.
   (view.join_requests || []).forEach((req) => { if (req && req.request_id === requestId) delete announced[asker(req)]; });
   const token = (readText(args[1]) || '').trim();
+  if (!proveDaemon(token, 2.0)) { tick(); return; }
   const req = $.NSMutableURLRequest.requestWithURLCachePolicyTimeoutInterval(
     $.NSURL.URLWithString('http://127.0.0.1:' + args[0] + '/rooms/decide'), 1, 2.0);
   req.setHTTPMethod('POST');

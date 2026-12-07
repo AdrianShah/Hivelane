@@ -618,12 +618,12 @@ bare `GET /health` requires a per-install secret:
 **The daemon proves itself first.** The token also has to protect clients from
 the port: on a shared machine, another user's program could bind `4600` while
 your daemon is stopped and wait for the token, prompts and file contents. So
-before sending anything, every client (the hooks, `hivelane mcp`, the CLI and
-the VS Code extension) asks `GET /health?nonce=<32 hex>` without its token, and
-only a listener that answers with `HMAC-SHA256(token, "hivelane-daemon-proof:"
-+ nonce)` gets the real request. Anything else is treated as offline: the hook
-fails open with a notice that nothing was sent, and nothing about you reaches
-that process. A daemon under another `HIVELANE_HOME` cannot answer either, so
+before sending anything, every client (the hooks, `hivelane mcp`, the CLI, the
+VS Code extension and the desktop bee) asks `GET /health?nonce=<32 hex>` without
+its token, and only a listener that answers with `HMAC-SHA256(token,
+"hivelane-daemon-proof:" + nonce)` gets the real request. Anything else is
+treated as offline: the hook fails open with a notice that nothing was sent, the
+bee shows Hivelane as not running, and nothing about you reaches that process. A daemon under another `HIVELANE_HOME` cannot answer either, so
 it gets the same notice; `hivelane down` then `hivelane up` replaces a daemon
 from before this check.
 

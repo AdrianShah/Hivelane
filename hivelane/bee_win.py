@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.wintypes
+import hashlib
+import hmac
 import json
 import math
 import os
@@ -321,6 +323,50 @@ def open_target(view: dict[str, Any]) -> str:
     (hivelane/links.py picks a local relay's own dashboard, else the hosted
     one with ?relay=), else the hosted home page."""
     return str(view.get("url") or "https://adrianshah.github.io/Hivelane")
+
+
+# The daemon proves it holds the install token before the bee sends it: the
+# bee asks GET /health?nonce=<32 hex> without its token, and only a listener
+# that answers with this HMAC gets the real request. Otherwise another local
+# user who bound the daemon port first would receive the token (port
+# squatting). The same proof as hivelane.auth (this file cannot import it; the
+# tests assert they agree).
+PROOF_LABEL = b"hivelane-daemon-proof:"
+
+
+def daemon_proof(token: str, nonce: str) -> str:
+    """HMAC-SHA256 of the bee's nonce under the install token, as hex."""
+    return hmac.new(token.encode("ascii"), PROOF_LABEL + nonce.encode("ascii"), hashlib.sha256).hexdigest()
+
+
+def exchange(port: int, request: bytes, timeout: float) -> tuple[bytes, bytes]:
+    """Send one HTTP/1.0 request to 127.0.0.1:port; the reply's head and body."""
+    with socket.create_connection(("127.0.0.1", port), timeout=timeout) as sock:
+        sock.sendall(request)
+        chunks = []
+        while True:
+            chunk = sock.recv(65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    head, _, body = b"".join(chunks).partition(b"\r\n\r\n")
+    return head, body
+
+
+def prove_daemon(port: int, token: str, timeout: float = 1.0) -> None:
+    """Raise OSError unless the listener on `port` proves it holds `token`.
+    Sends only a fresh nonce, never the token."""
+    if not token or not token.isascii():
+        raise OSError("no usable token to check the daemon against")
+    nonce = os.urandom(16).hex()
+    _, body = exchange(port, f"GET /health?nonce={nonce} HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode(), timeout)
+    try:
+        reply = json.loads(body or b"null")
+    except ValueError:
+        reply = None
+    proof = reply.get("proof") if isinstance(reply, dict) else None
+    if not isinstance(proof, str) or not proof.isascii() or not hmac.compare_digest(proof, daemon_proof(token, nonce)):
+        raise OSError("the process on the daemon port did not prove it is the hivelane daemon")
 
 
 def light_taskbar() -> bool:
@@ -674,17 +720,12 @@ class Bee:
     def _fetch(self) -> dict[str, Any]:
         with open(self.token_file, encoding="utf-8") as fh:
             token = fh.read().strip()
-        with socket.create_connection(("127.0.0.1", self.port), timeout=1) as sock:
-            sock.sendall(
-                f"GET /bee HTTP/1.0\r\nHost: 127.0.0.1:{self.port}\r\nX-Hivelane-Token: {token}\r\n\r\n".encode()
-            )
-            chunks = []
-            while True:
-                chunk = sock.recv(65536)
-                if not chunk:
-                    break
-                chunks.append(chunk)
-        head, _, body = b"".join(chunks).partition(b"\r\n\r\n")
+        prove_daemon(self.port, token)
+        head, body = exchange(
+            self.port,
+            f"GET /bee HTTP/1.0\r\nHost: 127.0.0.1:{self.port}\r\nX-Hivelane-Token: {token}\r\n\r\n".encode(),
+            1,
+        )
         if not head.startswith(b"HTTP/1.") or head.split(b" ", 2)[1] != b"200":
             raise OSError("daemon answered " + head[:40].decode("latin-1"))
         return json.loads(body)
@@ -699,6 +740,7 @@ class Bee:
         try:
             with open(self.token_file, encoding="utf-8") as fh:
                 token = fh.read().strip()
+            prove_daemon(self.port, token, timeout=2)
             body = json.dumps({"request_id": request_id, "approve": approve}).encode("utf-8")
             with socket.create_connection(("127.0.0.1", self.port), timeout=2) as sock:
                 sock.sendall(
