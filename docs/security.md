@@ -486,6 +486,12 @@ anything else from a dashboard with `not_allowed`). The rules:
   like a daemon's (title and body in the blob, files hashed). The relay
   refuses a dashboard's task with readable text in an e2e room.
 
+Whoever adds a task (member or dashboard), the relay turns control and bidi
+characters in its title, body (tabs and newlines kept) and note text into
+spaces and drops file paths that contain any, and `hivelane task` turns every
+control, escape or other non-printable character in what it prints (decrypted
+e2e text included) into a space, so a task cannot drive your terminal.
+
 ### History and webhooks
 
 Both are off until someone turns them on: history by the team's committed
