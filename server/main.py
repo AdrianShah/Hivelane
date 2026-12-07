@@ -938,7 +938,8 @@ def name_binding(
     - a member token used under the name its grant was issued under, when
       no other remembered grant uses or was issued under it and the owner
       token has not bound it (the token keeps the name);
-    - an owner's approval of this join under this name (a person looked);
+    - an owner's approval of this join under this name (a person looked),
+      when no remembered grant uses or was issued under it;
     - the owner token, under a name it bound before or that no grant was
       issued under.
 
@@ -955,7 +956,7 @@ def name_binding(
         )
     if is_owner:
         return room.is_owner_name(name) or not room.name_bound_by_grant(name)
-    return approved
+    return approved and not room.name_has_grant(name)
 
 
 async def _remember_joiner(
@@ -1058,9 +1059,10 @@ async def handshake(socket: WebSocket, room: Room) -> Admission:
     MAX_HANDSHAKE_ATTEMPTS joins within HANDSHAKE_TIMEOUT_SECONDS (the clock
     restarts after an approval wait, which has its own timeout). A join
     carrying the room's owner token is an owner. In an approval-required room
-    every other joiner (spectators too) waits in await_approval first; an
-    approval survives a later "Name taken" or "Room full", so retrying does
-    not queue the joiner again.
+    every other joiner (spectators too) waits in await_approval first. An
+    approval covers only the name the owner saw: it survives a later "Name
+    taken" or "Room full" when the joiner retries under that name, but a
+    join under another name (or as a spectator) queues it again.
 
     A member is registered (room.add_member) here, synchronously after the
     last check passes, so two concurrent joins under one name cannot both get
@@ -1070,6 +1072,8 @@ async def handshake(socket: WebSocket, room: Room) -> Admission:
     deadline = time.monotonic() + HANDSHAKE_TIMEOUT_SECONDS
     attempts = 0
     approved: Optional[str] = None
+    # The name the owner saw in the join_request that approved this socket.
+    approved_name: Optional[str] = None
     ip = client_ip(socket)
 
     async def reject(reason: str) -> None:
@@ -1118,10 +1122,13 @@ async def handshake(socket: WebSocket, room: Room) -> Admission:
             if not is_owner and spectators_full(room):
                 await reject("Room full")
                 continue
+            if approved_name != SPECTATOR_DISPLAY_NAME:
+                approved = None
             if needs_approval and approved is None:
                 approved = await await_approval(
                     socket, room, SPECTATOR_DISPLAY_NAME, join.agent, ip=ip
                 )
+                approved_name = SPECTATOR_DISPLAY_NAME
                 await admit_joiner(socket, room, approved)
             if remember:
                 await _remember_joiner(socket, room, SPECTATOR_DISPLAY_NAME, "dashboard", grant)
@@ -1177,8 +1184,12 @@ async def handshake(socket: WebSocket, room: Room) -> Admission:
             await reject("Room full")
             continue
 
+        # An approval covers only the name the owner saw.
+        if approved_name != user_id:
+            approved = None
         if needs_approval and approved is None:
             approved = await await_approval(socket, room, user_id, join.agent, ip=ip)
+            approved_name = user_id
             deadline = time.monotonic() + HANDSHAKE_TIMEOUT_SECONDS
             # Waiting took time: the name or the last seat may be gone since.
             if room.is_taken(user_id):

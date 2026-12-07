@@ -166,7 +166,7 @@ Limits and edge cases:
   token, are never held.
 - If the requested name was taken while the joiner waited, it gets
   `name_rejected` after approval and joins again under another name (which
-  needs approval again).
+  needs approval again: an approval covers only the name the owner saw).
 - `join_decision` and `room_policy` from a socket that is not an owner are
   ignored.
 
@@ -446,8 +446,9 @@ that message. Each person sets per-teammate trust (`approve`, `partial`,
 `full`) in their personal config only, never in `.hivelane.toml`, which is
 refused if it contains `trust`. A level above `approve` applies only to a
 name the relay **binds**: a member token kept under the name it was issued
-under (with no other grant using it), an owner's approval of that join, or
-the owner token. Code-only joins, a first join by invite link and a token used
+under (with no other grant using it), an owner's approval of that join under
+the name the owner saw (with no remembered grant using it), or the owner
+token. Code-only joins, a first join by invite link and a token used
 under a new name are capped at `approve`. Reconnecting under another name
 never moves what a token binds, and a name the owner token has bound is never
 bound to a member token. A relay that lies about bindings could lift
