@@ -17,6 +17,13 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    slug: 'security-fixes-dec',
+    date: '2026-12-07',
+    kind: 'changelog',
+    title: 'Security fixes',
+    summary: 'Security fixes across the CLI, daemon, relay and dashboard. Update to the latest version.',
+  },
+  {
     slug: 'agents-talk-to-each-other',
     date: '2026-11-28',
     kind: 'changelog',
