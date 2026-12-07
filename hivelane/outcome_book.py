@@ -235,21 +235,12 @@ class OutcomeBook:
                 self._save_soon()
 
     def observe_feedback(self, decision_id: str, useful_count: int, noise_count: int) -> None:
-        """A dashboard vote tally for one of our decisions: the majority is
-        the label (a tie says nothing)."""
-        if not self.enabled or useful_count == noise_count:
-            return
-        root = self._decision_roots.get(decision_id)
-        if root is None:
-            return
-        repo = self.repo(root)
-        record = repo.find(decision_id)
-        if record is None:
-            return
-        evidence = Evidence("feedback", time.time(), useful=useful_count > noise_count, source="dashboard")
-        if outcomes.add_evidence(record, evidence):
-            repo.dirty = True
-            self._changed(root)
+        """A dashboard vote tally for one of our decisions. Not recorded: the
+        relay lets any room participant vote on any decision id, so the tally
+        says nothing trustworthy about this user's warning and must not
+        override local git evidence or `hivelane feedback` votes, nor feed
+        calibration."""
+        return
 
     # --- explicit feedback (`hivelane feedback`) ----------------------------------
 

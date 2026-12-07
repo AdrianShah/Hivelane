@@ -20,8 +20,11 @@ Labels (see docs/outcomes.md for the user-facing definitions):
 * ``pending``: no evidence yet, still inside the horizon.
 * ``unknown``: the horizon passed without evidence. Never counted either way.
 
-A vote outranks git evidence (the person interrupted knows best); a conflict
-outranks a clean landing.
+A local vote (`hivelane feedback`) outranks git evidence (the person
+interrupted knows best); a conflict outranks a clean landing. The room-wide
+dashboard tally the relay broadcasts is not a label: any room participant can
+vote on any decision there, so it must not relabel this machine's records or
+drive calibration.
 """
 
 from __future__ import annotations
@@ -51,6 +54,9 @@ MAX_RECORDS = 4000
 MAX_EVIDENCE = 16
 MAX_PEERS = 4
 MAX_SYMBOLS = 32
+# Feedback sources that label a record. A vote typed on this machine is the
+# user's own; the relay's dashboard tally is room-wide and unattributed.
+LOCAL_VOTE_SOURCES = frozenset({"cli"})
 
 # Calibration safety bounds. A warn class is only quieted when the decayed
 # number of labelled outcomes reaches MIN_SAMPLES, the 95% Wilson upper bound
@@ -95,7 +101,8 @@ class Evidence:
     cherry-pick or revert), "landed" (upstream changes to the file came in
     through a merge/pull/rebase without a conflict on it; symbols are the
     definitions they touched, None when unknown), or "feedback" (useful is
-    the vote; source "cli" or "dashboard")."""
+    the vote; source "cli" or "dashboard"). Only LOCAL_VOTE_SOURCES label a
+    record; "dashboard" evidence in older stores is ignored."""
 
     kind: str
     t: float
@@ -221,7 +228,14 @@ def resolve(record: DecisionRecord, now: Optional[float] = None) -> Label:
     """The record's label from its evidence. Pure: same input, same label."""
     now = time.time() if now is None else now
     usable = [e for e in record.evidence if record.t - 1 <= e.t <= record.t + HORIZON_SECONDS]
-    votes = sorted((e for e in usable if e.kind == "feedback" and e.useful is not None), key=lambda e: e.t)
+    votes = sorted(
+        (
+            e
+            for e in usable
+            if e.kind == "feedback" and e.useful is not None and e.source in LOCAL_VOTE_SOURCES
+        ),
+        key=lambda e: e.t,
+    )
     if votes:
         vote = votes[-1]
         if vote.useful:

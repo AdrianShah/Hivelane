@@ -2799,7 +2799,8 @@ class RoomConnection:
             self._add_session_note(session_id, note)
 
     def _note_feedback(self, event: dict[str, Any]) -> None:
-        """A dashboard's useful/noise tally: a label for our own decision."""
+        """A dashboard's useful/noise tally (OutcomeBook ignores it: room-wide
+        and unattributed, so not a label for our own decision)."""
         if self.outcomes is None:
             return
         try:

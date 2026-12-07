@@ -166,7 +166,7 @@ def test_ledger_definitions() -> None:
     block = warn(decision="block")
     add_evidence(block, Evidence("feedback", NOW + 5, useful=True, source="cli"))
     noise = warn()
-    add_evidence(noise, Evidence("feedback", NOW + 5, useful=False, source="dashboard"))
+    add_evidence(noise, Evidence("feedback", NOW + 5, useful=False, source="cli"))
     quiet = warn()
     quiet.calibrated = "quieted"
     counts = outcomes.ledger([held, ahead, block, noise, quiet], NOW + 60)
@@ -387,7 +387,7 @@ def test_book_tracks_went_ahead_and_votes(tmp_path: Path) -> None:
     record = book.repo(root).records[-1]
     assert record.went_ahead()
     book.observe_feedback("d" * 32, useful_count=0, noise_count=2)
-    assert resolve(record).label == "no_conflict"
+    assert resolve(record).label != "no_conflict"
     answer = book.feedback(record.short_id, True)
     assert answer["found"] and answer["sent_to_room"] and resolve(record).label == "conflict"
     assert conn.sent[-1].type == "decision_feedback" and conn.sent[-1].useful is True
@@ -511,10 +511,10 @@ def test_config_validates_calibration(tmp_path: Path) -> None:
 # --- wired into the daemon (stub relay) -------------------------------------------------
 
 
-def test_daemon_records_warns_edits_and_dashboard_votes(tmp_path: Path) -> None:
+def test_daemon_records_warns_edits_and_ignores_dashboard_tallies(tmp_path: Path) -> None:
     import asyncio
 
-    from hivelane.tests.test_daemon_multi_repo import event, wait_for
+    from hivelane.tests.test_daemon_multi_repo import event
     from hivelane.tests.test_daemon_phase3 import SOURCE, PlanRelay, make_git_repo, started
 
     class WarnRelay(PlanRelay):
@@ -555,7 +555,9 @@ def test_daemon_records_warns_edits_and_dashboard_votes(tmp_path: Path) -> None:
             await relay.push({"type": "hivelane_feed", "events": [
                 {"type": "decision_feedback_update", "decision_id": "e" * 32, "useful_count": 1, "noise_count": 0},
             ]})
-            await wait_for(lambda: resolve(records[0]).label == "conflict", "dashboard vote labels it")
+            # The room-wide tally is not a label for our own decision.
+            await asyncio.sleep(0.3)
+            assert resolve(records[0]).label == "pending"
             await daemon.aclose()
             assert outcomes.load_repo(os.path.realpath(repo)).records[0].id == records[0].id
 
