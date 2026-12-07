@@ -2409,11 +2409,13 @@ async def serve_member(
             if kind == "edit_check":
                 # Its own per-member budget, never the room's: a throttled
                 # edit check is answered (warn), never silently dropped.
-                await room.tick_file_queues()
+                # Throttled before the queue sweep, so an over-budget member
+                # cannot buy sweeps of the room's file queues.
                 if not room.allow_edit_check(user_id):
                     metrics.messages_dropped_total.inc("edit_check_quota")
                     await _answer_throttled_edit_check(room, socket, raw)
                     continue
+                await room.tick_file_queues()
                 await handle_edit_check(room, socket, user_id, raw)
                 continue
             if _over_quota(room):

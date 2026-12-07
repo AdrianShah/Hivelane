@@ -7,6 +7,7 @@ touch older than the conflict window would be ignored anyway."""
 from __future__ import annotations
 
 import asyncio
+import bisect
 import fnmatch
 import hashlib
 import hmac
@@ -485,11 +486,21 @@ class FileTouch:
             return None
         if not self.range_seen:
             return self.timestamp
-        times = [
-            seen
-            for start, end, seen in self.range_seen
-            if ranges_near(ranges, [(start, end)], proximity)
-        ]
+        # Merge `ranges` once and binary-search it per seen range: calling
+        # ranges_near per seen range re-sorted all of `ranges` each time,
+        # and the queue sweep runs this for every waiting file against every
+        # touch on the shared event loop.
+        xs = _merged_ranges(ranges)
+        starts = [start for start, _ in xs]
+
+        def near(a: int, b: int) -> bool:
+            start, end = min(a, b), max(a, b)
+            # Merged ranges are disjoint, so their ends ascend with their
+            # starts: the last one starting in reach reaches furthest.
+            i = bisect.bisect_right(starts, end + proximity) - 1
+            return i >= 0 and xs[i][1] + proximity >= start
+
+        times = [seen for start, end, seen in self.range_seen if near(start, end)]
         return max(times) if times else None
 
 
