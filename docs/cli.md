@@ -600,7 +600,9 @@ hivelane watch [--agent ID] [--interval SECONDS] [--root PATH] [--port PORT]
 Polls the repo every second and shares each created, modified or deleted text
 file as an edit. Observe only: it warns after the fact and cannot stop an
 edit. Skips `.git`, `node_modules`, `.venv`, `dist`, `build`, the
-`.hivelane.toml` `ignore` globs, binaries and files over 256 KB. Ctrl+C stops.
+`.hivelane.toml` `ignore` globs, binaries, files over 256 KB and symlinks
+(never followed, so a link out of the repo cannot share its target's text).
+Ctrl+C stops.
 
 ## hivelane run
 

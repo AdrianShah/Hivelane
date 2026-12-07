@@ -435,6 +435,18 @@ def repo_relative_path(
     return relative_path(file_path, cwd)
 
 
+def resolves_inside(file_path: str, cwd: str, root: Path) -> bool:
+    """Whether the file really lives in the repo once symlinks are followed.
+    A link committed or made in the work tree can point anywhere (../.env,
+    ~/.netrc); its text must never be shared under the link's in-repo name,
+    where withholding and redaction only ever see that name."""
+    try:
+        real = (Path(cwd) / file_path).resolve()
+        return real.is_relative_to(root) or real.is_relative_to(root.resolve())
+    except (OSError, ValueError):
+        return False
+
+
 # --- repo identity -------------------------------------------------------------
 
 # scp-like git address: [user@]host:path. The host must be longer than one
@@ -1665,6 +1677,10 @@ class RoomConnection:
                 if note:
                     ack = with_note(ack, note)
             return ack
+        if root is not None and not resolves_inside(event.file_path, event.cwd, root):
+            # Outside the repo (a symlink out of it, or a stray absolute
+            # path): its contents are not the room's business.
+            return EventAck(file_path=rel)
         if head is not None:
             self._heads[repo_id] = (head.branch or "", head.commit or "")
         self._remember_bounded(self._last_editor, (repo_id, rel), event.session_id)

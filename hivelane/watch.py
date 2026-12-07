@@ -7,6 +7,7 @@ modified or deleted text file. It cannot stop an edit, only warn after it.
 from __future__ import annotations
 
 import os
+import stat as stat_mod
 import time
 import uuid
 from pathlib import Path
@@ -109,17 +110,24 @@ class Watcher:
                 if self.rules and self.rules.matches(rel):
                     continue
                 try:
-                    st = os.stat(full)
+                    st = os.lstat(full)
                 except OSError:
                     continue
+                if not stat_mod.S_ISREG(st.st_mode):
+                    continue  # a symlink (maybe out of the repo): never followed
                 found[full] = (st.st_mtime, st.st_size)
         return found
 
     def _read(self, path: str) -> Any:
         """The file's text; None for binary or oversized; _UNREADABLE when it
         could not be read right now (a Windows sharing violation mid-write)."""
+        # O_NOFOLLOW: a file swapped for a symlink since the scan is not
+        # read through; the realpath check covers a swapped parent directory.
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
         try:
-            with open(path, "rb") as handle:
+            if not Path(os.path.realpath(path)).is_relative_to(self.root):
+                return None
+            with os.fdopen(os.open(path, flags), "rb") as handle:
                 raw = handle.read(self.cap + 1)
         except FileNotFoundError:
             return None
