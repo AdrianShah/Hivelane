@@ -235,15 +235,24 @@ def normalize_relay(raw: str) -> str:
     or http(s)://, with or without the /ws path."""
     from urllib.parse import urlsplit, urlunsplit
 
+    from hivelane.config import ConfigFileError, _check_relay
+
     text = raw.strip()
-    parts = urlsplit(text)
+    bad = ConfigError(f"--relay {raw!r} is not a relay URL; use one like wss://relay.example.com/ws")
+    try:
+        parts = urlsplit(text)
+    except ValueError:
+        raise bad from None
     scheme = {"ws": "ws", "wss": "wss", "http": "ws", "https": "wss"}.get(parts.scheme.lower())
     if "://" not in text or scheme is None or not parts.netloc:
-        raise ConfigError(
-            f"--relay {raw!r} is not a relay URL; use one like wss://relay.example.com/ws"
-        )
+        raise bad
     path = parts.path.rstrip("/") or "/ws"
-    return urlunsplit((scheme, parts.netloc, path, "", ""))
+    relay = urlunsplit((scheme, parts.netloc, path, "", ""))
+    # Printed into share lines teammates paste into a shell: plain characters only.
+    try:
+        return _check_relay(relay, "--relay")
+    except ConfigFileError as exc:
+        raise ConfigError(str(exc)) from None
 
 
 def http_origin(relay: str) -> str:
@@ -271,11 +280,13 @@ def share_command(room: str, relay: str) -> str:
     """What a teammate runs to join. Never carries an e2e room key: that goes
     to them separately (`hivelane key set ROOM`), so a leaked share line alone
     reads nothing."""
+    import shlex
+
     from hivelane.config import DEFAULT_RELAY, transport_problem
 
-    command = f"{INSTALL_COMMAND} && hivelane up --room {room}"
+    command = f"{INSTALL_COMMAND} && hivelane up --room {shlex.quote(room)}"
     if relay != DEFAULT_RELAY:
-        command += f" --relay {relay}"
+        command += f" --relay {shlex.quote(relay)}"
         if transport_problem(relay, False):
             command += " --insecure"
     return command
@@ -2651,9 +2662,11 @@ def relay_join_command(relay_url: str) -> str:
     """The line teammates run to use this relay. A ws:// relay on another
     machine is refused without --insecure (hivelane.config.transport_problem),
     so the line carries it whenever they would need it."""
+    import shlex
+
     from hivelane.config import transport_problem
 
-    command = f"hivelane up --relay {relay_url}"
+    command = f"hivelane up --relay {shlex.quote(relay_url)}"
     if transport_problem(relay_url, False):
         command += " --insecure"
     return command

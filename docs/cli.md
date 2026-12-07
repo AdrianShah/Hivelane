@@ -103,7 +103,7 @@ through the background daemon. Safe to re-run.
 | Option | Description |
 |--------|-------------|
 | `--room CODE_OR_LINK` | Join this room, given as a code or as the invite / share link a teammate sent (`.../j/<ROOM>?relay=...#invite=...`, `.../r/<ROOM>`): the link's `?relay=` is used unless `--relay` is given, an `#invite=` secret lets you in without approval and a `#key=` fragment is saved as the room's e2e key, both in your personal config, never `.hivelane.toml`. Default: `.hivelane.toml`, remembered room on this machine, relay lookup by repo identity, else create one. Asks before switching a repo that already has a different room. |
-| `--relay URL` | Relay WebSocket base, e.g. `wss://relay.example.com/ws`. Default: config, `HIVELANE_RELAY`, else `ws://localhost:8000/ws`. |
+| `--relay URL` | Relay WebSocket base, e.g. `wss://relay.example.com/ws`: a plain URL with no credentials, query, spaces or shell characters (the same rule holds for `relay` in config and `HIVELANE_RELAY`). Default: config, `HIVELANE_RELAY`, else `ws://localhost:8000/ws`. |
 | `--name NAME` | Display name. Default: config / `HIVELANE_NAME`, then git `user.name`, then the OS user. An explicit name is saved to `~/.hivelane/config.toml`. |
 | `--root PATH` | Project directory (default: the git repo around the current directory). |
 | `--port PORT` | Daemon loopback port (default `4600`, or `HIVELANE_PORT`). |

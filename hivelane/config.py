@@ -99,6 +99,10 @@ _RELAY_BOUND_TABLES = ("owner_tokens", "invite_secrets", "member_tokens")
 # A room code ends up in the relay's WebSocket path, so keep it path-safe.
 _ROOM_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _RELAY_SCHEMES = ("ws://", "wss://")
+# A relay URL is printed into copy-paste shell lines and links, so its host
+# and path keep to plain URL characters: no userinfo, query, fragment,
+# whitespace, quotes, `$`, `;` or `(` (mirrors frontend/src/relayUrl.ts).
+_PLAIN_RELAY_RE = re.compile(r"^wss?://[A-Za-z0-9.:\[\]-]+(?:/[A-Za-z0-9._~/-]*)?$")
 
 
 # How shell commands are checked (hivelane/shell_watch.py): "warn" before a
@@ -401,6 +405,11 @@ def _check_relay(value: str, source: str) -> str:
     if not value.startswith(_RELAY_SCHEMES):
         raise ConfigFileError(
             f"{source}: relay must be a ws:// or wss:// URL (got {value!r})"
+        )
+    if not _PLAIN_RELAY_RE.fullmatch(value):
+        raise ConfigFileError(
+            f"{source}: relay must be a plain ws:// or wss:// URL with no credentials, "
+            f"query, spaces or shell characters (got {value!r})"
         )
     return value
 
