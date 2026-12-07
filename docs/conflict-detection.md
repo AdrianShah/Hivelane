@@ -168,6 +168,10 @@ reports ordinary `activity`, so e2e rooms hash and seal them as usual. The
 command line and its output never leave the machine (the hook does not even
 read the output).
 
+Only regular files whose real path stays inside the repo are read: a symlink
+(say one a command points at `~/.netrc`) is never followed, so its target's
+text is neither kept in a snapshot nor sent.
+
 Limits: changes to binary or oversized files are not reported; a command run
 in the background (Claude Code's `run_in_background`) is compared when the
 agent's tool call returns, so later writes are missed; two commands running at
