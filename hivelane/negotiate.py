@@ -51,7 +51,19 @@ MAX_THREADS = 64
 # (the targeted session may have ended).
 RETARGET_SECONDS = 30.0
 MAX_SYMBOLS = 8
+MAX_SYMBOL_CHARS = 128
+MAX_PATH_CHARS = 1024
 ANY = ""
+
+
+def _plain_line(value: Any, limit: int, *, collapse: bool = True) -> str:
+    """value as one printable line of at most limit characters: control,
+    escape, bidi and other format characters become spaces (and, with
+    collapse, runs of whitespace one space). In an e2e room the relay cannot
+    clean what a teammate sealed, so the daemon does it before the text is
+    shown on a terminal for approval or handed to an agent."""
+    text = "".join(ch if ch.isprintable() else " " for ch in str(value or "")[: limit * 4])
+    return (" ".join(text.split()) if collapse else text)[:limit]
 
 
 def _where(thread: dict[str, Any]) -> str:
@@ -285,8 +297,14 @@ class NegotiationInbox:
                 plain["reply"] = str(reply[1].get("text") or "")
         plain.pop("e2e", None)
         plain.pop("reply_e2e", None)
-        plain["text"] = " ".join(str(plain.get("text") or "").split())[:NEGOTIATION_TEXT_MAX]
-        plain["reply"] = " ".join(str(plain.get("reply") or "").split())[:NEGOTIATION_TEXT_MAX]
+        # A path keeps its spacing (it keys the file's queue); everything
+        # opened from a blob loses control and escape characters.
+        plain["file_path"] = _plain_line(plain.get("file_path"), MAX_PATH_CHARS, collapse=False)
+        raw_symbols = plain.get("symbols")
+        symbols = raw_symbols if isinstance(raw_symbols, list) else []
+        plain["symbols"] = [s for s in (_plain_line(s, MAX_SYMBOL_CHARS) for s in symbols) if s][:MAX_SYMBOLS]
+        plain["text"] = _plain_line(plain.get("text"), NEGOTIATION_TEXT_MAX)
+        plain["reply"] = _plain_line(plain.get("reply"), NEGOTIATION_TEXT_MAX)
         plain["incoming"] = thread.to_user == conn.name
         return plain
 

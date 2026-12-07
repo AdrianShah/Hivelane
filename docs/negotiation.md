@@ -283,6 +283,10 @@ way:
 - It is flattened to one line, its length is capped, and backticks and
   quotes are neutralised (`adapters.base.clean_text`), like every other
   piece of room text in hook output.
+- In an e2e room the relay can't read the sealed path, symbols and text, so
+  your daemon removes control, escape and bidi characters from them when it
+  opens the blob. What `hivelane requests` shows you for approval is the
+  text your agent gets, and it can't move the cursor or rewrite the line.
 - Only room members can send requests, and they reach holders only. They
   are rate-limited, and each is answered at most once.
 - Nothing about it is ever an approval: no `permissionDecision: "allow"` and
