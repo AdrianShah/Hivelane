@@ -2498,6 +2498,8 @@ async def serve_member(
         # handler must not evict (or announce the departure of) its successor.
         had_grant = room.grant_of(socket) is not None
         removed = room.remove_member(user_id, socket)
+        # Synchronously, before an await lets a joiner re-take the name.
+        expired = negotiation.expire_departed(room) if removed else []
         if had_grant:
             with contextlib.suppress(Exception):
                 await room.send_to_owners(room.access_update())
@@ -2505,6 +2507,9 @@ async def serve_member(
             # Files it held go to whoever waits for them; its places in line go.
             with contextlib.suppress(Exception):
                 await room.tick_file_queues()
+            for thread in expired:
+                with contextlib.suppress(Exception):
+                    await negotiation.notify(room, thread)
             log.info(
                 "%s left room %s (%d in room)", user_id, redact_code(room_id), room.member_count
             )

@@ -1175,7 +1175,7 @@ dashboards as a feed event.
 | `e2e` | string | `""` | The asker's `"negotiate"` blob. |
 | `reply_e2e` | string | `""` | The holder's `"negotiate"` blob. |
 | `delivered` | boolean | `true` | `false` when the holder could not be reached when asked. |
-| `from_bound`, `to_bound` | boolean | `false` | Whether each party's name is bound (see `user_joined.name_bound`) when asked. |
+| `from_bound`, `to_bound` | boolean | `false` | Whether each party's name is bound (see `user_joined.name_bound`) when asked; `to_bound` is refreshed when the holder answers, `from_bound` when the asker cancels. |
 | `reply_undelivered` | boolean | `false` | The asker's person declined to pass the answer to their agent. |
 
 ### history_chunk
