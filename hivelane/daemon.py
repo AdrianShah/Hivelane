@@ -1559,16 +1559,21 @@ class RoomConnection:
 
     def _open_feed_event(self, event: dict[str, Any]) -> dict[str, Any]:
         """A feed event (dict) with a teammate's blob opened: real paths and
-        diffs for depgraph, and their latest task remembered."""
-        blob = event.get("e2e")
-        if not blob or self.e2e_key is None or not isinstance(blob, str):
+        diffs for depgraph, and their latest task remembered.
+
+        In an e2e room a teammate's changes and prompt are taken only from a
+        blob that opens under the room key. Cleartext ones (no blob, or one
+        that does not open) could be the relay's own, so they are dropped
+        before depgraph and ghost merge see them."""
+        if self.e2e_key is None:
             return event
         user_id = event.get("user_id")
         if isinstance(user_id, str) and user_id in self._self_ids:
             return event
-        opened = self.open_blob(blob)
+        blob = event.get("e2e")
+        opened = self.open_blob(blob) if isinstance(blob, str) and blob else None
         if opened is None:
-            return event
+            return self._without_cleartext_content(event)
         kind, envelope = opened
         task = envelope.get("prompt") or envelope.get("summary")
         if isinstance(user_id, str) and isinstance(task, str) and task:
@@ -1581,7 +1586,15 @@ class RoomConnection:
                 if isinstance(envelope.get(key), str):
                     opened_event[key] = envelope[key]
             return opened_event
-        return event
+        return self._without_cleartext_content(event)
+
+    @staticmethod
+    def _without_cleartext_content(event: dict[str, Any]) -> dict[str, Any]:
+        """event without the changes and prompt an e2e room's relay could
+        have written (the blob, which it cannot forge, did not supply them)."""
+        if "changes" not in event and "prompt" not in event:
+            return event
+        return {**event, "changes": [], "prompt": None}
 
     @property
     def queued_events(self) -> int:

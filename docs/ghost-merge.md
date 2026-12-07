@@ -121,7 +121,9 @@ would reveal the conflicting files and output to the relay.
 * **Plain-text rooms.** There the relay operator could forge a teammate's
   diffs, so the check is skipped unless `check_in_cleartext_rooms = true`.
   Textual merges still run, because they only ever produce a warning. In e2e
-  rooms the diffs are authenticated with the room key.
+  rooms the diffs are authenticated with the room key: only diffs from a
+  blob that opens under it are used, and cleartext diffs on a teammate's
+  activity (no blob, or one that does not open) are dropped.
 * **Paths.** Paths from the relay must be repo-relative with no `..`. Every
   write is confined to the scratch directory. Branch names are checked
   before they are used as refs.
