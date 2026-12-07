@@ -275,8 +275,9 @@ def hash_owner_token(token: str) -> str:
 # invite), so a reconnect does not ask again.
 INVITE_SECRET_BYTES = 24  # 192 bits, 32 URL-safe characters
 MEMBER_TOKEN_BYTES = 32
-# Remembered members per room; the oldest grant is forgotten beyond this
-# (that person is simply asked again). HIVELANE_MAX_REMEMBERED_MEMBERS.
+# Remembered members per room; the oldest grant no socket is connected under
+# is forgotten beyond this (that person is simply asked again).
+# HIVELANE_MAX_REMEMBERED_MEMBERS.
 MAX_REMEMBERED_MEMBERS = int(_env_number("HIVELANE_MAX_REMEMBERED_MEMBERS", 256))
 # Longer than any secret the relay hands out: anything bigger is not one, and
 # is not worth hashing.
@@ -1201,7 +1202,9 @@ class Room:
     ) -> tuple[str, str]:
         """Issue a member token for someone just admitted: (member_id, token).
         Only the token's hash is kept. The oldest grant is forgotten past
-        MAX_REMEMBERED_MEMBERS."""
+        MAX_REMEMBERED_MEMBERS, skipping grants a socket is still connected
+        under (and this one): forgetting those would leave a socket an owner
+        can no longer see or remove."""
         token = new_member_token()
         member_id = secrets.token_hex(8)
         self._remembered[member_id] = {
@@ -1210,8 +1213,13 @@ class Room:
             "kind": "dashboard" if kind == "dashboard" else "member",
             "issued_at": time.time() if now is None else now,
         }
+        online = set(self._socket_grants.values())
+        online.add(member_id)
         while MAX_REMEMBERED_MEMBERS > 0 and len(self._remembered) > MAX_REMEMBERED_MEMBERS:
-            self._remembered.popitem(last=False)
+            victim = next((mid for mid in self._remembered if mid not in online), None)
+            if victim is None:
+                break  # every grant is in use: keep them all revocable
+            del self._remembered[victim]
         return member_id, token
 
     def rename_member(self, member_id: str, name: str) -> bool:
