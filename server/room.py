@@ -223,6 +223,10 @@ MAX_RANGES_PER_TOUCH = 256
 # Plans and intents kept per member (one per repo; oldest evicted).
 MAX_PLANS_PER_MEMBER = 8
 MAX_INTENTS_PER_MEMBER = 8
+# Rate-limit keys (member, channel, repo) remembered per room. A key whose
+# interval has passed carries no information and is dropped once the table
+# outgrows this; past it, the oldest keys go first.
+MAX_RATE_KEYS_PER_ROOM = 1024
 # Pending (unpushed) work reports, one per (member, repo), replaced by each
 # report and kept for as long as the work stays unpushed rather than for the
 # touch window. A member that disconnects keeps its last report (judged with
@@ -714,10 +718,11 @@ class Room:
         self._plans: dict[tuple[str, str], PlanUpdate] = {}
         # decision_id -> votes, least recently used first; bounded.
         self._decisions: OrderedDict[str, _DecisionVotes] = OrderedDict()
-        # (user_id, channel, scope) -> last accepted time.monotonic(); each
-        # channel (and each repo within one) is limited independently (see
+        # (user_id, channel, scope) -> time.monotonic() until which the key is
+        # throttled, oldest first; each channel (and each repo within one) is
+        # limited independently, bounded by MAX_RATE_KEYS_PER_ROOM (see
         # is_activity_rate_limited).
-        self._last_activity_at: dict[tuple[str, str, str], float] = {}
+        self._last_activity_at: OrderedDict[tuple[str, str, str], float] = OrderedDict()
         # Queued room broadcasts → flushed as one hivelane_feed every 500ms.
         # Appending never awaits; deliveries are serialized by _deliver_lock
         # (so each socket sees feeds in order), which no broadcast() waits on.
@@ -981,8 +986,8 @@ class Room:
         for store in (self._latest_updates, self._latest_intents, self._plans):
             for key in [k for k in store if k[0] == user_id]:
                 del store[key]
-        for key in [k for k in self._last_activity_at if k[0] == user_id]:
-            self._last_activity_at.pop(key, None)
+        for activity_key in [k for k in self._last_activity_at if k[0] == user_id]:
+            self._last_activity_at.pop(activity_key, None)
         for key in [k for k in self._pending_checks if k[2] == user_id]:
             del self._pending_checks[key]
         for key in [k for k in self.deferred_activity if k[0] == user_id]:
@@ -1079,6 +1084,8 @@ class Room:
         self._socket_grants.pop(socket, None)
         self._stalled.discard(socket)
         self._catching_up.pop(socket, None)
+        # handle_dashboard_task throttles each spectator socket under this key.
+        self._last_activity_at.pop((f"dashboard:{id(socket)}", "task", ""), None)
 
     # --- catch-up ------------------------------------------------------------
     #
@@ -1499,20 +1506,30 @@ class Room:
     ) -> bool:
         """Return True if this user sent this kind of message too recently.
 
-        On acceptance, records the current time for the next check. Each
+        On acceptance, records when the next message may come. Each
         channel gets its own budget: an agent broadcasts its intent and then
         edits within milliseconds, so a shared budget would drop the first
         activity of every prompt. `scope` (the repo_id) splits a channel
         further: a daemon flushes one activity per repo back to back.
 
+        The scope is client-chosen, so the table is bounded: past
+        MAX_RATE_KEYS_PER_ROOM keys, expired ones are dropped, then the
+        oldest.
+
         Monotonic: a wall-clock step backwards must not silence a member.
         """
         now = time.monotonic()
         key = (user_id, channel, scope)
-        last = self._last_activity_at.get(key)
-        if last is not None and now - last < min_interval_seconds:
+        until = self._last_activity_at.get(key)
+        if until is not None and now < until:
             return True
-        self._last_activity_at[key] = now
+        self._last_activity_at.pop(key, None)
+        self._last_activity_at[key] = now + min_interval_seconds
+        if len(self._last_activity_at) > MAX_RATE_KEYS_PER_ROOM:
+            for expired in [k for k, until in self._last_activity_at.items() if until <= now]:
+                del self._last_activity_at[expired]
+            while len(self._last_activity_at) > MAX_RATE_KEYS_PER_ROOM:
+                self._last_activity_at.popitem(last=False)
         return False
 
     # --- file activity -------------------------------------------------------
