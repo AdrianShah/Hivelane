@@ -445,10 +445,12 @@ By default nothing a teammate sends reaches your agent until you approve
 that message. Each person sets per-teammate trust (`approve`, `partial`,
 `full`) in their personal config only, never in `.hivelane.toml`, which is
 refused if it contains `trust`. A level above `approve` applies only to a
-name the relay **binds**: a member token kept under the same name (with no
-other grant using it), an owner's approval of that join, or the owner token.
-Code-only joins, a first join by invite link and a token used under a new
-name are capped at `approve`. A relay that lies about bindings could lift
+name the relay **binds**: a member token kept under the name it was issued
+under (with no other grant using it), an owner's approval of that join, or
+the owner token. Code-only joins, a first join by invite link and a token used
+under a new name are capped at `approve`. Reconnecting under another name
+never moves what a token binds, and a name the owner token has bound is never
+bound to a member token. A relay that lies about bindings could lift
 that cap, as it could lie about who is in the room. Approving is
 human-only. There is no MCP tool for it, nothing in hook payloads or from the
 relay can approve, and the CLI demands a person at a terminal. An agent that

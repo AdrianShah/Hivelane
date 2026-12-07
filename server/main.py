@@ -935,17 +935,26 @@ def name_binding(
     """Whether name is bound to who is joining, as far as the relay can tell
     (it cannot authenticate people; see docs/security.md):
 
-    - a member token whose grant was last used under this same name, and no
-      other remembered grant uses it (the token keeps the name);
+    - a member token used under the name its grant was issued under, when
+      no other remembered grant uses or was issued under it and the owner
+      token has not bound it (the token keeps the name);
     - an owner's approval of this join under this name (a person looked);
-    - the owner token, while no remembered grant uses the name.
+    - the owner token, under a name it bound before or that no grant was
+      issued under.
 
     A code-only join, a first join by invite link (its name is a first
-    claim) and a token used under a new name are not bound."""
+    claim) and a token used under a new name are not bound. Using a token
+    under another name never moves what it binds, so a member cannot take
+    over the owner's (or another member's) bound name by reconnecting
+    under it."""
     if grant is not None:
-        return room.grant_name(grant) == name and not room.name_has_grant(name, exclude=grant)
+        return (
+            room.grant_bound_name(grant) == name
+            and not room.name_has_grant(name, exclude=grant)
+            and not room.is_owner_name(name)
+        )
     if is_owner:
-        return not room.name_has_grant(name)
+        return room.is_owner_name(name) or not room.name_bound_by_grant(name)
     return approved
 
 
@@ -1186,6 +1195,8 @@ async def handshake(socket: WebSocket, room: Room) -> Admission:
         # checks, so a concurrent join under the same name sees it taken.
         room.add_member(user_id, socket, join.agent, member_meta(join))
         room.set_name_bound(user_id, bound)
+        if is_owner and bound and room.reserve_owner_name(user_id) and room.code:
+            room_manager.save_access(room.code, room)
         room.begin_catch_up(socket)
         try:
             if approved is not None:

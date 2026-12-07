@@ -955,7 +955,7 @@ Membership changes, broadcast. A joining member also receives a
 |-------|------|---------|-------------|
 | `user_id` | string | required | The member who joined (or, in catch-up, who is already here). |
 | `agent` | [agent kind](#agent-kinds) | `"unknown"` | The agent behind the member. Labelling only; never used for decisions. |
-| `name_bound` | boolean | `false` | The member's name is bound to a stable identity in this room. That means a member token used under the name its grant last had (and no other grant uses it), an owner's approval of this join, or the owner token (with no grant using the name). Daemons apply per-teammate [negotiation trust](negotiation.md#trust-needs-a-bound-name) only to bound names. |
+| `name_bound` | boolean | `false` | The member's name is bound to a stable identity in this room. That means a member token used under the name its grant was issued under (no other grant uses it and the owner token has not bound it), an owner's approval of this join, or the owner token (under a name it bound before or that no grant was issued under). Daemons apply per-teammate [negotiation trust](negotiation.md#trust-needs-a-bound-name) only to bound names. |
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|

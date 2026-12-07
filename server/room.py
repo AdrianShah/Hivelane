@@ -279,6 +279,8 @@ MEMBER_TOKEN_BYTES = 32
 # is forgotten beyond this (that person is simply asked again).
 # HIVELANE_MAX_REMEMBERED_MEMBERS.
 MAX_REMEMBERED_MEMBERS = int(_env_number("HIVELANE_MAX_REMEMBERED_MEMBERS", 256))
+# Names the owner token has bound that a room keeps reserved (newest kept).
+MAX_OWNER_NAMES = 16
 # Longer than any secret the relay hands out: anything bigger is not one, and
 # is not worth hashing.
 MAX_SECRET_CHARS = 256
@@ -760,9 +762,13 @@ class Room:
         # links (the code alone admits there, as it always did).
         self._invite_hash: Optional[str] = None
         self._invite_wrap: Optional[dict[str, str]] = None
-        # member_id -> {"hash", "name", "kind", "issued_at"}: people this room
-        # remembers (a member token was issued to them), oldest first.
+        # member_id -> {"hash", "name", "bound_name", "kind", "issued_at"}:
+        # people this room remembers (a member token was issued to them),
+        # oldest first. "name" is the name the token was last used under;
+        # "bound_name" the one it was issued under, the only one it can bind.
         self._remembered: OrderedDict[str, dict[str, object]] = OrderedDict()
+        # Names the owner token has bound, oldest first: no grant binds them.
+        self._owner_names: OrderedDict[str, None] = OrderedDict()
         # Socket -> the member_id it was admitted under (revocation kicks it).
         self._socket_grants: dict[WebSocket, str] = {}
         # request_id -> joiner waiting for approval, oldest first.
@@ -877,18 +883,40 @@ class Room:
     def is_name_bound(self, user_id: str) -> bool:
         return user_id in self._bound_names
 
-    def grant_name(self, member_id: str) -> Optional[str]:
-        """The name a remembered member's grant was last used under."""
-        grant = self._remembered.get(member_id)
-        name = grant.get("name") if grant else None
-        return name if isinstance(name, str) else None
-
     def name_has_grant(self, name: str, *, exclude: str = "") -> bool:
-        """True when some remembered grant (other than exclude) uses name."""
+        """True when some remembered grant (other than exclude) uses name,
+        or was issued under it."""
         return any(
-            member_id != exclude and grant.get("name") == name
+            member_id != exclude and name in (grant.get("name"), grant.get("bound_name"))
             for member_id, grant in self._remembered.items()
         )
+
+    def grant_bound_name(self, member_id: str) -> Optional[str]:
+        """The name a remembered member's grant was issued under (at an
+        invite-link join or an owner's approval). Using the token under
+        another name later never changes it."""
+        grant = self._remembered.get(member_id)
+        name = grant.get("bound_name") if grant else None
+        return name if isinstance(name, str) else None
+
+    def name_bound_by_grant(self, name: str) -> bool:
+        """True when some remembered grant was issued under name."""
+        return any(grant.get("bound_name") == name for grant in self._remembered.values())
+
+    def is_owner_name(self, name: str) -> bool:
+        """True when the owner token has bound name (reserve_owner_name)."""
+        return name in self._owner_names
+
+    def reserve_owner_name(self, name: str) -> bool:
+        """Record that the owner token bound name, so no grant can bind it
+        later. True if it was new. Keeps the newest MAX_OWNER_NAMES."""
+        if name in self._owner_names:
+            self._owner_names.move_to_end(name)
+            return False
+        self._owner_names[name] = None
+        while len(self._owner_names) > MAX_OWNER_NAMES:
+            self._owner_names.popitem(last=False)
+        return True
 
     def member_agent(self, user_id: str) -> AgentKind:
         return self._member_agents.get(user_id, "unknown")
@@ -1210,6 +1238,7 @@ class Room:
         self._remembered[member_id] = {
             "hash": hash_owner_token(token),
             "name": name,
+            "bound_name": name,
             "kind": "dashboard" if kind == "dashboard" else "member",
             "issued_at": time.time() if now is None else now,
         }
@@ -1223,7 +1252,8 @@ class Room:
         return member_id, token
 
     def rename_member(self, member_id: str, name: str) -> bool:
-        """Record the name a remembered member now uses. True if it changed."""
+        """Record the name a remembered member now uses. True if it changed.
+        Display only: what the grant binds stays its bound_name."""
         grant = self._remembered.get(member_id)
         if grant is None or grant.get("name") == name:
             return False
@@ -1280,6 +1310,8 @@ class Room:
             record["invite_wrap"] = dict(self._invite_wrap or {})
         if self._remembered:
             record["members"] = {k: dict(v) for k, v in self._remembered.items()}
+        if self._owner_names:
+            record["owner_names"] = list(self._owner_names)
         return record
 
     def load_access(self, record: Optional[dict]) -> None:
@@ -1327,6 +1359,10 @@ class Room:
                         {
                             "hash": token_hash,
                             "name": str(grant.get("name") or ""),
+                            # Records from before bound_name: the last name.
+                            "bound_name": str(
+                                grant.get("bound_name", grant.get("name")) or ""
+                            ),
                             "kind": "dashboard" if grant.get("kind") == "dashboard" else "member",
                             "issued_at": issued,
                         },
@@ -1334,6 +1370,12 @@ class Room:
                 )
             for _, member_id, grant in sorted(grants, key=lambda g: g[0]):
                 self._remembered[member_id] = grant
+        self._owner_names = OrderedDict()
+        owner_names = record.get("owner_names")
+        if self.has_owner and isinstance(owner_names, list):
+            for name in owner_names[-MAX_OWNER_NAMES:]:
+                if isinstance(name, str) and name:
+                    self._owner_names[name] = None
 
     def open_pending(
         self,

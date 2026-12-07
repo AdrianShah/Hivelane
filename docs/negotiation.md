@@ -103,14 +103,17 @@ So a level above `approve` is honoured only for a name the relay **binds** to
 a stable identity in the room. The relay marks a member's name bound
 (`user_joined.name_bound`, and `from_bound` / `to_bound` on each thread) when:
 
-- it joined with a member token whose grant was last used under this same
-  name, and no other remembered grant uses that name;
+- it joined with a member token under the name its grant was issued under
+  (at its invite-link join or an owner's approval), no other remembered
+  grant uses that name, and the owner token has not bound it;
 - an owner approved this join under this name; or
-- it joined with the owner token, and no remembered grant uses the name.
+- it joined with the owner token, under a name the owner token bound before
+  or that no remembered grant was issued under.
 
 A join with the room code alone, a first join by invite link (its name is
 only a first claim until its member token is used again), and a member token
-used under a new name are all unbound. For an unbound name, your daemon
+used under a new name are all unbound. Reconnecting under another name never
+moves what a member token binds, so nobody can take over a bound name that way. For an unbound name, your daemon
 applies `approve` whatever level you set, and `hivelane trust --list` says why:
 
 ```text
