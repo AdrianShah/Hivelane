@@ -444,12 +444,13 @@ def room_and_link(raw: str) -> tuple[str, Any]:
     return normalize_room(target.room), target
 
 
-def save_secret(table: str, room: str, value: Optional[str]) -> Path:
-    """A per-room secret into the personal config (never .hivelane.toml)."""
+def save_secret(table: str, room: str, value: Optional[str], relay: Optional[str] = None) -> Path:
+    """A per-room secret into the personal config (never .hivelane.toml),
+    bound to the relay that issued it (see config.set_personal_secret)."""
     from hivelane import config as cfg
 
     try:
-        return cfg.set_personal_secret(table, room, value)
+        return cfg.set_personal_secret(table, room, value, relay)
     except cfg.ConfigFileError as exc:
         raise ConfigError(str(exc)) from None
 
@@ -492,13 +493,14 @@ def current_invite_secret(config: HivelaneConfig, relay: str, room: str) -> Opti
     """The invite secret to put in this room's share link: the relay's
     current one when this machine owns the room (a rotation from the
     dashboard shows up here), else the one saved from a link. A fresher one
-    from the relay is saved over the old."""
-    saved = config.invite_secret(room)
-    owner = config.owner_token(room)
+    from the relay is saved over the old. Only secrets that relay issued
+    are used: an owner token is never sent to another relay."""
+    saved = config.invite_secret(room, relay=relay)
+    owner = config.owner_token(room, relay=relay)
     if owner:
         fetched = fetch_invite_secret(relay, room, owner)
         if fetched and fetched != saved:
-            save_secret("invite_secrets", room, fetched)
+            save_secret("invite_secrets", room, fetched, relay)
             return fetched
     return saved
 
@@ -1312,7 +1314,7 @@ def cmd_up(args: argparse.Namespace) -> int:
         # A pasted invite link: its secrets go to the personal config only,
         # never .hivelane.toml (which is committed).
         if link is not None and link.invite:
-            path = save_secret("invite_secrets", room, link.invite)
+            path = save_secret("invite_secrets", room, link.invite, effective_relay)
             say(f"  {mark('ok')} saved the invite from the link to {path}; you will be let in without waiting")
         if link is not None and link.key:
             warn_weak_key(link.key, f"the key for room {room}")
@@ -1340,7 +1342,7 @@ def cmd_up(args: argparse.Namespace) -> int:
             if lookup_key is not None:
                 say("      teammates who clone this repo will find it automatically")
             if owner_token:
-                save_secret("owner_tokens", room, owner_token)
+                save_secret("owner_tokens", room, owner_token, effective_relay)
                 say(
                     f"  {mark('ok')} you own room {room} (owner token saved to {cfg.personal_config_path()}); "
                     + (
@@ -1350,7 +1352,7 @@ def cmd_up(args: argparse.Namespace) -> int:
                     )
                 )
             if invite_secret:
-                save_secret("invite_secrets", room, invite_secret)
+                save_secret("invite_secrets", room, invite_secret, effective_relay)
 
     on_file = project_file_values(root)
     save_project = bool(getattr(args, "save_project", False))
@@ -1391,7 +1393,7 @@ def cmd_up(args: argparse.Namespace) -> int:
         say(f"  {mark('ok')} saved name {name} to {path} (used in every repo)")
 
     relay_override = effective_relay if (relay_flag is not None or effective_relay != config.relay) else None
-    if not created_room and config.owner_token(room):
+    if not created_room and config.owner_token(room, relay=effective_relay):
         # An owner's share link carries the relay's current invite secret
         # (it may have been rotated from the dashboard since).
         current_invite_secret(config, effective_relay, room)
@@ -1500,7 +1502,7 @@ def cmd_invite(args: argparse.Namespace) -> int:
             err=True,
         )
 
-    owner = config.owner_token(room)
+    owner = config.owner_token(room, relay=relay)
     if getattr(args, "rotate", False):
         if not owner:
             raise ConfigError(
@@ -1508,7 +1510,7 @@ def cmd_invite(args: argparse.Namespace) -> int:
             )
         invite: Optional[str] = fetch_invite_secret(relay, room, owner, rotate=True)
         if invite:
-            save_secret("invite_secrets", room, invite)
+            save_secret("invite_secrets", room, invite, relay)
         say("hivelane: rotated the invite link; links sent before now only ask an owner to let them in", err=True)
     else:
         invite = current_invite_secret(config, relay, room)
@@ -1601,7 +1603,7 @@ def cmd_join(args: argparse.Namespace) -> int:
     # 2. save the invite secret and optional e2e key from the fragment & remember
     # the room on this machine (never writes .hivelane.toml)
     if target.invite:
-        invite_path = save_secret("invite_secrets", room, target.invite)
+        invite_path = save_secret("invite_secrets", room, target.invite, config.relay)
         say(f"  {mark('ok')} saved the invite for {room} to {invite_path}; you will be let in without waiting")
     if target.key:
         warn_weak_key(target.key, f"the key for room {room}")

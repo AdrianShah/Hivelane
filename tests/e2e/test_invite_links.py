@@ -60,7 +60,7 @@ def test_the_link_admits_and_is_remembered_while_the_code_alone_waits(
     wait_until(settled, what="sam to be let in and kim to wait for approval")
     # The relay's member token landed in the personal config, never a repo file.
     wait_until(
-        lambda: cfg.load_config(sam_repo).member_token(room) is not None,
+        lambda: cfg.load_config(sam_repo).member_token(room, relay=cluster.relay.ws_url) is not None,
         what="sam's member token to be saved",
     )
     assert not (sam_repo / cfg.PROJECT_FILE).exists()

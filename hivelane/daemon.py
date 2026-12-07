@@ -2872,7 +2872,7 @@ class RoomConnection:
         from hivelane.config import set_personal_secret
 
         try:
-            set_personal_secret("member_tokens", self.room, token)
+            set_personal_secret("member_tokens", self.room, token, self.server)
         except (ConfigFileError, OSError, ValueError) as exc:
             print(
                 f"hivelane: room {self.room}: could not save the member token ({exc}); "

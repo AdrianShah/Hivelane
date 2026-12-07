@@ -737,7 +737,16 @@ notes: they leave the machine only through `hivelane notes push`. See
 **Room ownership.** `hivelane up` keeps the owner token `POST /rooms` returns
 when it creates a room in the personal config (`owner_tokens`, file mode
 `0600`) and presents it when it joins that room; it is never written to the
-project file, never printed and never in `hivelane status` output. As the
+project file, never printed and never in `hivelane status` output. The owner
+token, invite secret and member token are each bound to the relay that issued
+them (`secret_relays` in the personal config) and presented only to that
+relay: room codes are public, so a share link or a committed `.hivelane.toml`
+that pairs a known room code with another relay connects without them. A
+secret saved before this binding existed is presented only to a relay you
+chose yourself (the personal-file `relay`, `HIVELANE_RELAY`, the room's
+remembered relay or the default). The MCP `join_room` tool also refuses a
+link that would move the repo to another relay unless called with
+`switch=true`. As the
 owner you can make newcomers wait for approval (`hivelane room
 require-approval on`); waiting requests appear in `hivelane status` and as one
 line in the daemon log, and `hivelane room approve|deny <request_id>` answers

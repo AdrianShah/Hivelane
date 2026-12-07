@@ -542,7 +542,10 @@ negotiation_context = true    # false: teammates' requests (hivelane ask) never 
 holds `name`, `relay`, `agent`, per-repo remembered rooms (`rooms`), and the
 per-room secrets that must never be committed: `room_keys`, `owner_tokens`,
 `invite_secrets` (from invite links) and `member_tokens` (issued by the relay
-once you were let in; the daemon writes these). It can't override `.hivelane.toml`'s room or conflict
+once you were let in; the daemon writes these). The last three are bound to
+the relay that issued them (`secret_relays`) and only ever sent to that relay:
+a link or a cloned repo's `.hivelane.toml` that names the same room on another
+relay gets none of them. It can't override `.hivelane.toml`'s room or conflict
 windows, so one person's file never splits them from the team.
 
 **Precedence**, highest first: command-line flags, environment variables,
