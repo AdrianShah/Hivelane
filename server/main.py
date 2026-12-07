@@ -114,6 +114,7 @@ try:
     from .store import StoreReadError, store_kind
     from .tasks import TaskError
     from .sanitize import (
+        MAX_FILES,
         MAX_FRAME_BYTES,
         cap_activity,
         cap_edit_check,
@@ -224,6 +225,7 @@ except ImportError:  # Render runs with rootDir=server as a flat module tree
     from store import StoreReadError, store_kind  # type: ignore[no-redef]
     from tasks import TaskError  # type: ignore[no-redef]
     from sanitize import (  # type: ignore[no-redef]
+        MAX_FILES,
         MAX_FRAME_BYTES,
         cap_activity,
         cap_edit_check,
@@ -1369,16 +1371,32 @@ def _merge_deferred(pending: ActivityMessage, message: ActivityMessage) -> Activ
     """Fold a rate-limited activity into the one already waiting.
 
     In an e2e room the blob describes exactly one message, so the newer one
-    replaces the older; otherwise their changes merge (newest per file)."""
+    replaces the older; otherwise their changes merge (newest per file).
+    The result keeps the caps of one inbound frame (MAX_FILES files,
+    MAX_FRAME_BYTES serialized), dropping the least recently changed files
+    first, so a burst of frames cannot coalesce into an oversized update."""
     if message.e2e or pending.e2e:
         return message
     by_path = {change.file_path: change for change in pending.changes}
     for change in message.changes:
         by_path.pop(change.file_path, None)
         by_path[change.file_path] = change
+    changes = list(by_path.values())
+    if MAX_FILES > 0:
+        changes = changes[-MAX_FILES:]
     merged = message.model_copy()
-    merged.changes = list(by_path.values())
+    merged.changes = []
     merged.prompt = message.prompt or pending.prompt
+    if MAX_FRAME_BYTES > 0:
+        size = len(merged.model_dump_json().encode("utf-8"))
+        costs = [len(change.model_dump_json().encode("utf-8")) + 1 for change in changes]
+        size += sum(costs)
+        start = 0
+        while size > MAX_FRAME_BYTES and start < len(changes) - 1:
+            size -= costs[start]
+            start += 1
+        changes = changes[start:]
+    merged.changes = changes
     return merged
 
 

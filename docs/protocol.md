@@ -1255,7 +1255,7 @@ and clients should not depend on the exact numbers.
 | Symbols per file change, plan or edit check | 64 | The first 64 are kept |
 | Line ranges per file change or edit check | 256 | The first 256 are kept |
 | An `e2e` blob | 262,144 characters | The message fails validation and is dropped |
-| `activity` from one member, per `repo_id` | one broadcast per 0.5 s | Always recorded for conflict checks; the broadcast is coalesced and sent when the 0.5 s are up |
+| `activity` from one member, per `repo_id` | one broadcast per 0.5 s | Always recorded for conflict checks; the broadcast is coalesced and sent when the 0.5 s are up, within one frame's file and byte caps (least recently changed files dropped) |
 | `intent` from one member, per `repo_id` | one per 0.5 s | Dropped silently |
 | `plan` from one member, per `repo_id` | one per 0.5 s | `plan_conflicts` with `reason: "rate_limited"` |
 | Inbound member frames per room (`ROOM_MESSAGE_LIMIT`), edit checks excluded | 600 per minute | Dropped silently (a `plan` is answered with `reason: "rate_limited"`) |
@@ -1264,6 +1264,7 @@ and clients should not depend on the exact numbers.
 | Joiners waiting for approval, per address | 2 | `room_rejected`, close 4403 |
 | Tracked file touches per room (`HIVELANE_MAX_TOUCHES_PER_ROOM`, `HIVELANE_MAX_TOUCH_BYTES_PER_ROOM`) | 5,000 touches, 64 MB | Least recently updated touches are forgotten |
 | Plans and intents per member | one per repo, up to 8 repos | Oldest dropped |
+| Latest `activity_update` snapshots kept for catch-up | one per member and repo, up to 8 repos; each diff cut to 4 KiB; 16 MB per room (`HIVELANE_MAX_LATEST_UPDATE_BYTES_PER_ROOM`) | Oldest snapshots dropped |
 | `pending_changes` from one member, per `repo_id` | one per 0.5 s | Dropped silently |
 | Pending reports | one per member and repo, up to 8 repos; 200 files and 32 symbols per file; 256 reports and 16 MB per room (`HIVELANE_MAX_PENDING_REPORTS_PER_ROOM`, `HIVELANE_MAX_PENDING_BYTES_PER_ROOM`); kept 4 h after the member leaves (`HIVELANE_PENDING_OFFLINE_SECONDS`) | Extra files and symbols cut (`truncated` set); oldest reports dropped |
 | Connection attempts per address (`WS_ATTEMPT_LIMIT`) | 30 per minute | `rate_limited`, close 4429 |

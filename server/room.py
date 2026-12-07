@@ -214,6 +214,13 @@ MAX_TOUCH_BYTES_PER_ROOM = int(_env_number("HIVELANE_MAX_TOUCH_BYTES_PER_ROOM", 
 # A touch keeps only this much of its diff, bounding a room's memory: no
 # decision reads past the first few kilobytes.
 STORED_DIFF_BYTES = 4 * 1024
+# Bytes of members' latest activity snapshots (spectator catch-up) a room
+# keeps; the oldest snapshots, across members, are dropped past it. Their
+# diffs are cut to STORED_DIFF_BYTES like a touch's. 0 = unlimited.
+# HIVELANE_MAX_LATEST_UPDATE_BYTES_PER_ROOM.
+MAX_LATEST_UPDATE_BYTES_PER_ROOM = int(
+    _env_number("HIVELANE_MAX_LATEST_UPDATE_BYTES_PER_ROOM", 16 * 1024 * 1024)
+)
 # Paths longer than this are not tracked at all (real paths are far shorter;
 # an e2e hash is 34 characters). HIVELANE_MAX_PATH_CHARS.
 MAX_TRACKED_PATH_CHARS = config.MAX_PATH_CHARS
@@ -619,6 +626,24 @@ class FileOverlap:
     file_path: str
     current_diff: str
     other: FileTouch
+
+
+def _update_cost(update: ActivityUpdate) -> int:
+    """Approximate retained bytes of one activity snapshot."""
+    return (
+        len(update.prompt or "")
+        + len(update.caption or "")
+        + len(update.e2e or "")
+        + sum(
+            len(change.file_path)
+            + len(change.diff)
+            + sum(len(symbol) for symbol in change.symbols)
+            + 32 * len(change.line_ranges)
+            + 128
+            for change in update.changes
+        )
+        + 256
+    )
 
 
 def _trim_per_member(store: dict, user_id: str, limit: int) -> None:
@@ -1678,10 +1703,34 @@ class Room:
         self._enforce_touch_bounds()
 
     def remember_update(self, update: ActivityUpdate) -> None:
+        # The catch-up snapshot keeps only what a touch keeps of each diff;
+        # the broadcast itself still carries the full update.
+        if any(len(change.diff) > STORED_DIFF_BYTES for change in update.changes):
+            update = update.model_copy(
+                update={
+                    "changes": [
+                        change.model_copy(update={"diff": change.diff[:STORED_DIFF_BYTES]})
+                        if len(change.diff) > STORED_DIFF_BYTES
+                        else change
+                        for change in update.changes
+                    ]
+                }
+            )
         key = (update.user_id, update.repo_id)
         self._latest_updates.pop(key, None)
         self._latest_updates[key] = update
         _trim_per_member(self._latest_updates, update.user_id, MAX_INTENTS_PER_MEMBER)
+        self._enforce_latest_update_bounds()
+
+    def _enforce_latest_update_bounds(self) -> None:
+        """Drop the oldest snapshots, across members, until the room's kept
+        snapshots fit MAX_LATEST_UPDATE_BYTES_PER_ROOM (the newest stays)."""
+        if MAX_LATEST_UPDATE_BYTES_PER_ROOM <= 0:
+            return
+        total = sum(_update_cost(update) for update in self._latest_updates.values())
+        while total > MAX_LATEST_UPDATE_BYTES_PER_ROOM and len(self._latest_updates) > 1:
+            oldest = next(iter(self._latest_updates))
+            total -= _update_cost(self._latest_updates.pop(oldest))
 
     def latest_updates(self) -> list[ActivityUpdate]:
         return list(self._latest_updates.values())

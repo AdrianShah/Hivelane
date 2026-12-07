@@ -355,9 +355,9 @@ thread, so a slow Redis does not stall every room on the instance.
   webhooks](#history-and-webhooks)). Removed when the room expires (7 days) or
   about 30 minutes after it empties.
 - **In memory only, lost on restart:** each connected member's latest activity
-  (prompt and diffs, within the caps above), latest intent and current plan
-  (all dropped when the member leaves; a plan also expires after its TTL, 30
-  minutes by default and at most 24 hours); recent file touches (paths,
+  (prompt and the first 4 KiB of each diff, at most 16 MB per room), latest
+  intent and current plan (all dropped when the member leaves; a plan also
+  expires after its TTL, 30 minutes by default and at most 24 hours); recent file touches (paths,
   symbols, line ranges, diffs), swept once older than the room's warn window
   (at least 60 s); the last 1,000 warn/block decision ids with their vote
   tallies; for a short time after each passed edit check, the functions it
