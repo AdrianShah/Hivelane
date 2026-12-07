@@ -1850,9 +1850,11 @@ async def handle_edit_check(
             branch=request.branch,
             e2e=request.e2e,
         )
-        # The claimer working on its task's files keeps the lease alive.
+        # The claimer working on its task's files keeps the lease alive. Only
+        # this socket's own name counts: own_names is the sender's unverified
+        # claim and must never extend a lease held by someone else.
         for renewed in room.tasks.renew_on_edit(
-            [user_id, *request.own_names], request.repo_id, request.file_path, now
+            [user_id], request.repo_id, request.file_path, now
         ):
             await room.broadcast(TaskUpdate(task=renewed), spectators_only=True)
     reason = outcome.reason or verdict.reason or _edit_check_reason(
