@@ -317,6 +317,11 @@ class RequestThrottle:
         self._last[key] = now
         return True
 
+    def restart(self, key: object) -> None:
+        """Start key's interval over from now (after slow work it allowed,
+        so the next request waits a full interval after it finished)."""
+        self._last[key] = self._clock()
+
     def reset(self) -> None:
         self._last = weakref.WeakKeyDictionary()
 

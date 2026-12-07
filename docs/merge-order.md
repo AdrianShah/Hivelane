@@ -66,10 +66,15 @@ answer then says so). Ties go to the oldest unpushed work, then the name.
 People who overlap nobody are listed last as "any time". Each step says whom
 it rebases onto and over which files; the summary gives the cost of the chosen
 order against the worst one for groups of three or more. At most 64 reports
-per repo are compared (oldest first).
+per repo are compared (oldest first), and one answer compares at most 20,000
+shared files across all its repos: people are added oldest first while their
+comparisons fit, and the rest are listed as not ordered.
 
 The computation is pure and deterministic (`server/merge_order.py`): the same
-reports always give the same answer, in any input order.
+reports always give the same answer, in any input order. The relay computes
+it in a worker thread, one answer at a time, never on the event loop that
+serves the rooms; a request to a room that already has an answer in progress
+gets `reason: "rate_limited"`.
 
 ## Pull requests (optional)
 
@@ -105,7 +110,7 @@ cleartext room.
 | where | setting | default | effect |
 |-------|---------|---------|--------|
 | relay | `HIVELANE_MERGE_ORDER` | `1` | `0` answers every request with `reason: "disabled"` |
-| relay | `HIVELANE_MERGE_ORDER_INTERVAL_SECONDS` | `2` | per-socket minimum interval; faster requests get `reason: "rate_limited"` |
+| relay | `HIVELANE_MERGE_ORDER_INTERVAL_SECONDS` | `2` | per-socket minimum interval, counted from the previous answer; faster requests get `reason: "rate_limited"` |
 | daemon | `HIVELANE_PENDING` | `1` | `0` stops pending reports, and with them this machine's place in the order |
 
 ## Limits
