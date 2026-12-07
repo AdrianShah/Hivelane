@@ -73,7 +73,11 @@ through the background daemon. Safe to re-run.
    automatic lookup on the relay by hashed repository identity
    (`GET /rooms/by-repo/<key>`), else a new room created on the relay
    (automatically bound to that repo lookup key unless `--no-repo-lookup` is
-   given). When a teammate finds a repo-bound room via lookup, their join is
+   given). A room found by lookup is joined only after you say yes on a
+   terminal: anyone on the relay can register a repo's lookup key, and the
+   room's owner sees your activity, so `--yes`, scripts and agents never join
+   it (`up` stops and points to `--room <invite link>` or
+   `--no-repo-lookup`). When a teammate joins a repo-bound room via lookup, their join is
    always held for the room owner to approve from the desktop bee or
    `hivelane room approve`. `hivelane up` does not wait for that answer: it
    says the join is waiting and returns, and the daemon finishes joining in
@@ -579,7 +583,7 @@ hivelane mcp [--agent ID] [--port PORT] [--print-config] [--agents-md]
 
 Runs an MCP server over stdio (protocol `2025-11-25`; also accepts
 `2025-06-18`, `2025-03-26`, `2024-11-05`) for agents that have no native
-hooks. Tools: `room_status(root?)` (is this repo connected, to which room, who is there, and the prompt to hand a teammate; works with the daemon stopped), `join_room(room?, root?, name?, switch?)` (connects the repo as `hivelane up -y` does, starting the daemon if needed; `room` is a code or a share link, and without one `up` finds the repo's room or creates one; a repo already in another room is only moved with `switch: true`), `check_file(path)` (asks whether a teammate is in the file),
+hooks. Tools: `room_status(root?)` (is this repo connected, to which room, who is there, and the prompt to hand a teammate; works with the daemon stopped), `join_room(room?, root?, name?, switch?)` (connects the repo as `hivelane up -y` does, starting the daemon if needed; `room` is a code or a share link, and without one `up` creates a room, but stops rather than join a room found by repo lookup, which needs a person's yes on a terminal; a repo already in another room is only moved with `switch: true`), `check_file(path)` (asks whether a teammate is in the file),
 `declare_intent(text, files?)`, `who_is_here()` and `report_edit(path)`, plus
 the [room task](tasks.md) tools `task_list(all?)`, `task_add(title, body?,
 files?, after?)`, `task_claim(task_id? | next?, lease_minutes?)`,

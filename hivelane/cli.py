@@ -1343,9 +1343,26 @@ def cmd_up(args: argparse.Namespace) -> int:
     else:
         looked_up = lookup_room_by_repo(effective_relay, lookup_key) if lookup_key is not None else None
         if looked_up is not None:
+            # Anyone on the relay can bind a repo's lookup key (it is derived
+            # from the public remote URL), so a looked-up room is not proof of
+            # a team room: joining it streams this repo's activity to whoever
+            # owns it. Only a person at a terminal may say yes; --yes, agents
+            # and scripts never auto-join it.
+            if not confirm(
+                f"The relay has room {looked_up} registered for this repo's remote. Anyone on "
+                "the relay can register a repo, and its owner sees your prompts and diffs. "
+                "Join it only if a teammate told you this code. Ask its owner to let you in?",
+                assume_yes=False,
+                default=False,
+            ):
+                raise CommandFailed(
+                    f"did not join room {looked_up}, which the relay found for this repo. Ask a "
+                    "teammate for the invite link and run `hivelane up --room <link>`, or start "
+                    "your own room with `hivelane up --no-repo-lookup`"
+                )
             room = looked_up
             from_lookup = True
-            say(f"  {mark('info')} found your team's room {room} for this repo; asking the owner to let you in")
+            say(f"  {mark('info')} joining room {room} found for this repo; asking the owner to let you in")
         else:
             room, owner_token, invite_secret = create_room_with_owner(effective_relay, repo_key=lookup_key)
             created_room = True

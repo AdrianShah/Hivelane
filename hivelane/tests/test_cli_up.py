@@ -735,11 +735,12 @@ def test_teammate_finds_bound_room_by_repo_and_requests_approval(
     lookup_key = gitinfo.repo_lookup_key(repo_id)
     machine.relay.repo_bindings[lookup_key] = "APQEJN5W"
     monkeypatch.setattr(gitinfo, "compute_repo_id", lambda root: repo_id)
+    monkeypatch.setattr(cli, "confirm", lambda question, **kw: "APQEJN5W" in question)
 
     assert cli.main(["up"]) == 0
 
     out = capsys.readouterr().out
-    assert "found your team's room APQEJN5W for this repo; asking the owner to let you in" in out
+    assert "joining room APQEJN5W found for this repo; asking the owner to let you in" in out
     assert machine.relay.created_bodies == []
     assert not machine.project_file().exists()
     assert machine.service.repos[str(machine.repo.resolve())]["via_repo_lookup"] is True

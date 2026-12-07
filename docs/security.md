@@ -204,6 +204,15 @@ remote URL can compute the same lookup key) — the relay enforces approval
   Teammates sent the invite link (or already remembered) are not held.
   Teams using a public repository URL who do not want repo-based discovery should
   pass `--no-repo-lookup`.
+- **Squatted lookup keys**: the relay cannot prove who controls a repository,
+  so anyone can create a room bound to a repo's lookup key first (later binds
+  get HTTP 409) and approve the joins it receives. `hivelane up` therefore
+  never joins a looked-up room on its own: it names the room and asks on a
+  terminal (default no), and `--yes`, scripts and agents (the MCP
+  `join_room` tool) stop with a pointer to `--room <invite link>` or
+  `--no-repo-lookup` instead. Only join a looked-up room whose code a
+  teammate confirmed; share invite links or commit `.hivelane.toml` so
+  teammates never rely on lookup.
 
 ### Payload caps and quotas
 
