@@ -771,6 +771,10 @@ class Room:
         self._owner_names: OrderedDict[str, None] = OrderedDict()
         # Socket -> the member_id it was admitted under (revocation kicks it).
         self._socket_grants: dict[WebSocket, str] = {}
+        # The access_record() this copy last loaded from or wrote to the store
+        # (None: never). What changed since is this copy's own edit; the rest
+        # may be stale (see RoomManager.sync_access).
+        self._access_base: Optional[dict[str, object]] = None
         # request_id -> joiner waiting for approval, oldest first.
         self._pending: OrderedDict[str, PendingJoin] = OrderedDict()
         # Inbound member messages per minute, summed over every member in the
@@ -1318,6 +1322,7 @@ class Room:
         """Restore access_record() output from the store. Tolerates a missing
         or foreign record: a room without one has no owner and no approval."""
         if not isinstance(record, dict):
+            self._access_base = self.access_record()
             return
         owner_hash = record.get("owner_hash")
         self._owner_hash = (
@@ -1376,6 +1381,12 @@ class Room:
             for name in owner_names[-MAX_OWNER_NAMES:]:
                 if isinstance(name, str) and name:
                     self._owner_names[name] = None
+        self._access_base = self.access_record()
+
+    @property
+    def access_base(self) -> Optional[dict[str, object]]:
+        """The access record as last loaded or saved (None: never)."""
+        return self._access_base
 
     def open_pending(
         self,

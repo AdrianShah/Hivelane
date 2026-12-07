@@ -257,6 +257,11 @@ things:
    - room codes and settings live in Redis, so a code created on one instance
      is valid on every one. Each instance keeps a local copy (SQLite or
      memory) that it uses while Redis is unreachable;
+   - who may join (owner, invite link, remembered members) is read from Redis
+     whenever an instance looks the room up, and each instance writes back
+     only what it changed itself. An invite rotated or a member revoked on any
+     instance, over HTTP or WebSocket, takes effect on the instance that
+     admits the room's joins, and a copy on another instance cannot undo it;
    - rate limits are shared, so a caller gets one budget, not one per instance;
    - each room is **leased** to one instance: the key
      `hivelane:room:<code>:owner` holds that instance's id, set only if absent

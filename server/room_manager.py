@@ -21,16 +21,16 @@ try:
     from . import config
     from .directory import RoomDirectory, RoomRoute, build_room_directory
     from .models import RoomSettings
-    from .room import Room, hash_owner_token, settings_problem
-    from .store import ROOM_TTL_SECONDS, RoomStore, build_room_store
+    from .room import MAX_OWNER_NAMES, Room, hash_owner_token, settings_problem
+    from .store import ROOM_TTL_SECONDS, RoomStore, StoreReadError, build_room_store
 except ImportError:  # Render rootDir=server
     if __package__:  # imported as server.*: a real missing dependency, not the flat tree
         raise
     import config  # type: ignore[no-redef]
     from directory import RoomDirectory, RoomRoute, build_room_directory
     from models import RoomSettings
-    from room import Room, hash_owner_token, settings_problem
-    from store import ROOM_TTL_SECONDS, RoomStore, build_room_store  # type: ignore[no-redef]
+    from room import MAX_OWNER_NAMES, Room, hash_owner_token, settings_problem
+    from store import ROOM_TTL_SECONDS, RoomStore, StoreReadError, build_room_store  # type: ignore[no-redef]
 
 log = logging.getLogger(__name__)
 
@@ -166,6 +166,62 @@ def _settings_from_store(room_id: str, stored: Optional[dict]) -> Optional[RoomS
     return settings
 
 
+# Access record fields that change together; a copy that changed one of a
+# group wins the whole group in merge_access.
+_ACCESS_FIELD_GROUPS = (("owner_hash",), ("require_approval",), ("invite_hash", "invite_wrap"))
+
+
+def merge_access(
+    base: Optional[dict], current: dict, stored: Optional[dict]
+) -> dict[str, Any]:
+    """Three-way merge of a room's access record. `stored` is what the store
+    holds now (another relay instance may have written it), `base` what this
+    copy last loaded or saved, `current` this copy's record. Only what this
+    copy changed since `base` overrides the store, so a stale copy can never
+    undo a rotation or revocation made elsewhere. No stored record (unknown
+    code, unreadable store): `current` as it is."""
+    if not isinstance(stored, dict):
+        return dict(current)
+    base = base if isinstance(base, dict) else {}
+    merged: dict[str, Any] = {}
+    for group in _ACCESS_FIELD_GROUPS:
+        changed = any(current.get(key) != base.get(key) for key in group)
+        source = current if changed else stored
+        for key in group:
+            if key in source:
+                merged[key] = source[key]
+
+    def members_of(record: dict) -> dict[str, Any]:
+        members = record.get("members")
+        return dict(members) if isinstance(members, dict) else {}
+
+    base_members, current_members = members_of(base), members_of(current)
+    members = members_of(stored)
+    for member_id in base_members:
+        if member_id not in current_members:
+            members.pop(member_id, None)  # revoked (or trimmed) here
+    for member_id, grant in current_members.items():
+        if member_id not in base_members:
+            members[member_id] = grant  # issued here
+        elif grant != base_members[member_id] and member_id in members:
+            # renamed here (name, bound_name: the whole grant); never
+            # revives a revoked one
+            members[member_id] = grant
+    if members:
+        merged["members"] = members
+
+    def owner_names_of(record: dict) -> list[str]:
+        names = record.get("owner_names")
+        return [n for n in names if isinstance(n, str) and n] if isinstance(names, list) else []
+
+    base_names, current_names = owner_names_of(base), owner_names_of(current)
+    owner_names = [n for n in owner_names_of(stored) if n in current_names or n not in base_names]
+    owner_names += [n for n in current_names if n not in base_names and n not in owner_names]
+    if owner_names:
+        merged["owner_names"] = owner_names[-MAX_OWNER_NAMES:]
+    return merged
+
+
 def _set_lifetime(room: Room, created_at: float) -> None:
     """A room code works for ROOM_TTL_SECONDS from its creation (the store
     forgets it after that): what the dashboard shows as the room's expiry."""
@@ -266,6 +322,9 @@ class RoomManager:
         normalized = normalize_room_code(room_id)
         room = self._rooms.get(normalized)
         if room is not None:
+            # Another relay instance sharing the store may have rotated the
+            # invite or revoked a member since this copy loaded its access.
+            self.sync_access(normalized, room)
             return room
         if not is_plausible_code(normalized):
             return None
@@ -339,8 +398,26 @@ class RoomManager:
         self._store.set_settings(normalize_room_code(room_id), settings.model_dump())
 
     def save_access(self, room_id: str, room: Room) -> None:
-        """Persist a room's owner-token hash and join policy (never the token)."""
-        self._store.set_access(normalize_room_code(room_id), room.access_record())
+        """Persist a room's owner-token hash and join policy (never the token),
+        merged with what the store holds so only this copy's own changes land."""
+        self.sync_access(room_id, room, write=True)
+
+    def sync_access(self, room_id: str, room: Room, *, write: bool = False) -> None:
+        """Bring a live room's access up to date with the store, keeping the
+        changes this copy made since it last synced (merge_access), and with
+        write=True persist the result. The store is the source of truth when
+        several relay instances share it: each holds its own Room copy."""
+        normalized = normalize_room_code(room_id)
+        try:
+            stored = self._store.get_access(normalized)
+        except StoreReadError:
+            # Keep serving from memory; a save still writes this copy's record.
+            log.warning("Could not refresh access for room %s", redact_code(normalized))
+            stored = None
+        merged = merge_access(room.access_base, room.access_record(), stored)
+        if write:
+            self._store.set_access(normalized, merged)
+        room.load_access(merged)
 
     def find_by_repo_key(self, raw_key: str) -> Optional[str]:
         """Look up the unexpired room bound to `raw_key`, or None."""
