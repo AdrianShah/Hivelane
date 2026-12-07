@@ -647,8 +647,9 @@ small file read per hook; with the daemon up the hook still takes well under
 150 ms p95 (`scripts/bench_hook.py`).
 
 **What leaves the machine: secret redaction.** Before a diff, prompt, plan
-summary or intent is sent (and, in an end-to-end room, before it is
-encrypted), the daemon replaces likely secrets with `[REDACTED:<kind>]`:
+summary, intent, negotiation message (ask, reply, yield) or task text (title,
+body, note, result, plan step) is sent (and, in an end-to-end room, before it
+is encrypted), the daemon replaces likely secrets with `[REDACTED:<kind>]`:
 
 | Kind | What |
 | --- | --- |

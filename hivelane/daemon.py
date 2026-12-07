@@ -3870,17 +3870,20 @@ class Daemon:
         for raw in body.files:
             rel = self._wait_path(raw, body.cwd, binding)
             (ignored if binding.ignore.matches(rel) else files).append(rel)
+        # Free text is redacted here, before framing and E2E sealing, like
+        # every other outbound path (intents, plans, exploration summaries).
+        red = binding.redactor
         answer = await conn.task_request(
             body.op,
             repo_id,
             task_id=body.task_id,
             next=body.next,
-            title=body.title,
-            body=body.body,
+            title=red.text(body.title) or "",
+            body=red.text(body.body) or "",
             files=files,
             depends_on=body.depends_on,
             lease_seconds=body.lease_seconds,
-            text=body.text,
+            text=red.text(body.text) or "",
             include_closed=body.include_closed,
             suggested_for=body.suggested_for,
         )
@@ -3918,6 +3921,8 @@ class Daemon:
         primary = binding.connection
         conns = self._negotiation_conns(binding)
         repo_id = await primary.repo_id_for_cwd(body.cwd, binding)
+        # Redacted before the request is framed or sealed for E2E rooms.
+        text = binding.redactor.text(body.text) or ""
         if body.op == "list":
             threads: dict[str, dict[str, Any]] = {}
             reasons = []
@@ -3937,7 +3942,7 @@ class Daemon:
                     break
             else:
                 conn, thread_id = primary, body.thread_id
-            return await conn.negotiation.request(body.op, thread_id=thread_id, text=body.text)
+            return await conn.negotiation.request(body.op, thread_id=thread_id, text=text)
         if body.op != "ask":
             return {"ok": False, "reason": "invalid"}
         if not body.file_path:
@@ -3952,7 +3957,7 @@ class Daemon:
             repo_id=repo_id,
             file_path=rel,
             symbols=body.symbols,
-            text=body.text,
+            text=text,
             to_user_id=relay_user_id(body.to) if body.to else "",
             session_id=body.session_id,
             own_names=self._own_names(primary),
@@ -4785,7 +4790,14 @@ class Daemon:
             if not event.steps or not event.session_id:
                 return
             repo_id = await primary.repo_id_for_cwd(event.cwd, binding)
-            self.plan_tasks.submit(primary, key, repo_id, conn.name, event.steps, bool(event.plan_partial))
+            # Step titles become task titles on the relay: redact them first.
+            steps = [
+                {**step, "content": binding.redactor.text(step["content"]) or ""}
+                if isinstance(step, dict) and isinstance(step.get("content"), str)
+                else step
+                for step in event.steps
+            ]
+            self.plan_tasks.submit(primary, key, repo_id, conn.name, steps, bool(event.plan_partial))
             return
         if not event.file_path or not event.session_id:
             return
