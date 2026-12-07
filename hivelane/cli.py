@@ -1053,10 +1053,14 @@ def setup_agent_docs(root: Path, *, skip: bool, assume_yes: bool) -> None:
 
     if skip:
         return
+    for path in agent_docs.skipped(root):
+        say(f"  {mark('warn')} agent instructions: {display_path(path, root)} is a symlink or leads outside the repo, not changed")
     try:
         todo = agent_docs.pending(root)
     except OSError as exc:
         say(f"  {mark('warn')} agent instructions: could not read them ({exc})")
+        return
+    if not todo and not agent_docs.targets(root):
         return
     if not todo:
         names = ", ".join(display_path(p, root) for p, _ in agent_docs.targets(root))
@@ -1107,6 +1111,9 @@ def offer_status_line(root: Path, *, choice: Optional[bool]) -> None:
     if choice is False:
         return
     path = root / ".claude" / "settings.json"
+    if not base.inside_root(root, path):
+        say(f"  {mark('warn')} Claude Code status line: not changed, {display_path(path, root)} is a symlink or leads outside the repo")
+        return
     try:
         settings, fmt = base.read_settings(path)
     except base.SettingsError:

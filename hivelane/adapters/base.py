@@ -786,6 +786,35 @@ def load_settings(path: Path) -> dict[str, Any]:
     return read_settings(path)[0]
 
 
+def inside_root(root: Path, path: Path) -> bool:
+    """Whether `path` can be written without leaving the checkout at `root`:
+    no part of it below `root` is a symlink, and it resolves inside `root`.
+    A repo's files come from whoever committed them, so a committed symlink
+    (AGENTS.md -> ~/.ssh/config) must never be written through."""
+    from pathlib import Path
+
+    root, path = Path(root), Path(path)
+    try:
+        rel = path.relative_to(root)
+    except ValueError:
+        return False
+    current = root
+    for part in rel.parts:
+        current = current / part
+        if current.is_symlink():
+            return False
+    try:
+        return current.resolve().is_relative_to(root.resolve())
+    except (OSError, RuntimeError):
+        return False
+
+
+def check_inside_root(root: Path, path: Path) -> None:
+    """Raise SettingsError unless `path` is safe to write (inside_root)."""
+    if not inside_root(root, path):
+        raise SettingsError(f"{path} is a symlink or leads outside {root}, refusing to write through it")
+
+
 def save_settings(path: Path, settings: dict[str, Any], fmt: Optional[SettingsFormat] = None) -> None:
     """Write `settings` back atomically (temp file + os.replace, so a crash or a
     concurrent writer never sees a torn file), keeping the file's encoding,
@@ -1188,11 +1217,20 @@ class JsonHooksAdapter(Adapter):
             base = Path(root)
         return base.joinpath(*self.config_subpath)
 
+    def writable_settings_path(self, scope: str, root: Any = None) -> Path:
+        """settings_path, refusing (SettingsError) a project file that is a
+        symlink or leads outside the project: a cloned repo must not steer
+        hivelane's writes to a file elsewhere on the machine."""
+        path = self.settings_path(scope, root)
+        if scope != USER_SCOPE:
+            check_inside_root(root, path)
+        return path
+
     def install(self, scope: str, root: Any = None) -> list[str]:
-        return install_json_hooks(self.settings_path(scope, root), self.hook_settings())
+        return install_json_hooks(self.writable_settings_path(scope, root), self.hook_settings())
 
     def uninstall(self, scope: str, root: Any = None) -> list[str]:
-        return uninstall_json_hooks(self.settings_path(scope, root))
+        return uninstall_json_hooks(self.writable_settings_path(scope, root))
 
     def is_installed(self, scope: str, root: Any = None) -> bool:
         return json_hooks_installed(self.settings_path(scope, root), tuple(self.hook_settings()))

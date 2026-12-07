@@ -64,7 +64,10 @@ through the background daemon. Safe to re-run.
    `hivelane status`, and `hivelane up -y` (installing Hivelane first if
    needed) when the repo is not connected, so a teammate who opens the repo
    in their agent needs no command. Re-running `up` rewrites the section in
-   place and leaves the rest of each file alone. Commit the files.
+   place and leaves the rest of each file alone. Commit the files. `up` only
+   writes inside the repo: an instruction file or project settings file that
+   is a symlink, or leads outside the checkout, is never written through, and
+   `up` says so instead.
 2. **Room**: `--room`, else `.hivelane.toml` (when present), else the room
    remembered for this repo on this machine (`~/.hivelane/config.toml`), else an
    automatic lookup on the relay by hashed repository identity
