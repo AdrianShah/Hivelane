@@ -1546,7 +1546,10 @@ class Room:
                 while len(symbol_seen) > MAX_SYMBOLS_PER_TOUCH:
                     symbol_seen.pop(next(iter(symbol_seen)))
             if change.line_ranges:
-                fresh = [(int(a), int(b)) for a, b in change.line_ranges]
+                # Deduplicate in order and look ranges up in a set: a list
+                # scan here is quadratic and runs on the event loop.
+                fresh = list(dict.fromkeys((int(a), int(b)) for a, b in change.line_ranges))
+                fresh_set = set(fresh)
                 if previous is not None and previous.line_ranges:
                     earlier = previous.range_seen or [
                         (a, b, previous.timestamp) for a, b in previous.line_ranges
@@ -1554,7 +1557,7 @@ class Room:
                     range_seen = [
                         (a, b, seen)
                         for a, b, seen in earlier
-                        if now - seen <= horizon and (a, b) not in fresh
+                        if now - seen <= horizon and (a, b) not in fresh_set
                     ]
                 range_seen.extend((a, b, now) for a, b in fresh)
                 del range_seen[:-MAX_RANGES_PER_TOUCH]
