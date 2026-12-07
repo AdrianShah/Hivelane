@@ -38,7 +38,19 @@ export function normalizeRelayUrl(raw: string): string | null {
   // A pasted room socket (…/ws/K7M2PQ2X) names the same relay.
   path = path.replace(/\/ws\/[A-Za-z0-9-]+$/, '/ws');
   if (!path.endsWith('/ws')) path = `${path}/ws`;
+  // The result is pasted into shell commands and stored for the tab, so the
+  // host and path keep to plain URL characters: no quotes, `$`, `;` or `(`.
+  if (!/^[A-Za-z0-9.:[\]-]+$/.test(url.host) || !/^[A-Za-z0-9._~/-]*$/.test(path)) return null;
   return `${scheme}//${url.host}${path}`;
+}
+
+/**
+ * One literal POSIX shell argument, as Python's shlex.quote: left bare when it
+ * holds only safe characters, else single-quoted with embedded quotes escaped.
+ */
+export function shellQuote(value: string): string {
+  if (value && /^[A-Za-z0-9_@%+=:,./-]+$/.test(value)) return value;
+  return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
 function readStoredRelay(): string | null {
@@ -318,10 +330,11 @@ export function upCommand(roomId: string, link?: string): string {
   const insecure = needsInsecure(relayWsBase()) ? ' --insecure' : '';
   // An invite link carries the relay and the invite secret, so whoever runs
   // it (the room's creator included: their CLI has no owner token) comes
-  // straight in instead of waiting for approval. Quoted: `?` globs in zsh.
-  if (link) return `hivelane up --room "${link}"${insecure}`;
-  const relay = isDefaultRelay() ? '' : ` --relay ${relayWsBase()}`;
-  return `hivelane up --room ${normalizeRoomCode(roomId)}${relay}${insecure}`;
+  // straight in instead of waiting for approval. Every value is shell-quoted
+  // so nothing in it (`?` globs in zsh, `$(…)`, `;`) is read by the shell.
+  if (link) return `hivelane up --room ${shellQuote(link)}${insecure}`;
+  const relay = isDefaultRelay() ? '' : ` --relay ${shellQuote(relayWsBase())}`;
+  return `hivelane up --room ${shellQuote(normalizeRoomCode(roomId))}${relay}${insecure}`;
 }
 
 /**
@@ -355,10 +368,10 @@ export function setupCommand(roomId: string, link?: string): string {
   return `${INSTALL_COMMAND} && ${upCommand(roomId, link)}`;
 }
 
-/** CLI command to join an invite link directly (`hivelane join "<url>"`). */
+/** CLI command to join an invite link directly (`hivelane join '<url>'`). */
 export function joinCommand(inviteUrl: string, relayWs?: string): string {
   const insecure = needsInsecure(relayWs ?? relayWsBase()) ? ' --insecure' : '';
-  return `hivelane join "${inviteUrl}"${insecure}`;
+  return `hivelane join ${shellQuote(inviteUrl)}${insecure}`;
 }
 
 /** Ready-to-paste prompt for an AI coding agent on the `/j/<room>` invite page. */
