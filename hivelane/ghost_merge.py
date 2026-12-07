@@ -88,6 +88,15 @@ MAX_STORE_BYTES = 16 * 1024 * 1024
 MAX_CHECK_PEERS = 3
 # Output of one check kept (its tail), and shown in a note.
 MAX_OUTPUT_BYTES = 64 * 1024
+# Line comparisons one replay of a teammate's diffs may spend finding where
+# their hunks fit, and the largest file a replay may rebuild (as
+# _read_local). Teammates' diffs are untrusted: without these a crafted
+# chain (many identical lines) makes the search quadratic.
+MAX_HUNK_COMPARISONS = 1_000_000
+MAX_REBUILT_BYTES = 2 * 1024 * 1024
+# Wall-clock time a round spends rebuilding teammates' files; files left
+# over are reported unverified.
+MAX_ROUND_REBUILD_SECONDS = 10.0
 NOTE_OUTPUT_LINES = 3
 # The same finding is repeated on a file's edit checks at most this often.
 NOTE_REPEAT_SECONDS = 600.0
@@ -302,12 +311,16 @@ def _norm(line: str) -> str:
     return line.rstrip()
 
 
-def apply_hunks(text: str, hunks: list[Hunk]) -> Optional[str]:
+def apply_hunks(text: str, hunks: list[Hunk], *, budget: Optional[list[int]] = None) -> Optional[str]:
     """text with hunks applied (each where its old lines match, nearest the
     position it names), or None when one does not fit. Trailing whitespace
-    is ignored when matching; context lines keep the target's own text."""
+    is ignored when matching; context lines keep the target's own text.
+    budget ([remaining line comparisons], shared across calls) bounds the
+    search: None once it runs out."""
+    remaining = budget if budget is not None else [MAX_HUNK_COMPARISONS]
     newline = "\r\n" if "\r\n" in text else "\n"
     lines = text.splitlines()
+    norm = [_norm(line) for line in lines]
     ends_with_newline = text.endswith(("\n", "\r")) or not text
     offset = 0
     floor = 0
@@ -323,9 +336,15 @@ def apply_hunks(text: str, hunks: list[Hunk]) -> Optional[str]:
                 for candidate in (expected - distance, expected + distance) if distance else (expected,):
                     if candidate < floor or candidate + size > len(lines):
                         continue
-                    if all(_norm(lines[candidate + i]) == want[i] for i in range(size)):
+                    matched = 0
+                    while matched < size and norm[candidate + matched] == want[matched]:
+                        matched += 1
+                    remaining[0] -= matched + 1
+                    if matched == size:
                         position = candidate
                         break
+                    if remaining[0] < 0:
+                        return None
                 if position is not None:
                     break
         if position is None:
@@ -341,6 +360,7 @@ def apply_hunks(text: str, hunks: list[Hunk]) -> Optional[str]:
             else:
                 replacement.append(line)
         lines[position : position + size] = replacement
+        norm[position : position + size] = [_norm(line) for line in replacement]
         offset += len(replacement) - size
         floor = position + len(replacement)
     if not lines:
@@ -348,13 +368,19 @@ def apply_hunks(text: str, hunks: list[Hunk]) -> Optional[str]:
     return newline.join(lines) + (newline if ends_with_newline else "")
 
 
-def apply_diffs(text: str, diffs: Iterable[str]) -> Optional[str]:
+def apply_diffs(text: str, diffs: Iterable[str], *, deadline: Optional[float] = None) -> Optional[str]:
+    """text with each diff applied in turn, or None when one does not fit,
+    the replay exceeds its work budget or the rebuilt file grows past
+    MAX_REBUILT_BYTES, or time.monotonic() passes deadline."""
+    budget = [MAX_HUNK_COMPARISONS]
     for diff in diffs:
+        if deadline is not None and time.monotonic() > deadline:
+            return None
         hunks = parse_hunks(diff)
         if hunks is None:
             return None
-        result = apply_hunks(text, hunks)
-        if result is None:
+        result = apply_hunks(text, hunks, budget=budget)
+        if result is None or len(result.encode("utf-8")) > MAX_REBUILT_BYTES:
             return None
         text = result
     return text
@@ -1106,6 +1132,7 @@ class GhostMerge:
         unverified: list[tuple[str, str]] = []
         rebuilt: dict[str, dict[str, str]] = {}
         budget = settings.max_files
+        rebuild_deadline = time.monotonic() + MAX_ROUND_REBUILD_SECONDS
         blob_cache: dict[tuple[str, str], Optional[str]] = {}
 
         def blob(rev: str, path: str) -> Optional[str]:
@@ -1124,10 +1151,13 @@ class GhostMerge:
                     unverified.append((person, path))
                     continue
                 budget -= 1
+                if time.monotonic() > rebuild_deadline:
+                    unverified.append((person, path))
+                    continue
                 ours = _read_local(root, path)
                 if ours is None:
                     continue  # binary or too big
-                result = self._rebuild(root, path, chain, ours, merge_base, head, blob)
+                result = self._rebuild(root, path, chain, ours, merge_base, head, blob, rebuild_deadline)
                 if result is None:
                     unverified.append((person, path))
                     continue
@@ -1168,6 +1198,7 @@ class GhostMerge:
         merge_base: str,
         head: str,
         blob: Callable[[str, str], Optional[str]],
+        deadline: Optional[float] = None,
     ) -> Optional[tuple[Optional[str], str]]:
         """(base, their file) for a chain: the first base their diffs apply
         to in order. Base None: they applied on top of the local file."""
@@ -1183,10 +1214,10 @@ class GhostMerge:
             base = blob(rev, path)
             if base is None:
                 base = ""  # a file their chain may have created
-            theirs = apply_diffs(base, chain.diffs)
+            theirs = apply_diffs(base, chain.diffs, deadline=deadline)
             if theirs is not None:
                 return base, theirs
-        theirs = apply_diffs(ours, chain.diffs)
+        theirs = apply_diffs(ours, chain.diffs, deadline=deadline)
         if theirs is not None:
             return None, theirs
         return None

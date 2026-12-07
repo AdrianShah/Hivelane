@@ -138,6 +138,10 @@ would reveal the conflicting files and output to the relay.
   repo knows. Edits outside agent hooks, withheld or truncated diffs, files
   over 2 MB, binary or non-UTF-8 files, and files without a trailing newline
   edited on their last line all give up (unverified), never guess.
+* Rebuilding is bounded: a replay of one file's diffs gives up (unverified)
+  after 1,000,000 line comparisons finding where hunks fit, or when the
+  rebuilt file passes 2 MiB, and a round stops rebuilding after 10 seconds,
+  listing the files it did not reach as unverified.
 * Diffs are kept for 8 hours after a file's last edit, at most 200 per file,
   2,000 files and 16 MiB in all. The oldest are dropped first, and those
   files then rebuild only on top of your version.
