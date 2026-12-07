@@ -854,7 +854,11 @@ switches the room's e2e flag off.
 alone, so `merge_order` answers are the same in e2e rooms but name hashes; each
 step carries that member's `pending` blob so key holders (`hivelane order`,
 the dashboard with the key) show names. Pending reports add base line numbers
-(cleartext, like edit line ranges) and the merge-base commit (hashed). See
+(cleartext, like edit line ranges) and the merge-base commit (hashed). The
+relay drops a reported branch or base that contains control characters, and
+`hivelane order` turns any control, escape or other non-printable character in
+what it prints (names, branches, paths, reasons, decrypted e2e names included)
+into a space, so a teammate cannot drive your terminal. See
 [Merge order](merge-order.md#end-to-end-encrypted-rooms).
 
 **Always-warn files.** The relay judges manifests, lockfiles and config

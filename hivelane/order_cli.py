@@ -136,6 +136,14 @@ def attach_prs(answer: dict[str, Any], prs: dict[str, dict[str, Any]]) -> int:
 # --- text ------------------------------------------------------------------------
 
 
+def _printable(line: str) -> str:
+    """line with every control, escape, bidi and other non-printable
+    character turned into a space. Branches, names, paths and reasons come
+    from teammates (in e2e rooms decrypted by this daemon, so the relay could
+    not clean them) and must not drive the terminal they are printed to."""
+    return "".join(ch if ch.isprintable() else " " for ch in line)
+
+
 def _who(step: dict[str, Any], me: str) -> str:
     name = str(step.get("user_id") or "?")
     return f"{name} (you)" if name == me else name
@@ -192,7 +200,7 @@ def render(answer: dict[str, Any]) -> list[str]:
                 lines.append(f"    {pair.get('a')} & {pair.get('b')}: {'; '.join(shown)}{more}")
         if plan.get("exact") is False:
             lines.append("  (a large group: ordered greedily, not exhaustively)")
-    return lines
+    return [_printable(line) for line in lines]
 
 
 def cmd_order(

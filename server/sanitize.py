@@ -189,6 +189,18 @@ MAX_PENDING_REF_CHARS = 256
 MAX_PENDING_LINE_RANGES = 32
 
 
+# C0 controls, DEL and C1 controls: never in a git ref name (git check-ref-format
+# refuses the first two), but enough to drive a teammate's terminal.
+_REF_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def _pending_ref(ref: str) -> str:
+    """A pending report's branch or base, capped; "" if it holds control
+    characters (no real ref does; e2e `h:` hashes never do)."""
+    ref = ref[:MAX_PENDING_REF_CHARS]
+    return "" if _REF_CONTROL.search(ref) else ref
+
+
 def cap_pending(message: PendingChanges) -> None:
     """Trim a pending_changes report in place. Over-long paths are dropped
     (a truncated path names another file); the list keeps its first files."""
@@ -203,6 +215,6 @@ def cap_pending(message: PendingChanges) -> None:
         pending.line_ranges = [
             (start, end) for start, end in pending.line_ranges if 0 < start <= end
         ][:MAX_PENDING_LINE_RANGES]
-    message.branch = message.branch[:MAX_PENDING_REF_CHARS]
-    message.base = message.base[:MAX_PENDING_REF_CHARS]
+    message.branch = _pending_ref(message.branch)
+    message.base = _pending_ref(message.base)
     message.base_rev = message.base_rev[:MAX_PENDING_REF_CHARS]
