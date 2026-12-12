@@ -41,7 +41,8 @@ def _run(action: str, **extra: Any) -> list[str]:
             return {"ok": True, "me": "victim", "tasks": [_task()]}
         return {"ok": True, "task": _task()}
 
-    assert tasks_cli.cmd_task(args, call=call, say=lambda text, err=False: printed.append(text)) == 0
+    code = tasks_cli.cmd_task(args, call=call, say=lambda text, err=False: printed.append(text))
+    assert code == 0
     return printed
 
 
