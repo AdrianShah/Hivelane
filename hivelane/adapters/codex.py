@@ -273,7 +273,6 @@ def normalize_payload(payload: Any) -> list[dict[str, Any]]:
         # answer is the one rendered (base.strictest).
         explore = _shell_explore(session_id, cwd, tool_input) if kind == "post_shell" else None
         return [e for e in (explore, shell) if e is not None]
-        return [event] if event is not None else []
     if tool not in EDIT_TOOLS:
         return []
     if not isinstance(tool_input, dict):

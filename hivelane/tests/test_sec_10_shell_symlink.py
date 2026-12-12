@@ -12,7 +12,7 @@ from typing import Any
 
 from hivelane.shell_watch import take_snapshot
 from hivelane.tests.test_daemon_multi_repo import StubRelay, isolated, wait_for  # noqa: F401
-from hivelane.tests.test_shell_watch import ROOM, changes, repo, run_command, started  # noqa: F401
+from hivelane.tests.test_shell_watch import changes, repo, run_command, started  # noqa: F401
 
 SECRET = "DUMMY-OUTSIDE-JOURNAL-ALPHA\nsecond private line\n"
 NETRC = "machine dummy.invalid\nlogin dummy_user\npassword dummy_netrc_value_99\n"

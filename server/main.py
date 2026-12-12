@@ -1140,7 +1140,6 @@ async def handshake(socket: WebSocket, room: Room) -> Admission:
                 approved = await await_approval(
                     socket, room, SPECTATOR_DISPLAY_NAME, join.agent, ip=ip
                 )
-                approved_name = SPECTATOR_DISPLAY_NAME
                 await admit_joiner(socket, room, approved)
             if remember:
                 await _remember_joiner(socket, room, SPECTATOR_DISPLAY_NAME, "dashboard", grant)

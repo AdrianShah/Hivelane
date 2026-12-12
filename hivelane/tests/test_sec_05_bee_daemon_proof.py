@@ -62,6 +62,7 @@ class Listener:
                     while len(rest) < length:
                         rest += conn.recv(65536)
                 except OSError:
+                    # The client hung up mid-request: keep what arrived.
                     pass
                 self.requests.append(data)
                 target = data.split(b" ", 2)[1].decode() if data.count(b" ") >= 2 else "/"
