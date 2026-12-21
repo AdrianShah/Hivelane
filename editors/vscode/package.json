@@ -151,14 +151,14 @@
     "vscode:prepublish": "npm run compile"
   },
   "dependencies": {
-    "ws": "^8.23.1"
+    "ws": "^8.23.4"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/vscode": "~1.85.0",
     "@types/ws": "^8.5.10",
     "@vscode/vsce": "^4.1.1",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   },
   "overrides": {
     "@azure/msal-node": "^7.1.0",
