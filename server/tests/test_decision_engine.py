@@ -500,3 +500,34 @@ def test_wire_symbol_check_plan_and_feedback() -> None:
             after = _sample('hivelane_decision_feedback_total{useful="true",scope="symbol"}')
             assert after - before == 1
             assert _sample('hivelane_edit_checks_total{decision="block",scope="symbol"}') >= 1
+
+
+# --- a warn about the same code never reads as safe ---------------------------------
+
+
+def _warn_reason(room: Room, now: float, **request: Any) -> str:
+    v = room.evaluate_edit("priya", FILE, now, **request)
+    assert v.decision == "warn", v
+    return _edit_check_reason(v.decision, FILE, v.peers, now, v.scope, overlap=v.overlap)
+
+
+def test_same_function_after_the_block_window_is_not_called_safe(room: Room) -> None:
+    _touch(room, "sam", 1000.0, symbols=["Room.check_edit"])
+    reason = _warn_reason(room, 1030.0, symbols=["Room.check_edit"])
+    assert "same function" in reason and "safe to proceed" not in reason
+    # A genuinely different function still is.
+    assert "different function, safe to proceed" in _warn_reason(room, 1030.0, symbols=["Room.other"])
+
+
+def test_same_lines_after_the_block_window_are_not_called_safe(room: Room) -> None:
+    _touch(room, "sam", 1000.0, line_ranges=[(10, 20)])
+    assert "safe to proceed" not in _warn_reason(room, 1030.0, line_ranges=[(15, 16)])
+    assert "safe to proceed" in _warn_reason(room, 1030.0, line_ranges=[(200, 210)])
+
+
+def test_the_peer_in_the_same_function_is_named_before_a_newer_one_elsewhere(room: Room) -> None:
+    _join(room, "ada")
+    _touch(room, "sam", 1000.0, symbols=["alpha"])
+    _touch(room, "ada", 1020.0, symbols=["beta"])
+    v = room.evaluate_edit("priya", FILE, 1030.0, symbols=["alpha"])
+    assert v.decision == "warn" and v.overlap and v.peers[0].user_id == "sam"
