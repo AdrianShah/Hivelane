@@ -1625,7 +1625,10 @@ class RoomConnection:
             ack = self._mark_told(event, repo_id, rel, ack)
             for note in (
                 self._release_note(repo_id, rel, event.session_id, ack),
-                self.deps.note_for(rel, event.old_content, repo_id),
+                self.deps.note_for(
+                    rel, event.old_content, repo_id, session=f"{event.session_id}/{event.subagent_id or ''}",
+                    editing=lambda: edit_symbols(rel, event.old_content, event.edit_hints)[0],
+                ),
                 self._take_session_notes(event.session_id, repo_id),
             ):
                 if note:
@@ -2844,6 +2847,7 @@ class RoomConnection:
                     str(change["diff"]),
                     at if isinstance(at, (int, float)) else None,
                     repo_id,
+                    [s for s in change.get("symbols") or [] if isinstance(s, str)],
                 )
 
     def _note_peers(self, event: dict[str, Any]) -> None:

@@ -842,7 +842,8 @@ def predict_ranges(old_source: str, old_string: str, limit: int = 50) -> list[tu
 
 def signatures(path: str, source: str) -> dict[str, str]:
     """Top-level function/method name -> parameter text (Python exact; other
-    languages via a declaration-line regex). Used by hivelane.depgraph."""
+    languages via a declaration-line regex). A Java or C# method's overloads
+    are one entry, joined by OVERLOAD. Used by hivelane.depgraph."""
     lang = language_for(path)
     if lang is None or _source_bytes(source) > MAX_SOURCE_BYTES:
         return {}
@@ -852,7 +853,12 @@ def signatures(path: str, source: str) -> dict[str, str]:
         cached = _sig_cache.get(key)
     if cached is not None:
         return dict(cached)
-    found = _python_signatures(source) if lang == "python" else _js_sig_iter(source)
+    if lang == "python":
+        found = _python_signatures(source)
+    elif lang in ("java", "csharp"):
+        found = _java_signatures(path, source)
+    else:
+        found = _js_sig_iter(source)
     with _cache_lock:
         _sig_cache[key] = found
         while len(_sig_cache) > OUTLINE_CACHE_SIZE:
@@ -877,3 +883,52 @@ def _js_sig_iter(source: str) -> dict[str, str]:
         params = match.group("params") if match.group("name") else match.group("params2")
         out[name] = " ".join((params or "").split())
     return out
+
+
+# Between the parameter lists of overloads (never part of source text).
+OVERLOAD = "\x1f"
+
+# A Java or C# method declaration, with a body or without (an interface's).
+# The parameters may span lines and hold one level of parentheses
+# (`@Size(max = 3) String s`).
+JAVA_SIG = re.compile(
+    r"^[ \t]*(?:@\w+(?:\([^()\n]*\))?[ \t]+)*"
+    r"(?P<mods>(?:(?:public|private|protected|internal|static|final|abstract|override|virtual|async|sealed"
+    r"|synchronized|partial|extern|native|default|new)[ \t]+)*)(?:<[^>\n]+>[ \t]+)?"
+    r"(?:(?P<type>[\w.]+(?:[ \t]*<[^()\n;=]*>)?(?:\[\])*\??)[ \t]+)?"
+    r"(?P<name>[A-Za-z_]\w*)[ \t]*\((?P<params>(?:[^()]|\([^()]*\))*)\)",
+    re.M,
+)
+_NOT_A_TYPE = _KEYWORDS | {"throw", "yield", "assert", "case", "in", "is", "as", "goto", "and", "or", "not"}
+
+
+def java_signature(match: "re.Match[str]") -> Optional[tuple[str, str]]:
+    """(name, parameter types) of a JAVA_SIG match, None for a call or a
+    statement that only looks like one."""
+    name, kind = match.group("name"), match.group("type")
+    if name in _KEYWORDS or kind in _NOT_A_TYPE or not (kind or match.group("mods").strip()):
+        return None
+    params = " ".join(match.group("params").split())
+    # Renaming a parameter breaks no caller, so names are left out.
+    return name, re.sub(r"\s+\w+(?=\s*(?:,|$))", "", params)
+
+
+def _java_signatures(path: str, source: str) -> dict[str, str]:
+    outline = outline_for(path, source)
+    found: dict[str, list[str]] = {}
+    for match in JAVA_SIG.finditer(source):
+        signature = java_signature(match)
+        if signature is None:
+            continue
+        name, params = signature
+        line = source.count("\n", 0, match.start("name")) + 1
+        # The method itself, or (no body, so not in the outline) its class.
+        inside = outline.symbol_at(line) if outline is not None else MODULE
+        if inside in (MODULE, IMPORTS):
+            qualified = name
+        elif inside.rsplit(".", 1)[-1] == name and "." in inside:
+            qualified = inside
+        else:
+            qualified = f"{inside}.{name}"
+        found.setdefault(qualified, []).append(params)
+    return {name: OVERLOAD.join(sorted(lists)) for name, lists in found.items()}

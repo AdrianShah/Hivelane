@@ -259,6 +259,25 @@ editing it". The daemon never fetches (that needs the network and your
 credentials), so this only sees what your last fetch, or your IDE's
 autofetch, brought in.
 
+## Changed signatures
+
+The daemon remembers, for an hour, functions and methods whose parameters
+changed in a local edit or in a teammate's diff (Python, JS/TS functions, Java
+and C#), and adds a note to the edit check of a file that depends on one:
+
+- the file calls it and imports the file that defines it (Java: is in the same
+  package, or imports the class or its package);
+- the file has a class that extends or implements the one whose method changed,
+  under the same import rule. "you're editing `Dog`, which inherits
+  `Animal.eat` (zoo/Animal.java), whose signature sam changed 2 min ago";
+- in the changed file itself, a teammate changed the parent and this edit is
+  inside the child class.
+
+A renamed parameter (Java, C#) or one more overload breaks no caller and is not
+reported. The note never blocks, is given once per session and change, and
+replaces "safe to proceed" in what the agent reads. It looks at the one file
+being edited, so a grandchild class or a call through an interface is missed.
+
 ## Symbol names
 
 Symbols are compared by exact string, so every daemon must name the same
