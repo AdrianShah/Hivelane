@@ -70,6 +70,7 @@ from hivelane.outcome_book import OutcomeBook
 from hivelane.plan_tasks import PlanTasks
 from hivelane.shell_watch import ShellWatch
 from hivelane import exploration as explore_mod
+from hivelane.text_budget import TextBudget
 from hivelane.negotiate import NegotiationInbox
 from hivelane.protocol import (
     AGENT_KINDS,
@@ -3603,6 +3604,8 @@ class Daemon:
         # Repo routing beyond the cwd (agents started above their repo):
         # session_id -> repo root, intents waiting for one, nested lookups.
         self._session_roots: OrderedDict[str, Path] = OrderedDict()
+        # What our own text has cost each chat, which limits shared notes.
+        self.text_budget = TextBudget()
         # Sessions already told that their repo is coordinated (_with_status).
         self._status_told: OrderedDict[str, bool] = OrderedDict()
         self._pending_intents: OrderedDict[str, tuple[NormalizedEvent, float]] = OrderedDict()
@@ -3734,7 +3737,10 @@ class Daemon:
 
         @app.post("/events")
         async def events(event: NormalizedEvent) -> EventAck:
-            return await self.handle_event(event)
+            ack = await self.handle_event(event)
+            if not will_ask_again(event, ack):
+                self.text_budget.charge(event, ack)
+            return ack
 
         @app.post("/repos")
         async def add_repo(body: RepoRegistration, request: Request) -> dict[str, Any]:
@@ -4650,6 +4656,7 @@ class Daemon:
             conn=conn,
             mode=mode,
             own_names=self._own_names(conn),
+            note_chars=self.text_budget.note_chars((event.agent, event.session_id)),
         )
         return EventAck(context=note) if note else EventAck()
 

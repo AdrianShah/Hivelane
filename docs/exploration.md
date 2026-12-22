@@ -64,7 +64,13 @@ Notes are rare by design:
 - once per teammate and area: a note is repeated only when that teammate
   publishes a newer summary;
 - reads older than an hour do not count;
-- capped at 700 characters, naming at most 4 files.
+- capped at 700 characters, naming at most 4 files;
+- within a budget: Hivelane estimates what its own text costs each session (at
+  a frontier model's list prices, a refused edit counted as a step of its own).
+  From half of $0.05 on, notes are at most 260 characters, and they stop before
+  the budget is passed. A session of more than about 100 tool calls earns more
+  at the same rate. Blocks and warnings count towards the estimate but are
+  never shortened or dropped for it.
 
 ## Measuring the value
 

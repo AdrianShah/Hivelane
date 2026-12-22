@@ -467,3 +467,22 @@ def test_peer_records_are_bounded_and_expire() -> None:
     assert len(peers.records[("big", "")].paths) == ex.MAX_PEER_PATHS
     peers.prune(100.0 + ex.READ_TTL_SECONDS + 1)
     assert peers.records == {}
+
+
+def test_no_note_once_the_session_spent_its_text_budget(repo: Path) -> None:
+    daemon, clock = _daemon(repo, 0)
+    conn = _live(daemon.connection)
+
+    async def scenario() -> tuple[str, str]:
+        repo_id = await conn.repo_id_for_cwd(str(repo), daemon._default)
+        for rel in AUTH:
+            await daemon.handle_event(_read(repo, rel, session="other"))
+        spent = (("claude-code", "poor"), [1.0, 1.0])
+        daemon.text_budget._chats[spent[0]] = spent[1]
+        assert repo_id is not None
+        poor = await daemon.handle_event(_read(repo, "server/auth/extra.py", session="poor"))
+        rich = await daemon.handle_event(_read(repo, "server/auth/extra.py", session="rich"))
+        return poor.context, rich.context
+
+    poor, rich = asyncio.run(scenario())
+    assert poor == "" and "already read 5 files" in rich  # the poor session read one too
