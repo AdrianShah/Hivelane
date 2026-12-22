@@ -181,6 +181,9 @@ MAX_PENDING_CHECKS = 2000
 # itself: two agents both adding imports collide, but one agent's import line
 # says nothing about a teammate editing an unrelated function.
 IMPORTS_SYMBOL = "<imports>"
+# Top-level code outside any definition. It names no one place in the file, so
+# two edits that share only this are compared by their lines.
+MODULE_SYMBOL = "<module>"
 
 
 def _env_number(name: str, default: float) -> float:
@@ -2007,6 +2010,20 @@ class Room:
                     if when is not None:
                         return hard_at(when), "lines"
                 return "warn", "imports"
+            if (
+                MODULE_SYMBOL in shared
+                and shared <= {MODULE_SYMBOL, IMPORTS_SYMBOL}
+                and not always_warn
+                and line_ranges
+                and touch.line_ranges
+            ):
+                # Compared across versions too: the proximity margin absorbs
+                # a few shifted lines, and the worst a larger shift does is
+                # turn a block into a warn.
+                when = touch.ranges_time(line_ranges, LINE_PROXIMITY)
+                if when is not None:
+                    return hard_at(when), "lines"
+                return "warn", "lines"
             if shared:
                 return hard_at(touch.symbol_time(shared)), "symbol"
             if always_warn:
@@ -2046,7 +2063,8 @@ class Room:
                 for name in touch.symbols
             )
         if scope == "lines":
-            if symbols and touch.symbols:
+            shared = set(symbols).intersection(touch.symbols)
+            if symbols and touch.symbols and MODULE_SYMBOL not in shared:
                 # Decided on literally overlapping lines, or not at all.
                 return touch.ranges_time(line_ranges, 0) is not None
             return touch.ranges_time(line_ranges, LINE_PROXIMITY) is not None

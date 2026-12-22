@@ -297,6 +297,13 @@ _ALWAYS_WARN_BASENAMES = (
 )
 
 
+def placed_symbols(names: Sequence[str]) -> list[str]:
+    """`names` without "<module>", for an e2e room's relay: it cannot read the
+    hashed name, so it would take all top-level code for one function. Without
+    it the relay compares line ranges, as it does itself in a plain room."""
+    return [name for name in names if name != "<module>"]
+
+
 def is_always_warn_file(file_path: str) -> bool:
     import fnmatch
 
@@ -1390,6 +1397,8 @@ class RoomConnection:
                 # The relay cannot see this is a manifest/lockfile: give it
                 # nothing finer than the file to judge by.
                 names, ranges = [], []
+            elif ranges:
+                names = placed_symbols(names)
             return message.model_copy(
                 update={
                     "file_path": self._hash(rel),
@@ -1431,7 +1440,10 @@ class RoomConnection:
                 FileChange(
                     file_path=self._hash(change.file_path),
                     diff="",
-                    symbols=[] if warn_only else [self._hash(s) for s in change.symbols],
+                    symbols=[] if warn_only else [
+                        self._hash(s)
+                        for s in (placed_symbols(change.symbols) if change.line_ranges else change.symbols)
+                    ],
                     line_ranges=[] if warn_only else list(change.line_ranges),
                     version=change.version,
                 )

@@ -531,3 +531,31 @@ def test_the_peer_in_the_same_function_is_named_before_a_newer_one_elsewhere(roo
     _touch(room, "ada", 1020.0, symbols=["beta"])
     v = room.evaluate_edit("priya", FILE, 1030.0, symbols=["alpha"])
     assert v.decision == "warn" and v.overlap and v.peers[0].user_id == "sam"
+
+
+# --- top-level code is judged by lines, not as one big function -----------------------
+
+
+def test_far_apart_top_level_edits_warn_instead_of_blocking(room: Room) -> None:
+    _touch(room, "sam", 1000.0, symbols=["<module>"], line_ranges=[(10, 12)])
+    v = room.evaluate_edit("priya", FILE, 1005.0, symbols=["<module>"], line_ranges=[(300, 301)])
+    assert (v.decision, v.scope, v.overlap) == ("warn", "lines", False)
+    assert "safe to proceed" in _warn_reason(room, 1005.0, symbols=["<module>"], line_ranges=[(300, 301)])
+
+
+def test_nearby_top_level_edits_still_block_then_warn_without_calling_it_safe(room: Room) -> None:
+    _touch(room, "sam", 1000.0, symbols=["<module>"], line_ranges=[(10, 12)])
+    near = {"symbols": ["<module>"], "line_ranges": [(18, 19)]}
+    assert room.evaluate_edit("priya", FILE, 1005.0, **near).decision == "block"
+    assert "safe to proceed" not in _warn_reason(room, 1030.0, **near)
+
+
+def test_a_shared_function_still_blocks_next_to_top_level_code(room: Room) -> None:
+    _touch(room, "sam", 1000.0, symbols=["<module>", "alpha"], line_ranges=[(10, 12), (90, 95)])
+    v = room.evaluate_edit("priya", FILE, 1005.0, symbols=["<module>", "alpha"], line_ranges=[(300, 301)])
+    assert (v.decision, v.scope) == ("block", "symbol")
+
+
+def test_top_level_edits_without_lines_still_block(room: Room) -> None:
+    _touch(room, "sam", 1000.0, symbols=["<module>"])
+    assert room.evaluate_edit("priya", FILE, 1005.0, symbols=["<module>"]).decision == "block"

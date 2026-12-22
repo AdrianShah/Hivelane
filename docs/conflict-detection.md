@@ -61,6 +61,8 @@ unknown, and the file is judged whole until symbols arrive again.
 |---------------------------------------------------------|----------|----------|
 | peer is on a different (known) branch                   | warn, "conflict at merge" | `branch` |
 | both sides have symbols and they intersect              | hard     | `symbol` |
+| both only share `<module>` (top-level code), lines within 10 | hard | `lines` |
+| both only share `<module>`, further apart                | warn     | `lines`  |
 | symbols on both sides, disjoint, always-warn file       | hard     | `file`   |
 | both only share `<imports>`, same version, lines literally overlap | hard | `lines` |
 | both only share `<imports>`                             | warn, "also adding imports" | `symbol` |
