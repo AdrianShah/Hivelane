@@ -19,13 +19,13 @@ The note is context only. It never blocks, warns or approves anything.
 
 | Agent | Tools | Hook | Where the note goes |
 |-------|-------|------|---------------------|
-| Claude Code | `Read`, `Grep`, `Glob` | `PreToolUse` (matcher `Read\|Grep\|Glob`) | `hookSpecificOutput.additionalContext`, before the read |
+| Claude Code | `Read`, `Grep`, `Glob`, and simple read-only `Bash` commands (as for Codex, below, without plain listings such as `ls`) | `PreToolUse` (matcher `Read\|Grep\|Glob`, and the `Bash` entry) | `hookSpecificOutput.additionalContext`, before the read |
 | Codex | simple read-only shell commands (`cat`, `sed -n`, `head`, `nl`, `rg`, `grep`, `find`, `ls`, ...) | `PostToolUse` (the `Bash` entry [shell edits](conflict-detection.md#shell-commands) also use) | `hookSpecificOutput.additionalContext` |
 | Gemini CLI | `read_file`, `read_many_files`, `glob`, `grep_search`, `list_directory` | `AfterTool` | `hookSpecificOutput.additionalContext` (appended to the tool result) |
 | Cursor | `Read`, `Grep` | `postToolUse` | `additional_context` |
 
 `hivelane up` (or `hivelane hook install`) adds these hook entries; run it
-again after upgrading so existing installs get them. Codex's shell parsing is
+again after upgrading so existing installs get them. Shell parsing is
 best effort: anything with redirections, command substitution or a command it
 does not know is ignored rather than guessed at. Each read hook is one more
 `hivelane hook` process per read, the same fast path edits use: the daemon

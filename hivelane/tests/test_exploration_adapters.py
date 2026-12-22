@@ -109,6 +109,45 @@ def test_shell_reads(command: Any, files: list[str], pattern: Any, scopes: list[
     assert base.shell_reads(command) == (files, pattern, scopes)
 
 
+@pytest.mark.parametrize(
+    "command, files, pattern, scopes",
+    [
+        ("cd server && cat a.py", ["server/a.py"], None, []),
+        ("cd server && cd auth && rg login", [], "login", ["server/auth"]),
+        ("cd server && cat /abs/a.py", ["/abs/a.py"], None, []),
+        ('cat a.py; cd "$DIR" && cat b.py', ["a.py"], None, []),
+        ("cd ~/x && cat b.py", [], None, []),
+        ("cd && cat b.py", [], None, []),
+        ("cat a.py; cat b.py&&cat c.py|head", ["a.py", "b.py", "c.py"], None, []),
+        ("cat a.py\ncat b.py", ["a.py", "b.py"], None, []),
+        ("cat a.py || cat b.py", ["a.py", "b.py"], None, []),
+        ("cat a.py 2>/dev/null; grep 'x;y|z' b.py 2>&1", ["a.py"], "x;y|z", ["b.py"]),
+        ("sed -i 's/a/b/' a.py", [], None, []),
+        ("sed -i.bak -e 's/a/b/' a.py && cat b.py", ["b.py"], None, []),
+    ],
+)
+def test_shell_reads_follow_cd_and_separators(command: str, files: list[str], pattern: Any, scopes: list[str]) -> None:
+    got = base.shell_reads(command)
+    assert ([N(f) for f in got[0]], got[1], [N(s) for s in got[2]]) == ([N(f) for f in files], pattern, [N(s) for s in scopes])
+
+
+def test_claude_code_shell_reads_count_like_read_and_grep() -> None:
+    adapter = claude_code.ADAPTER
+    (read,) = adapter.normalize(_tool("PreToolUse", "Bash", {"command": "cd server && sed -n '1,40p' auth/a.py"}, agent_id="sub1"))
+    assert (read["kind"], read["file_path"], read["subagent_id"]) == ("explore", N("/repo/server/auth/a.py"), "sub1")
+    (search,) = adapter.normalize(_tool("PreToolUse", "Bash", {"command": "grep -rn login server"}))
+    assert search["search"] == "login" and search["file_path"] == N("/repo/server")
+    # A bare listing is not worth telling anyone about.
+    assert adapter.normalize(_tool("PreToolUse", "Bash", {"command": "ls -la server"})) == []
+    # Once, before the command; and shell edits are still watched.
+    assert adapter.normalize(_tool("PostToolUse", "Bash", {"command": "cat a.py"})) == []
+    both = adapter.normalize(_tool("PreToolUse", "Bash", {"command": "cat a.py && sed -i s/a/b/ b.py"}))
+    assert [e["kind"] for e in both] == ["explore", "pre_shell"]
+    out = json.loads(adapter.render(read, NOTE_ACK).stdout)
+    assert out["hookSpecificOutput"]["hookEventName"] == "PreToolUse"
+    assert "permissionDecision" not in out["hookSpecificOutput"]
+
+
 def test_codex_shell_reads_after_the_command_and_renders_context() -> None:
     event = codex.normalize_payload(_tool("PostToolUse", "Bash", {"command": "sed -n '1,40p' server/auth/a.py"}))
     assert [e["kind"] for e in event] == ["explore"]

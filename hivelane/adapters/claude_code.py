@@ -327,6 +327,26 @@ def normalize_payload(payload: dict[str, Any]) -> Optional[dict[str, Any]]:
     )
 
 
+def _shell_reads(payload: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """An `explore` event for a Bash command that reads or searches files,
+    before it runs, like Read and Grep: agents use `cat`, `sed -n` and `grep`
+    about as much as those tools."""
+    tool_input = payload.get("tool_input")
+    if (
+        payload.get("hook_event_name") != "PreToolUse"
+        or payload.get("tool_name") not in SHELL_TOOLS
+        or not isinstance(tool_input, dict)
+    ):
+        return None
+    event = base.shell_explore(
+        AGENT, str(payload.get("session_id") or ""), str(payload.get("cwd") or ""), tool_input.get("command"),
+        tool=payload["tool_name"], **_subagent(payload),
+    )
+    # `ls`, `find`: a listing tells a teammate nothing, and is not worth a
+    # round trip to the daemon.
+    return None if event is not None and event["search"] == "" else event
+
+
 def normalize(payload: dict[str, Any]) -> Optional[NormalizedEvent]:
     """Translate one hook stdin payload, or None if hivelane does not care."""
     from hivelane.events import NormalizedEvent
@@ -496,9 +516,11 @@ class ClaudeCodeAdapter(base.JsonHooksAdapter):
             return []
         try:
             event = normalize_payload(payload)
+            reads = _shell_reads(payload)
         except Exception:  # noqa: BLE001 - fail open on any malformed payload
             return []
-        return [] if event is None else [event]
+        # The read goes first: on a tie its note is the answer rendered.
+        return [e for e in (reads, event) if e is not None]
 
     def render(self, event: dict[str, Any], ack: Any) -> base.HookOutput:
         try:

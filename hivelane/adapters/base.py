@@ -330,6 +330,38 @@ _SHELL_SEPARATORS = ("|", "||", "&&", ";", "&")
 _VALUE_FLAGS = {"head": ("-n", "-c"), "tail": ("-n", "-c"), "sed": ("-e", "-f"), "wc": ()}
 
 
+def _spaced_separators(command: str) -> str:
+    """`command` with spaces around unquoted `;`, `|` and `&&` and newlines as
+    `;`, so that `cat a.py; ls` does not read a file called "a.py;"."""
+    out: list[str] = []
+    quote = ""
+    previous = ""
+    for i, ch in enumerate(command):
+        following = command[i + 1 : i + 2]
+        if quote:
+            quote = "" if ch == quote else quote
+            out.append(ch)
+        elif ch in "'\"":
+            quote = ch
+            out.append(ch)
+        elif ch == "\n":
+            out.append(" ; ")
+        elif ch in ";|" or (ch == "&" and "&" in (previous, following)):
+            double = ch in "|&" and previous == ch
+            if double:
+                out[-1] = out[-1].rstrip()  # the second half of || or &&
+            out.append(f"{ch} " if double else f" {ch} ")
+        else:
+            out.append(ch)
+        previous = ch
+    return "".join(out)
+
+
+def _is_stderr_redirect(word: str) -> bool:
+    """`2>/dev/null`, `2>&1`: says nothing about what is read."""
+    return word.startswith("2>") or word == "&>/dev/null"
+
+
 def shell_reads(command: Any) -> tuple[list[str], Optional[str], list[str]]:
     """(files read, search pattern or None, search scopes) from a simple
     shell command line: `cat a b`, `sed -n '1,80p' f`, `rg -n foo src/`.
@@ -349,7 +381,7 @@ def shell_reads(command: Any) -> tuple[list[str], Optional[str], list[str]]:
     stage: list[str] = []
     stages: list[list[str]] = []
     after_pipe = False
-    for word in split_command(command) + [";"]:
+    for word in split_command(_spaced_separators(command)) + [";"]:
         if word in _SHELL_SEPARATORS:
             if stage and not after_pipe:
                 stages.append(stage)
@@ -357,11 +389,21 @@ def shell_reads(command: Any) -> tuple[list[str], Optional[str], list[str]]:
             stage = []
             continue
         stage.append(word)
+    where = ""
     for words in stages:
         name = words[0].rsplit("/", 1)[-1]
-        args = words[1:]
+        args = [a for a in words[1:] if not _is_stderr_redirect(a)]
+        if name == "cd":
+            # `cd server && cat a.py` reads server/a.py. A directory only the
+            # shell knows leaves the rest of the line unplaced.
+            if len(args) != 1 or args[0].startswith(("-", "~")) or "$" in args[0] or "`" in args[0]:
+                break
+            where = os.path.join(where, args[0])
+            continue
         if any(a.startswith(("<", ">")) or "$(" in a or "`" in a for a in args):
             continue
+        if name == "sed" and any(a.startswith(("-i", "--in-place", "-ni", "-Ei", "-ri")) for a in args):
+            continue  # an edit (hivelane.shell_parse), not a read
         if name in _SHELL_READERS:
             skip_next = False
             positional: list[str] = []
@@ -376,7 +418,7 @@ def shell_reads(command: Any) -> tuple[list[str], Optional[str], list[str]]:
                 positional.append(arg)
             if name == "sed" and positional and not any(a in ("-e", "-f") for a in args):
                 positional = positional[1:]  # the sed script itself
-            files.extend(a for a in positional if "*" not in a and "?" not in a)
+            files.extend(os.path.join(where, a) for a in positional if "*" not in a and "?" not in a)
         elif name in _SHELL_SEARCHERS:
             if name == "find":
                 # find's paths come before its first expression.
@@ -389,10 +431,23 @@ def shell_reads(command: Any) -> tuple[list[str], Optional[str], list[str]]:
                 positional = positional[1:]
             elif pattern is None:
                 pattern = ""
-            scopes.extend(a for a in positional if "*" not in a)
+            scopes.extend(os.path.join(where, a) for a in positional if "*" not in a)
             if not positional:
-                scopes.append(".")
+                scopes.append(where or ".")
     return files[:MAX_EXPLORE_PATHS], pattern, scopes[:MAX_EXPLORE_PATHS]
+
+
+def shell_explore(
+    agent: str, session_id: str, cwd: str, command: Any, *, tool: Any = None, **fields: Any
+) -> Optional[dict[str, Any]]:
+    """The files a simple shell command reads, else its search, as one
+    `explore` event (the hook renders a single answer)."""
+    files, pattern, scopes = shell_reads(command)
+    if files:
+        return explore_event(agent, session_id, cwd, files, tool=tool, **fields)
+    if pattern is not None:
+        return explore_event(agent, session_id, cwd, scopes, search=pattern, tool=tool, **fields)
+    return None
 
 
 # Files larger than this, or binary (a NUL in the first BINARY_SNIFF_BYTES),

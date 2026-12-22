@@ -134,8 +134,10 @@ cannot know before the command runs (`$VAR`, `$(...)`, backticks, globs) is
 never guessed at, an unknown command has no targets, and the parser never
 raises: anything it cannot handle reads as "no targets". Commands it knows are
 read-only (`ls`, `cat`, `grep`, `rg`, `git status`, `git diff`, `find` without
-`-delete` / `-exec`, ... with no redirection into a file) send nothing at all,
-so the commands agents run most cost no daemon round trip.
+`-delete` / `-exec`, ... with no redirection into a file) send no shell
+event. One that reads or searches files is reported as a read to
+[shared exploration](exploration.md) instead, which the daemon answers from
+memory.
 
 The daemon then, concurrently:
 

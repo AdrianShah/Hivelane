@@ -226,12 +226,7 @@ def _shell_explore(session_id: str, cwd: str, tool_input: dict[str, Any]) -> Opt
     the hook renders a single answer)."""
     workdir = tool_input.get("workdir")
     where = workdir if isinstance(workdir, str) and workdir else cwd
-    files, pattern, scopes = base.shell_reads(tool_input.get("command"))
-    if files:
-        return base.explore_event(AGENT, session_id, where, files, tool=SHELL_TOOL)
-    if pattern is not None:
-        return base.explore_event(AGENT, session_id, where, scopes, search=pattern, tool=SHELL_TOOL)
-    return None
+    return base.shell_explore(AGENT, session_id, where, tool_input.get("command"), tool=SHELL_TOOL)
 
 
 def normalize_payload(payload: Any) -> list[dict[str, Any]]:
