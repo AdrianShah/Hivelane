@@ -5,6 +5,8 @@ the teammate's agent heard that someone was waiting."""
 
 from __future__ import annotations
 
+import io
+import json
 import shutil
 import subprocess
 import time
@@ -133,3 +135,42 @@ def test_hivelane_wait_times_out_while_the_file_is_held(
     assert code == 1
     assert "still taken" in captured.err
     assert "waiting for server/room.py (#1 in line)" in captured.out
+
+
+def test_a_blocked_edit_waits_in_the_hook_and_then_goes_through(
+    cluster: Cluster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The installed `hivelane hook claude-code --hold N`: no refusal, no
+    `hivelane wait`, no retry."""
+    repo = _repo(tmp_path)
+    room_py = repo / "server" / "room.py"
+    room = cluster.create_room()
+    spectator = cluster.spectate(room)
+    windows = {"block_window_seconds": 2.0, "warn_window_seconds": 10.0}
+    adrian, sam = cluster.start_daemons(
+        room,
+        [
+            {"name": "adrian", "batch_seconds": 0.05, "settings": windows},
+            {"name": "sam", "batch_seconds": 0.05, "settings": windows},
+        ],
+    )
+    spectator.wait_for(
+        lambda e: e.get("type") == "room_settings" and e.get("block_window_seconds") == 2.0,
+        what="the room adopting the 2 s block window",
+    )
+    _edit(adrian, "s-adrian", repo, room_py, spectator)
+
+    room_py.write_text("# room.py\nx = 1\n", encoding="utf-8")
+
+    payload = {
+        "hook_event_name": "PreToolUse", "session_id": "s-sam", "cwd": str(repo), "tool_name": "Edit",
+        "tool_input": {"file_path": str(room_py), "old_string": "x = 1", "new_string": "x = 2"},
+    }
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
+    started = time.monotonic()
+    assert cli.main(["hook", "claude-code", "--port", str(sam.daemon.port), "--hold", "15"]) == 0
+    waited = time.monotonic() - started
+    answer = json.loads(capsys.readouterr().out.strip().splitlines()[-1])["hookSpecificOutput"]
+    assert "permissionDecision" not in answer, answer
+    assert "it's your turn" in answer["additionalContext"]
+    assert 0.5 < waited < 10, f"waited {waited:.1f}s for a 2 s block window"

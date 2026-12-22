@@ -81,7 +81,7 @@ EVENT_FIELDS: tuple[str, ...] = (
     "call_id",
     # explore events (reads / searches, hivelane/exploration.py): a search's
     # pattern; None for a plain read.
-    "search",
+    "search", "hold",
 )
 
 # The only event kinds whose ack may decide anything: an agent's edit tool,
@@ -581,6 +581,19 @@ def shell_path(path: str) -> Optional[str]:
     return f'"{path}"'
 
 
+# Said (by the daemon) to an agent that waited in line and may go now: "check
+# with them first" would send it back to the end of the line.
+YOUR_TURN = "it's your turn"
+# An edit whose file changed while it waited for its turn (hook_fast.wait_turn).
+STALE_SCOPE = "stale"
+
+
+def can_wait_turn(ack: Any) -> bool:
+    """A block that ends by itself: the agent is in the file's wait queue. A
+    file reserved by a room task has no line (hivelane.daemon says the same)."""
+    return ack_decision(ack) == "block" and bool(_queue_position(ack)) and ack.get("scope") != "task"
+
+
 def ack_message(ack: dict[str, Any], decision: str, fallback_path: Optional[str]) -> str:
     """Human sentence naming who is in this file and what to do about it.
 
@@ -604,7 +617,9 @@ def ack_message(ack: dict[str, Any], decision: str, fallback_path: Optional[str]
         detail += f" (and {extra} other{'s' if extra > 1 else ''})"
 
     suggestion = clean_text(ack.get("suggestion"), MAX_REASON_CHARS) if isinstance(ack.get("suggestion"), str) else ""
-    if decision == "block":
+    if decision == "block" and ack.get("scope") == STALE_SCOPE:
+        steps = ["read it again, then make your edit"]
+    elif decision == "block":
         steps = []
         position = _queue_position(ack)
         if position:
@@ -614,6 +629,8 @@ def ack_message(ack: dict[str, Any], decision: str, fallback_path: Optional[str]
         # A file reserved by a room task has no line to wait in.
         if word and ack.get("scope") != "task":
             steps.append(f"run `hivelane wait {word}` to wait your turn")
+    elif YOUR_TURN in detail:
+        steps = [suggestion] if suggestion else []
     elif ack.get("scope") in ("symbol", "lines") and "safe to proceed" in detail:
         # A teammate in another function (or other lines) of the file: the
         # relay already says to go ahead, and "check with them" would only
@@ -938,7 +955,16 @@ def is_canonical_command(command: str, agent_id: str) -> bool:
     """`command` is exactly what hivelane writes by default (bare `hivelane hook
     <id>`), as opposed to a form the user customised: extra flags such as
     --port, a wrapper, an absolute path."""
-    return split_command(command) == ["hivelane", "hook", agent_id]
+    return split_command(split_hold(command)[0]) == ["hivelane", "hook", agent_id]
+
+
+HOLD_FLAG = " --hold "
+
+
+def split_hold(command: str) -> tuple[str, str]:
+    """`command` without its trailing `--hold N`, and that N ("" = none)."""
+    head, flag, value = command.rpartition(HOLD_FLAG)
+    return (head, value) if flag and value.isdigit() else (command, "")
 
 
 def _entries(group: Any) -> Optional[list[Any]]:
@@ -978,7 +1004,23 @@ def keep_user_command(existing: Optional[str], desired: str) -> str:
     mine, theirs = parse_hook_command(desired), parse_hook_command(existing)
     if mine is None or theirs is None or mine[0] != theirs[0]:
         return desired
-    return desired if is_canonical_command(existing, theirs[0]) else existing
+    # --hold belongs to the timeout of the entry it is installed in, so it
+    # comes from the desired entry, never from another entry of the user's;
+    # only a value they set themselves (`--hold 0` = never wait) is kept.
+    plain, theirs_hold = split_hold(existing)
+    wanted, hold = split_hold(desired)
+    if theirs_hold == "0" and hold:
+        hold = "0"
+    command = wanted if is_canonical_command(existing, theirs[0]) else plain
+    if not hold or not _plain_flags(theirs[2]):
+        return command
+    return f"{command}{HOLD_FLAG}{hold}"
+
+
+def _plain_flags(words: list[str]) -> bool:
+    """Only hivelane's own flags follow the agent id, so one more can be
+    added at the end; after `|| true` it would go to another program."""
+    return all(w in ("--port", "--hold") or w.startswith("--port=") or w.isdigit() for w in words)
 
 
 def _with_command(entries: list[Any], command: str) -> list[Any]:
@@ -1226,8 +1268,12 @@ class JsonHooksAdapter(Adapter):
             check_inside_root(root, path)
         return path
 
+    def settings_for(self, scope: str) -> dict[str, list[dict[str, Any]]]:
+        """hook_settings as installed in `scope`."""
+        return self.hook_settings()
+
     def install(self, scope: str, root: Any = None) -> list[str]:
-        return install_json_hooks(self.writable_settings_path(scope, root), self.hook_settings())
+        return install_json_hooks(self.writable_settings_path(scope, root), self.settings_for(scope))
 
     def uninstall(self, scope: str, root: Any = None) -> list[str]:
         return uninstall_json_hooks(self.writable_settings_path(scope, root))

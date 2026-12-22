@@ -51,6 +51,11 @@ EXPLORE_MATCHER = "|".join(EXPLORE_TOOLS)
 
 PRE_TOOL_TIMEOUT = 5
 OTHER_TIMEOUT = 10
+# How long a blocked edit waits in the hook for its turn, and the timeout that
+# goes with it. Claude Code lets the edit through when a hook times out, so the
+# timeout leaves room for the first check, the last one and a slow start.
+HOLD_SECONDS = 20
+HOLD_TIMEOUT = HOLD_SECONDS + 10
 
 HOOK_COMMAND = "hivelane hook claude-code"
 HOOK_MARKER = base.HOOK_MARKER
@@ -59,12 +64,24 @@ EVENT_FIELDS = base.EVENT_FIELDS
 DECISIONS = base.DECISIONS
 
 
-def hook_settings(command: str = HOOK_COMMAND) -> dict[str, list[dict[str, Any]]]:
+def hook_settings(command: str = HOOK_COMMAND, *, hold: bool = False) -> dict[str, list[dict[str, Any]]]:
     """The hooks block hivelane wants merged into a Claude Code settings.json.
+
+    hold: let a blocked edit wait for its turn inside the hook. The flag sits
+    in the command, not in some state file, so that it always comes with the
+    timeout it needs: Claude Code reads both from one entry, at one time.
 
     UserPromptSubmit has no matcher support, so the entry omits it. The
     subagent hooks need none either: every subagent type gets its own lane.
     """
+    edit_hook: dict[str, Any] = {"type": "command", "command": command, "timeout": PRE_TOOL_TIMEOUT}
+    if hold:
+        edit_hook = {
+            "type": "command",
+            "command": f"{command}{base.HOLD_FLAG}{HOLD_SECONDS}",
+            "timeout": HOLD_TIMEOUT,
+            "statusMessage": "Hivelane: checking who else is in this file",
+        }
     return {
         "UserPromptSubmit": [
             {"hooks": [{"type": "command", "command": command, "timeout": OTHER_TIMEOUT}]}
@@ -72,7 +89,7 @@ def hook_settings(command: str = HOOK_COMMAND) -> dict[str, list[dict[str, Any]]
         "PreToolUse": [
             {
                 "matcher": EDIT_MATCHER,
-                "hooks": [{"type": "command", "command": command, "timeout": PRE_TOOL_TIMEOUT}],
+                "hooks": [edit_hook],
             },
             {
                 "matcher": DELEGATE_MATCHER,
@@ -463,6 +480,11 @@ class ClaudeCodeAdapter(base.JsonHooksAdapter):
 
     def hook_settings(self) -> dict[str, list[dict[str, Any]]]:
         return hook_settings(self.hook_command)
+
+    def settings_for(self, scope: str) -> dict[str, list[dict[str, Any]]]:
+        # Not in a project's settings: those can be committed, and a teammate's
+        # older hivelane does not know --hold and would check nothing at all.
+        return hook_settings(self.hook_command, hold=scope == base.USER_SCOPE)
 
     def normalize(self, payload: Any) -> list[dict[str, Any]]:
         if not isinstance(payload, dict):

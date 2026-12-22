@@ -50,6 +50,7 @@ from hivelane import __version__, auth, crypto, desktop, gitinfo, redact, symbol
 from hivelane import ghost_merge
 from hivelane import pending as pending_work
 from hivelane import provenance
+from hivelane.adapters import base as adapter_base
 from hivelane.depgraph import DepTracker
 from hivelane.config import (
     DEFAULT_SHELL_EDITS,
@@ -300,6 +301,12 @@ _ALWAYS_WARN_BASENAMES = (
     "Dockerfile",
     ".hivelane.toml",
 )
+
+
+def will_ask_again(event: NormalizedEvent, ack: EventAck) -> bool:
+    """The hook throws this ack away and asks again once it is its turn
+    (hook_fast.wait_turn), so nothing said only once may go out on it."""
+    return event.hold == 0 and adapter_base.can_wait_turn(ack.model_dump(include={"decision", "queue_position", "scope"}))
 
 
 def placed_symbols(names: Sequence[str]) -> list[str]:
@@ -1607,6 +1614,8 @@ class RoomConnection:
                 event, rel, repo_id, branch=branch, same_chat=same_chat, siblings=siblings,
                 own_names=own_names, root=root, primary=binding.connection,
             )
+            if will_ask_again(event, ack):
+                return ack  # the notes go on the answer the agent will read
             for note in (
                 self._release_note(repo_id, rel, event.session_id, ack),
                 self.deps.note_for(rel, event.old_content, repo_id),
@@ -1709,6 +1718,8 @@ class RoomConnection:
         if event.old_content is not None:
             self._remember_old(event.session_id, rel, event.old_content)
 
+        if event.hold:
+            await self._wait_turn(rel, repo_id, min(event.hold, WAIT_SLICE_MAX))
         if not self.live:
             return EventAck(file_path=rel)
 
@@ -1995,6 +2006,30 @@ class RoomConnection:
         update["e2e"] = ""
         return task.model_copy(update=update)
 
+    async def _wait_turn(self, rel: str, repo_id: str, timeout: float) -> None:
+        """Wait until the relay releases a file we are in line for, at most
+        `timeout`. Quieter than wait_for_file: being blocked already put us in
+        line, and the holder is not told again by a file_request."""
+        key = (repo_id, rel)
+        released = self._released.get(key)
+        if key not in self._queued or (released is not None and time.time() - released["at"] <= RELEASE_GRACE):
+            return
+        future: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+        self._file_waiters.setdefault(key, []).append(future)
+        try:
+            await asyncio.wait_for(future, timeout=timeout)
+        except asyncio.TimeoutError:
+            pass
+        finally:
+            self._forget_file_waiter(key, future)
+
+    def _forget_file_waiter(self, key: tuple[str, str], future: "asyncio.Future[str]") -> None:
+        waiters = self._file_waiters.get(key)
+        if waiters is not None and future in waiters:
+            waiters.remove(future)
+            if not waiters:
+                del self._file_waiters[key]
+
     async def wait_for_file(self, rel: str, repo_id: str, timeout: float) -> dict[str, Any]:
         """One slice of `hivelane wait`: ask the relay for the file (it answers
         file_released when the file is, or becomes, ours to take) and wait up
@@ -2024,11 +2059,7 @@ class RoomConnection:
                 "queue_position": int(queued.get("position") or 0),
             }
         finally:
-            waiters = self._file_waiters.get(key)
-            if waiters is not None and future in waiters:
-                waiters.remove(future)
-                if not waiters:
-                    del self._file_waiters[key]
+            self._forget_file_waiter(key, future)
         return {**result, "free": True, "state": state}
 
     async def _handle_post_edit(
@@ -4496,13 +4527,18 @@ class Daemon:
             )
             # Still applied: a relay older than same_chat ignores the lists,
             # and then only this ack (not the room's feed) reflects them.
-            ack = await self._with_pull_note(event, binding, self._family_ack(lane, ack))
+            ack = self._family_ack(lane, ack)
+            if will_ask_again(event, ack):
+                return ack
+            ack = await self._with_pull_note(event, binding, ack)
             return await self._with_negotiation(event, binding, conn, ack)
         ack = await conn.handle_event(event, binding, own_names=own_names)
         if event.kind == "post_edit":
             self._pending_soon()
             self.ghost.local_edit()
         elif event.kind == "pre_edit":
+            if will_ask_again(event, ack):
+                return ack
             ack = await self._with_pull_note(event, binding, ack)
         return await self._with_negotiation(event, binding, conn, ack)
 

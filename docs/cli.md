@@ -498,7 +498,7 @@ blocks `hivelane up` there until you stop it.
 ## hivelane hook
 
 ```text
-hivelane hook claude-code [--port PORT]
+hivelane hook claude-code [--port PORT] [--hold SECONDS]
 hivelane hook install claude-code [--global]
 hivelane hook uninstall claude-code [--global]
 ```
@@ -506,6 +506,18 @@ hivelane hook uninstall claude-code [--global]
 - `hook claude-code` is what the installed hooks run: it handles one Claude
   Code hook invocation. It always fails open: if the daemon is missing or slow,
   it exits 0 with no decision, so it can never stall your agent.
+- `--hold` lets a blocked edit wait inside the hook for its turn (see
+  [hivelane wait](#hivelane-wait)) instead of being refused, which would cost
+  the agent a step to read the refusal and another to retry. The edit goes
+  through as soon as the teammate's ages out; if the file is still taken after
+  SECONDS, or a room task reserves it, the block is given as usual. A file that
+  changed on disk meanwhile stays blocked with a request to read it again.
+  `hivelane up` installs `--hold 20` with a 30 s hook timeout in your user
+  settings. Claude Code lets an edit through when its hook times out, so keep
+  the timeout about 10 s above the wait. Set `--hold 0` to never wait: later
+  installs keep it. A project's `.claude/settings.json` gets no `--hold`,
+  because an older `hivelane` on a teammate's machine rejects the flag and
+  then checks nothing.
 - `hook install` / `hook uninstall` add or remove only Hivelane's entries in
   `.claude/settings.json` in the current directory (`--global`:
   `~/.claude/settings.json`), leaving your other hooks untouched. `hivelane up`

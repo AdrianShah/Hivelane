@@ -60,6 +60,9 @@ HOOK_POST_TIMEOUT = 2.0
 # posting stops here and the strictest ack so far decides. Leaves room for the
 # interpreter's own start-up.
 HOOK_TOTAL_BUDGET = 3.0
+# The longest a blocked edit waits for its turn inside the hook, however long
+# `--hold` asks for: a person watching the agent should not think it hung.
+MAX_HOLD_SECONDS = 60.0
 # Below this much budget a further post is not worth starting.
 MIN_POST_BUDGET = 0.05
 # Loopback connects complete in the kernel even when the daemon's event loop is
@@ -649,7 +652,43 @@ def _with_all_context(chosen: Any, results: list[Any]) -> Any:
     return (chosen[0], merged)
 
 
-def run_agent(agent_id: str, port: int) -> int:
+def _file_stamp(path: Any) -> Any:
+    """What changes when a file is written (None: no such file)."""
+    try:
+        info = os.stat(path)
+    except (OSError, ValueError, TypeError):
+        return None
+    return (info.st_mtime_ns, info.st_size)
+
+
+def wait_turn(event: dict[str, Any], ack: Any, stamp: Any, port: int, hold: float) -> Any:
+    """The final ack for an edit that was told to wait in line: the daemon is
+    asked again and answers when the file is free, so the agent spends no
+    step on being refused, waiting and retrying.
+
+    The first answer stands when the second never comes: a daemon that dies
+    meanwhile must not turn a block into an edit. A file that changed on disk
+    while we waited stays blocked too, since the agent's edit was written
+    against what it read before."""
+    if not base.can_wait_turn(ack):
+        return ack
+    try:
+        final = post_event({**event, "hold": hold}, port, timeout=hold + HOOK_POST_TIMEOUT)
+    except (DaemonUnreachable, BadResponse, ValueError, OSError):
+        return ack
+    if not isinstance(final, dict):
+        return ack
+    if base.ack_decision(final) != "block" and _file_stamp(event.get("file_path")) != stamp:
+        return {
+            **final,
+            "decision": "block",
+            "scope": base.STALE_SCOPE,
+            "reason": f"{final.get('file_path') or 'this file'} changed while you waited for your turn",
+        }
+    return final
+
+
+def run_agent(agent_id: str, port: int, hold: float = 0.0) -> int:
     """Handle one hook invocation for any registered adapter: stdin payload in,
     response out.
 
@@ -659,6 +698,11 @@ def run_agent(agent_id: str, port: int) -> int:
     an agent that blocks by exit status; any failure here means exit 0:
     several agents read exit 2 as "block", so a broken hook must never stall
     the agent.
+
+    hold: seconds a blocked edit may wait here for its turn (wait_turn), from
+    the installed command's --hold. It is only ever as long as the timeout
+    installed next to it allows, because an agent lets an edit through when
+    its hook times out.
     """
     adapter: Any = None
     payload: Any = None
@@ -672,6 +716,14 @@ def run_agent(agent_id: str, port: int) -> int:
         results: list[Any] = []
         failure: Optional[tuple[dict[str, Any], DaemonUnreachable]] = None
         deadline = time.monotonic() + HOOK_TOTAL_BUDGET
+        hold = min(hold, MAX_HOLD_SECONDS)
+        # One file at a time: a call over several files is refused as a whole,
+        # and waiting for one of them says nothing about the others.
+        waits = hold > 0 and len(events) == 1 and events[0].get("kind") == "pre_edit"
+        stamp = None
+        if waits:
+            events[0]["hold"] = 0.0
+            stamp = _file_stamp(events[0].get("file_path"))
         for event in events:
             remaining = deadline - time.monotonic()
             if remaining < MIN_POST_BUDGET:
@@ -683,6 +735,8 @@ def run_agent(agent_id: str, port: int) -> int:
                 break
             except (BadResponse, ValueError, OSError):
                 ack = None  # unreadable ack: this file reads as allow
+            if waits:
+                ack = wait_turn(event, ack, stamp, port, hold)
             results.append((event, ack))
             if base.ack_decision(ack) == "block":
                 # One blocked file denies the whole call: checking the rest
