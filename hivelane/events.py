@@ -128,3 +128,7 @@ class EventAck(BaseModel):
     # agent's own context mechanism (additionalContext, agent_message), never
     # as a permission decision.
     context: str = ""
+    # On a session's first prompt: whether this repo is coordinated, so the
+    # agent need not spend a step on `hivelane status` (hivelane/agent_docs.py
+    # tells it to look for this line).
+    status: str = ""

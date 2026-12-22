@@ -3582,6 +3582,8 @@ class Daemon:
         # Repo routing beyond the cwd (agents started above their repo):
         # session_id -> repo root, intents waiting for one, nested lookups.
         self._session_roots: OrderedDict[str, Path] = OrderedDict()
+        # Sessions already told that their repo is coordinated (_with_status).
+        self._status_told: OrderedDict[str, bool] = OrderedDict()
         self._pending_intents: OrderedDict[str, tuple[NormalizedEvent, float]] = OrderedDict()
         self._nested: dict[str, tuple[float, Optional[Path]]] = {}
         # Pending (unpushed) work: one scanner per repo root, the task that
@@ -4533,6 +4535,8 @@ class Daemon:
             ack = await self._with_pull_note(event, binding, ack)
             return await self._with_negotiation(event, binding, conn, ack)
         ack = await conn.handle_event(event, binding, own_names=own_names)
+        if event.kind == "intent":
+            ack = self._with_status(event, binding.connection, ack)
         if event.kind == "post_edit":
             self._pending_soon()
             self.ghost.local_edit()
@@ -4541,6 +4545,18 @@ class Daemon:
                 return ack
             ack = await self._with_pull_note(event, binding, ack)
         return await self._with_negotiation(event, binding, conn, ack)
+
+    def _with_status(self, event: NormalizedEvent, conn: RoomConnection, ack: EventAck) -> EventAck:
+        """ack plus one line saying that this repo is coordinated, on the
+        first prompt of each session."""
+        key = f"{event.agent}:{event.session_id}"
+        if not event.session_id or key in self._status_told:
+            return ack
+        _bounded_put(self._status_told, key, True, SESSION_ROOT_MEMORY)
+        status = f"{adapter_base.STATUS_ON} for this repo"
+        if not conn.live:
+            status += ", but its room is not connected yet; it keeps trying by itself, edits go through unchecked until then"
+        return ack.model_copy(update={"status": status})
 
     async def _with_negotiation(
         self, event: NormalizedEvent, binding: RepoBinding, conn: RoomConnection, ack: EventAck

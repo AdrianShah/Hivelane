@@ -303,7 +303,7 @@ def render_ack(event: dict[str, Any], ack: Any) -> str:
         )
     context = base.ack_context(ack)
     if kind not in base.DECIDING_KINDS:
-        return render_context(kind, context)
+        return render_context(kind, context, base.ack_status(ack))
     decision = base.ack_decision(ack)
     if decision == "allow":
         return render_context(kind, context)
@@ -340,17 +340,20 @@ CONTEXT_HOOK_EVENTS = {
 }
 
 
-def render_context(kind: Any, context: str) -> str:
+def render_context(kind: Any, context: str, status: str = "") -> str:
     """Model-visible context alone: no permissionDecision, so nothing is approved."""
     hook_event = CONTEXT_HOOK_EVENTS.get(kind) if isinstance(kind, str) else None
-    if not context or hook_event is None:
+    if not (context or status) or hook_event is None:
         return ""
-    return hook_json.dumps(
-        {
-            "hookSpecificOutput": {"hookEventName": hook_event, "additionalContext": context},
-            "systemMessage": "Hivelane: a teammate's agent sent a request (hivelane status)",
+    answer: dict[str, Any] = {
+        "hookSpecificOutput": {
+            "hookEventName": hook_event,
+            "additionalContext": " | ".join(part for part in (status, context) if part),
         }
-    )
+    }
+    if context:  # a status line is only for the agent
+        answer["systemMessage"] = "Hivelane: a teammate's agent sent a request (hivelane status)"
+    return hook_json.dumps(answer)
 
 
 NOTICE_EVENT_KINDS: tuple[str, ...] = ("intent", "pre_edit", "pre_shell")

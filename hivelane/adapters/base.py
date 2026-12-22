@@ -569,6 +569,18 @@ def ack_context(ack: Any) -> str:
     return clean_text(value, MAX_CONTEXT_CHARS)
 
 
+# How the line starts that tells an agent its repo is coordinated. The section
+# in the repo's agent instructions (hivelane/agent_docs.py) names these words.
+STATUS_ON = "Hivelane is on"
+STATUS_STARTING = f"{STATUS_ON} for this repo (starting up)"
+
+
+def ack_status(ack: Any) -> str:
+    """The ack's `status` as one clean line, or ""."""
+    value = ack.get("status") if isinstance(ack, dict) else None
+    return clean_text(value, MAX_REASON_CHARS) if isinstance(value, str) else ""
+
+
 def shell_path(path: str) -> Optional[str]:
     """`path` as one shell word for a suggested command, or None when it
     cannot be quoted safely for both sh and cmd."""

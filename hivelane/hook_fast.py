@@ -751,6 +751,11 @@ def run_agent(agent_id: str, port: int, hold: float = 0.0) -> int:
             if exc.not_running and maybe_start_daemon(
                 str(event.get("cwd") or ""), port, str(event.get("file_path") or "")
             ):
+                if event.get("kind") == "intent":
+                    starting = adapter.render(event, {"decision": "allow", "status": base.STATUS_STARTING})
+                    if starting.stdout:
+                        sys.stdout.write(starting.stdout)
+                        wrote = True
                 return 0
             notice = adapter.render_notice(event, str(exc))
             if notice.stdout and claim_offline_notice():
