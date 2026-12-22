@@ -15,6 +15,7 @@ import pytest
 
 from hivelane import hook_fast
 from hivelane.adapters import base, claude_code, codex
+from hivelane.protocol import RoomSettings
 
 BLOCK = {
     "decision": "block", "reason": "Sam's cursor is editing store.py (3s ago)", "file_path": "store.py",
@@ -126,6 +127,10 @@ def test_the_wait_always_fits_the_timeout_installed_with_it() -> None:
     assert worst + 4 <= entry["timeout"]
 
 
+def test_the_wait_outlasts_the_default_block_window() -> None:
+    assert claude_code.HOLD_SECONDS >= RoomSettings().block_window_seconds + 3
+
+
 def test_only_the_users_own_edit_hook_waits() -> None:
     user = claude_code.ADAPTER.settings_for(base.USER_SCOPE)
     commands = [h["command"] for groups in user.values() for g in groups for h in g["hooks"]]
@@ -136,9 +141,9 @@ def test_only_the_users_own_edit_hook_waits() -> None:
 
 
 @pytest.mark.parametrize("before, after", [
-    ("hivelane hook claude-code", "hivelane hook claude-code --hold 20"),
-    ("hivelane hook claude-code --port 4700", "hivelane hook claude-code --port 4700 --hold 20"),
-    ('"/opt/x/hivelane" hook claude-code', '"/opt/x/hivelane" hook claude-code --hold 20'),
+    ("hivelane hook claude-code", "hivelane hook claude-code --hold 25"),
+    ("hivelane hook claude-code --port 4700", "hivelane hook claude-code --port 4700 --hold 25"),
+    ('"/opt/x/hivelane" hook claude-code', '"/opt/x/hivelane" hook claude-code --hold 25'),
     ("hivelane hook claude-code --hold 0", "hivelane hook claude-code --hold 0"),
     # Another program's arguments: left exactly as written.
     ("hivelane hook claude-code || true", "hivelane hook claude-code || true"),

@@ -51,10 +51,11 @@ EXPLORE_MATCHER = "|".join(EXPLORE_TOOLS)
 
 PRE_TOOL_TIMEOUT = 5
 OTHER_TIMEOUT = 10
-# How long a blocked edit waits in the hook for its turn, and the timeout that
-# goes with it. Claude Code lets the edit through when a hook times out, so the
+# How long a blocked edit waits in the hook for its turn: longer than the
+# default 20 s block window, or an edit blocked right after a teammate's would
+# give up just before it is let through. And the timeout that goes with it. Claude Code lets the edit through when a hook times out, so the
 # timeout leaves room for the first check, the last one and a slow start.
-HOLD_SECONDS = 20
+HOLD_SECONDS = 25
 HOLD_TIMEOUT = HOLD_SECONDS + 10
 
 HOOK_COMMAND = "hivelane hook claude-code"

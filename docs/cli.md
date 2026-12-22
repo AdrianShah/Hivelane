@@ -512,7 +512,7 @@ hivelane hook uninstall claude-code [--global]
   through as soon as the teammate's ages out; if the file is still taken after
   SECONDS, or a room task reserves it, the block is given as usual. A file that
   changed on disk meanwhile stays blocked with a request to read it again.
-  `hivelane up` installs `--hold 20` with a 30 s hook timeout in your user
+  `hivelane up` installs `--hold 25` (the default block window and a little more) with a 35 s hook timeout in your user
   settings. Claude Code lets an edit through when its hook times out, so keep
   the timeout about 10 s above the wait. Set `--hold 0` to never wait: later
   installs keep it. A project's `.claude/settings.json` gets no `--hold`,
