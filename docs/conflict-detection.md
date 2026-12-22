@@ -392,7 +392,7 @@ calls) against `server.room.Room` in-process, twice: a file-level baseline
 rule=block (interrupts the agent)
   engine      prec recall    FPR   FP   TP
   baseline    0.57   0.59   0.53   10   13
-  full        1.00   0.45   0.00    0   10
+  full        1.00   0.50   0.00    0   11
 rule=alert (any warn or block)
   baseline    0.56   0.86   0.79   15   19
   full        0.59   1.00   0.79   15   22
@@ -403,10 +403,9 @@ rule=alert (any warn or block)
 * False-positive **alerts** are unchanged (15 → 15) by design: those cases
   still warn, now with a scope that says why. Recall rises because plans now
   warn.
-* Block recall drops (13 → 10 TP): the two `nearby_lines_*` sessions (different
+* Block recall drops (13 → 11 TP): the two `nearby_lines_*` sessions (different
   symbols, ranges 3 lines apart) warn instead of block because symbols are
-  judged before line proximity; and `config_file_2` (`.hivelane.toml`, ranges
-  far apart) warns because `.hivelane.toml` is not in the always-warn list.
+  judged before line proximity.
 
 Run with `-v` for per-check rows, and `--sessions DIR` to add sessions
 exported from real use (`hivelane stats --export DIR`, [outcomes](outcomes.md#export)).
