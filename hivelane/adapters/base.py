@@ -522,8 +522,9 @@ def _queue_position(ack: dict[str, Any]) -> int:
 # local model's context. Room members are semi-trusted at best, so it is capped,
 # flattened to one printable line and, for the free-form prompt, quoted as the
 # teammate's words rather than anything Hivelane says.
-MAX_PROMPT_CHARS = 200
+MAX_PROMPT_CHARS = 100
 MAX_REASON_CHARS = 400
+MAX_NAME_CHARS = 60
 # Characters a model-suggested shell command may carry unquoted.
 _SAFE_PATH_CHARS = frozenset(
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_./\\:@+=,%~"
@@ -659,6 +660,42 @@ def ack_message(ack: dict[str, Any], decision: str, fallback_path: Optional[str]
         if prompt:
             message += f" (their task, in the teammate's own words: \"{prompt}\")"
     return message
+
+
+SAFE = "safe to proceed"
+
+
+def is_safe(ack: Any) -> bool:
+    """A warn that only says a teammate is elsewhere in the same file."""
+    return (
+        ack_decision(ack) == "warn"
+        and ack.get("scope") in ("symbol", "lines")
+        and isinstance(ack.get("reason"), str)
+        and SAFE in ack["reason"]
+    )
+
+
+def agent_message(ack: dict[str, Any], decision: str, fallback_path: Optional[str]) -> str:
+    """What the agent reads of a block or warn. The model pays for every word
+    here again on each later step, so a warn that asks nothing of it is one
+    short line, and none at all once it was told ("" = say nothing); the
+    person's card keeps the details. Blocks and real warnings are the full
+    ack_message, as is anything a local note was added to."""
+    if not is_safe(ack):
+        prefix = "Hivelane: " if decision == "block" else "Hivelane warning: "
+        return prefix + ack_message(ack, decision, fallback_path)
+    note = clean_text(ack["reason"].partition(SAFE)[2], MAX_REASON_CHARS).lstrip("; ")
+    if ack.get("told"):
+        return f"Hivelane: {note}" if note else ""
+    others = ack.get("others")
+    first = others[0] if isinstance(others, list) and others and isinstance(others[0], dict) else {}
+    who = clean_text(first.get("user_id"), MAX_NAME_CHARS) or "a teammate"
+    names = first.get("symbols")
+    where = clean_text(names[0], MAX_NAME_CHARS) if isinstance(names, list) and names else ""
+    if not where or where.startswith("h:"):  # an encrypted room's hashed name
+        where = "another part"
+    # "Safe" is said of the teammate's own edit; a note may well ask for care.
+    return f"Hivelane: {who}'s agent is in {where} of this file" + (f"; {note}" if note else f", {SAFE}")
 
 
 # The card's first line: the Hivelane mark, then what happened.

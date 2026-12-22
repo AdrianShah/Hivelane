@@ -307,25 +307,28 @@ def render_ack(event: dict[str, Any], ack: Any) -> str:
     decision = base.ack_decision(ack)
     if decision == "allow":
         return render_context(kind, context)
-    message = base.ack_message(ack, decision, event.get("file_path"))
+    message = " | ".join(m for m in (base.agent_message(ack, decision, event.get("file_path")), context) if m)
     if decision == "block":
         return hook_json.dumps(
             {
                 "hookSpecificOutput": {
                     "hookEventName": "PreToolUse",
                     "permissionDecision": "deny",
-                    "permissionDecisionReason": f"Hivelane: {message}" + (f" | {context}" if context else ""),
+                    "permissionDecisionReason": message,
                 }
             }
         )
+    person = f"Hivelane: {base.ack_message(ack, decision, event.get('file_path'))}"
+    if not message:
+        return hook_json.dumps({"systemMessage": person})
     # warn: no permissionDecision, "allow" would skip Codex's own approval flow.
     return hook_json.dumps(
         {
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
-                "additionalContext": f"Hivelane warning: {message}" + (f" | {context}" if context else ""),
+                "additionalContext": message,
             },
-            "systemMessage": f"Hivelane: {message}",
+            "systemMessage": person,
         }
     )
 

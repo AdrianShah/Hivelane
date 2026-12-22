@@ -226,6 +226,8 @@ NUDGE_TEXT_MAX = 280
 QUEUE_MEMORY = 256
 # One POST /wait holds at most this long; `hivelane wait` polls in slices.
 WAIT_SLICE_MAX = 30.0
+# How long "a teammate is elsewhere in this file" stays said (_mark_told).
+TOLD_SECONDS = 30 * 60.0
 _HASH_TOKEN = re.compile(r"h:[0-9a-f]{32}")
 
 # --- agent lanes -------------------------------------------------------------
@@ -1191,6 +1193,9 @@ class RoomConnection:
         # Where teammates' activity goes for a ghost merge (hivelane/ghost_merge.py):
         # called with (local repo id, opened activity_update).
         self.ghost_sink: Optional[Any] = None
+        # (session, subagent, repo_id, path key, teammate) -> when that session
+        # was last told about them in that file (_mark_told).
+        self._told: OrderedDict[tuple[str, str, str, str, str], float] = OrderedDict()
         # (repo_id, path key) -> a file_released not yet used: {"at", "sessions"}.
         self._released: OrderedDict[tuple[str, str], dict[str, Any]] = OrderedDict()
         # (repo_id, path key) -> the session that last edited it through us,
@@ -1616,6 +1621,7 @@ class RoomConnection:
             )
             if will_ask_again(event, ack):
                 return ack  # the notes go on the answer the agent will read
+            ack = self._mark_told(event, repo_id, rel, ack)
             for note in (
                 self._release_note(repo_id, rel, event.session_id, ack),
                 self.deps.note_for(rel, event.old_content, repo_id),
@@ -1636,6 +1642,21 @@ class RoomConnection:
         return await self._handle_post_edit(
             event, rel, repo_id, binding.share_diffs, binding.redactor
         )
+
+    def _mark_told(self, event: NormalizedEvent, repo_id: str, rel: str, ack: EventAck) -> EventAck:
+        """A harmless warn the session already had (same teammate, same file,
+        not long ago) says nothing new: marked, so the agent is not told on
+        every edit. Where in the file the teammate is may have changed, but if
+        it comes near this agent's edit the answer is no longer harmless."""
+        if not ack.others or not adapter_base.is_safe(ack.model_dump(include={"decision", "scope", "reason"})):
+            return ack
+        key = (event.session_id, event.subagent_id or "", repo_id, rel, ack.others[0].user_id)
+        now = time.monotonic()
+        told = self._told.get(key)
+        if told is not None and now - told < TOLD_SECONDS:
+            return ack.model_copy(update={"told": True})
+        self._remember_bounded(self._told, key, now)
+        return ack
 
     def _handle_intent(
         self, event: NormalizedEvent, repo_id: str = "", redactor: Optional[redact.Redactor] = None

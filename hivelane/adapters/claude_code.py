@@ -359,9 +359,9 @@ def render_ack(event: dict[str, Any], ack: Any) -> str:
     if decision == "allow":
         return render_context(kind, context)
 
-    message = _ack_message(ack, decision, event.get("file_path"))
+    message = " | ".join(m for m in (base.agent_message(ack, decision, event.get("file_path")), context) if m)
     # What the person watching sees in the chat: a short card. The agent
-    # reads the full sentence (permissionDecisionReason / additionalContext).
+    # reads its own text (permissionDecisionReason / additionalContext).
     card = base.ack_card(ack, decision, event.get("file_path"))
 
     if decision == "block":
@@ -370,19 +370,21 @@ def render_ack(event: dict[str, Any], ack: Any) -> str:
                 "hookSpecificOutput": {
                     "hookEventName": "PreToolUse",
                     "permissionDecision": "deny",
-                    "permissionDecisionReason": f"Hivelane: {message}" + (f" | {context}" if context else ""),
+                    "permissionDecisionReason": message,
                 },
                 "systemMessage": card,
             }
         )
 
+    if not message:
+        return hook_json.dumps({"systemMessage": card})
     # warn: no permissionDecision, so Claude Code's normal permission flow still
     # applies, emitting "allow" here would silently auto-approve the edit.
     return hook_json.dumps(
         {
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
-                "additionalContext": f"Hivelane warning: {message}" + (f" | {context}" if context else ""),
+                "additionalContext": message,
             },
             "systemMessage": card,
         }

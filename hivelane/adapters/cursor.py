@@ -291,13 +291,11 @@ def render_ack(event: dict[str, Any], ack: Any) -> str:
     if decision == "block":
         return _deny(message)
     # warn: "ask", never "allow", a warn must not approve anything.
-    return hook_json.dumps(
-        {
-            "permission": NO_DECISION,
-            "user_message": f"Hivelane: {message}",
-            "agent_message": f"Hivelane warning: {message}",
-        }
-    )
+    answer = {"permission": NO_DECISION, "user_message": f"Hivelane: {message}"}
+    for_agent = " | ".join(m for m in (base.agent_message(ack, decision, event.get("file_path")), context) if m)
+    if for_agent:
+        answer["agent_message"] = for_agent
+    return hook_json.dumps(answer)
 
 
 # --- install: Cursor's flat {"version": 1, "hooks": {event: [entry, ...]}} -------

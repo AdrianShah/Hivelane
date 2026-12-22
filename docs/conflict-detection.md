@@ -99,6 +99,13 @@ Note: symbols are checked before line ranges, so two edits in *different*
 functions whose ranges are within 10 lines get "different function" (warn),
 not "nearby lines" (block). See benchmark results below.
 
+**What the agent reads.** Every word added to an agent's context is paid for
+again on each later step. A warning that asks nothing of the agent (a teammate
+in another part of the file) is one short line for the model, once per session,
+file and teammate in half an hour; the person's card in the chat keeps the full
+sentence every time. Blocks and warnings that ask for care are never shortened
+or skipped.
+
 ## Shell commands
 
 An edit tool names the file it changes; a shell command does not. Agents run

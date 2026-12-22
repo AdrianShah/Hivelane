@@ -132,3 +132,6 @@ class EventAck(BaseModel):
     # agent need not spend a step on `hivelane status` (hivelane/agent_docs.py
     # tells it to look for this line).
     status: str = ""
+    # This session already heard about this teammate in this file, and it is
+    # still safe to go ahead: shown to the person, not to the agent again.
+    told: bool = False
