@@ -76,7 +76,8 @@ unknown, and the file is judged whole until symbols arrive again.
 | no peer touch, but a peer's intent mentions the file    | warn     | `intent` |
 
 Always-warn files (`package.json`, `pyproject.toml`, `requirements*.txt`,
-`*.lock`, `go.mod`, `Cargo.toml`, `tsconfig*.json`, `.env*`, `Dockerfile`,
+`*.lock`, `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`,
+`bun.lockb`, `go.mod`, `go.sum`, `Cargo.toml`, `tsconfig*.json`, `.env*`, `Dockerfile`,
 `.github/**/*.yml`) are never cleared by disjoint symbols. Two agents both
 adding imports are separate edits (a warning), unless they change literally
 the same import lines of the same version. One agent's new import line never
