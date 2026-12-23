@@ -165,7 +165,10 @@ def test_python_and_typescript_children() -> None:
     assert deps.note_for("app/dog.py", "from farm.cow import Animal\n\nclass Dog(Animal):\n    pass\n") is None
 
 
-def test_told_once_per_session() -> None:
+def test_told_once_per_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Windows' clock ticks every ~16 ms (Python 3.12): both changes below can
+    # carry the same time.
+    monkeypatch.setattr(time, "time", lambda: 1000.0)
     deps = DepTracker()
     deps.record_local("pkg/util.py", OLD, NEW)
     assert deps.note_for("app/main.py", CALLER, session="one")

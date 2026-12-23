@@ -41,7 +41,9 @@ _DIFF_DEF = re.compile(
 )
 
 
-@dataclass(frozen=True)
+# Compared by identity: two changes to one function within a clock tick have
+# equal fields, and the second is still news to a session told of the first.
+@dataclass(frozen=True, eq=False)
 class SignatureChange:
     name: str  # bare function/method name
     file_path: str  # repo-relative path of the defining file
