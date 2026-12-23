@@ -745,7 +745,7 @@ def cmd_daemon(args: argparse.Namespace) -> int:
 HOOK_HELP_FLAGS = ("-h", "--help")
 
 
-def run_hook(port_arg: Optional[int], agent: str = "claude-code") -> int:
+def run_hook(port_arg: Optional[int], agent: str = "claude-code", hold: float = 0.0) -> int:
     """Fails open unconditionally: any problem means exit 0 and no decision, so
     a dead or slow daemon can never stall or break the user's agent. The work
     itself lives in hivelane.hook_fast, which is stdlib-only."""
@@ -754,21 +754,22 @@ def run_hook(port_arg: Optional[int], agent: str = "claude-code") -> int:
     except ConfigError as exc:
         print(f"hivelane: {exc}, proceeding without coordination", file=sys.stderr)
         return 0
-    return hook_fast.run_agent(agent, port)
+    return hook_fast.run_agent(agent, port, hold)
 
 
 def cmd_hook_agent(args: argparse.Namespace) -> int:
-    return run_hook(args.port, args.hook_command)
+    return run_hook(args.port, args.hook_command, float(args.hold))
 
 
-def parse_hook_args(argv: Sequence[str]) -> Optional[int]:
-    """The hook's only flag, `--port N` / `--port=N`, parsed by hand.
+def parse_hook_args(argv: Sequence[str]) -> tuple[Optional[int], int]:
+    """The hook's flags, `--port N` / `--port=N` and `--hold N`, by hand.
 
     Raises ValueError on anything else. Not argparse: building a parser costs
     the hook ~20 ms of imports (argparse sizes its help formatter through
-    shutil) on every edit, for one optional integer.
+    shutil) on every edit, for two optional integers.
     """
     port: Optional[int] = None
+    hold = 0
     rest = list(argv)
     while rest:
         arg = rest.pop(0)
@@ -776,9 +777,11 @@ def parse_hook_args(argv: Sequence[str]) -> Optional[int]:
             port = int(rest.pop(0))
         elif arg.startswith("--port="):
             port = int(arg.partition("=")[2])
+        elif arg == "--hold" and rest:
+            hold = int(rest.pop(0))
         else:
             raise ValueError(f"unexpected argument {arg!r}")
-    return port
+    return port, hold
 
 
 def run_hook_fast_path(argv: Sequence[str], agent: str = "claude-code") -> int:
@@ -790,11 +793,11 @@ def run_hook_fast_path(argv: Sequence[str], agent: str = "claude-code") -> int:
     typo in a hooks config would stall every edit.
     """
     try:
-        port_arg = parse_hook_args(argv)
+        port_arg, hold = parse_hook_args(argv)
     except ValueError as exc:
         print(f"hivelane: {exc}, proceeding without coordination", file=sys.stderr)
         return 0
-    return run_hook(port_arg, agent)
+    return run_hook(port_arg, agent, float(hold))
 
 
 HOOK_ADMIN_COMMANDS = ("install", "uninstall")
@@ -3252,6 +3255,10 @@ def build_parser() -> argparse.ArgumentParser:
         label = adapters.load(agent_id).label
         hook_cmd = hook_sub.add_parser(agent_id, help=f"handle one {label} hook invocation")
         hook_cmd.add_argument("--port", type=int, default=None)
+        hook_cmd.add_argument(
+            "--hold", type=int, default=0, metavar="SECONDS",
+            help="let a blocked edit wait this long for its turn (keep it well under the hook's timeout; 0: never)",
+        )
         hook_cmd.set_defaults(func=cmd_hook_agent)
 
     install = hook_sub.add_parser("install", help="install hivelane hooks into an agent's hooks config")

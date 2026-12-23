@@ -181,6 +181,9 @@ MAX_PENDING_CHECKS = 2000
 # itself: two agents both adding imports collide, but one agent's import line
 # says nothing about a teammate editing an unrelated function.
 IMPORTS_SYMBOL = "<imports>"
+# Top-level code outside any definition. It names no one place in the file, so
+# two edits that share only this are compared by their lines.
+MODULE_SYMBOL = "<module>"
 
 
 def _env_number(name: str, default: float) -> float:
@@ -358,6 +361,11 @@ _ALWAYS_WARN_BASENAMES = (
     "pyproject.toml",
     "requirements*.txt",
     "*.lock",
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "pnpm-lock.yaml",
+    "bun.lockb",
+    "go.sum",
     "go.mod",
     "Cargo.toml",
     "tsconfig*.json",
@@ -565,6 +573,9 @@ class EditVerdict:
     task_lease_until: float = 0.0
     # A reason sentence of the verdict's own (else main builds one from peers).
     reason: str = ""
+    # A warn about the very code the requester is about to edit (the block
+    # window passed, or the block was waived): never worded as safe.
+    overlap: bool = False
 
 
 @dataclass
@@ -2004,6 +2015,20 @@ class Room:
                     if when is not None:
                         return hard_at(when), "lines"
                 return "warn", "imports"
+            if (
+                MODULE_SYMBOL in shared
+                and shared <= {MODULE_SYMBOL, IMPORTS_SYMBOL}
+                and not always_warn
+                and line_ranges
+                and touch.line_ranges
+            ):
+                # Compared across versions too: the proximity margin absorbs
+                # a few shifted lines, and the worst a larger shift does is
+                # turn a block into a warn.
+                when = touch.ranges_time(line_ranges, LINE_PROXIMITY)
+                if when is not None:
+                    return hard_at(when), "lines"
+                return "warn", "lines"
             if shared:
                 return hard_at(touch.symbol_time(shared)), "symbol"
             if always_warn:
@@ -2023,6 +2048,32 @@ class Room:
                 return hard, "file"
             return "warn", "lines"
         return hard, "file"
+
+    def _same_code(
+        self,
+        touch: FileTouch,
+        scope: str,
+        symbols: list[str],
+        line_ranges: list[tuple[int, int]],
+        now: float,
+        version: str = "",
+    ) -> bool:
+        """Whether a judged touch is in the code the requester wants, however
+        old it is: what tells "same function, a while ago" from "different
+        function" when both are a warn with the same scope."""
+        if scope == "symbol":
+            window = self._settings.warn_window_seconds
+            return any(
+                name in symbols and now - touch.symbol_seen.get(name, touch.timestamp) <= window
+                for name in touch.symbols
+            )
+        if scope == "lines":
+            shared = set(symbols).intersection(touch.symbols)
+            if symbols and touch.symbols and MODULE_SYMBOL not in shared:
+                # Decided on literally overlapping lines, or not at all.
+                return touch.ranges_time(line_ranges, 0) is not None
+            return touch.ranges_time(line_ranges, LINE_PROXIMITY) is not None
+        return False
 
     def evaluate_edit(
         self,
@@ -2091,6 +2142,11 @@ class Room:
             ):
                 decision = "warn"
             judged.append((touch, decision, scope))
+        same_code = {
+            id(touch)
+            for touch, _, scope in judged
+            if self._same_code(touch, scope, wanted_symbols, wanted_ranges, now, base_version)
+        }
         blocking = [(touch, scope) for touch, decision, scope in judged if decision == "block"]
         if blocking:
             return EditVerdict("block", [touch for touch, _ in blocking], blocking[0][1])
@@ -2126,7 +2182,8 @@ class Room:
         if judged:
             # Same-branch peers first (stable sort keeps newest-first within):
             # a live edit matters more than a future merge conflict.
-            judged.sort(key=lambda item: item[2] == "branch")
+            # Then whoever is in the same code: they decide scope and reason.
+            judged.sort(key=lambda item: (item[2] == "branch", id(item[0]) not in same_code))
             peers = [touch for touch, _, _ in judged]
             # Unpushed work rides along after the live peers; the live touch
             # decides scope and reason.
@@ -2141,7 +2198,12 @@ class Room:
                     reason=f"{who} is also adding imports to {file_path}; different lines, safe to proceed",
                 )
             scope = judged[0][2]
-            return EditVerdict("warn", peers, "symbol" if scope == "imports" else scope)
+            return EditVerdict(
+                "warn",
+                peers,
+                "symbol" if scope == "imports" else scope,
+                overlap=id(judged[0][0]) in same_code,
+            )
 
         if pending:
             return EditVerdict("warn", pending, "pending", reason=pending_reason)

@@ -64,8 +64,8 @@ def test_empty_root_is_a_config_error() -> None:
 
 
 def test_hook_port_flag_forms(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert cli.parse_hook_args([]) is None
-    assert cli.parse_hook_args(["--port", "4601"]) == 4601
-    assert cli.parse_hook_args(["--port=4602"]) == 4602
+    assert cli.parse_hook_args([]) == (None, 0)
+    assert cli.parse_hook_args(["--port", "4601"]) == (4601, 0)
+    assert cli.parse_hook_args(["--port=4602", "--hold", "20"]) == (4602, 20)
     with pytest.raises(ValueError):
         cli.parse_hook_args(["--verbose"])

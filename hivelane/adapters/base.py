@@ -81,7 +81,7 @@ EVENT_FIELDS: tuple[str, ...] = (
     "call_id",
     # explore events (reads / searches, hivelane/exploration.py): a search's
     # pattern; None for a plain read.
-    "search",
+    "search", "hold",
 )
 
 # The only event kinds whose ack may decide anything: an agent's edit tool,
@@ -330,6 +330,38 @@ _SHELL_SEPARATORS = ("|", "||", "&&", ";", "&")
 _VALUE_FLAGS = {"head": ("-n", "-c"), "tail": ("-n", "-c"), "sed": ("-e", "-f"), "wc": ()}
 
 
+def _spaced_separators(command: str) -> str:
+    """`command` with spaces around unquoted `;`, `|` and `&&` and newlines as
+    `;`, so that `cat a.py; ls` does not read a file called "a.py;"."""
+    out: list[str] = []
+    quote = ""
+    previous = ""
+    for i, ch in enumerate(command):
+        following = command[i + 1 : i + 2]
+        if quote:
+            quote = "" if ch == quote else quote
+            out.append(ch)
+        elif ch in "'\"":
+            quote = ch
+            out.append(ch)
+        elif ch == "\n":
+            out.append(" ; ")
+        elif ch in ";|" or (ch == "&" and "&" in (previous, following)):
+            double = ch in "|&" and previous == ch
+            if double:
+                out[-1] = out[-1].rstrip()  # the second half of || or &&
+            out.append(f"{ch} " if double else f" {ch} ")
+        else:
+            out.append(ch)
+        previous = ch
+    return "".join(out)
+
+
+def _is_stderr_redirect(word: str) -> bool:
+    """`2>/dev/null`, `2>&1`: says nothing about what is read."""
+    return word.startswith("2>") or word == "&>/dev/null"
+
+
 def shell_reads(command: Any) -> tuple[list[str], Optional[str], list[str]]:
     """(files read, search pattern or None, search scopes) from a simple
     shell command line: `cat a b`, `sed -n '1,80p' f`, `rg -n foo src/`.
@@ -349,7 +381,7 @@ def shell_reads(command: Any) -> tuple[list[str], Optional[str], list[str]]:
     stage: list[str] = []
     stages: list[list[str]] = []
     after_pipe = False
-    for word in split_command(command) + [";"]:
+    for word in split_command(_spaced_separators(command)) + [";"]:
         if word in _SHELL_SEPARATORS:
             if stage and not after_pipe:
                 stages.append(stage)
@@ -357,11 +389,21 @@ def shell_reads(command: Any) -> tuple[list[str], Optional[str], list[str]]:
             stage = []
             continue
         stage.append(word)
+    where = ""
     for words in stages:
         name = words[0].rsplit("/", 1)[-1]
-        args = words[1:]
+        args = [a for a in words[1:] if not _is_stderr_redirect(a)]
+        if name == "cd":
+            # `cd server && cat a.py` reads server/a.py. A directory only the
+            # shell knows leaves the rest of the line unplaced.
+            if len(args) != 1 or args[0].startswith(("-", "~")) or "$" in args[0] or "`" in args[0]:
+                break
+            where = os.path.join(where, args[0])
+            continue
         if any(a.startswith(("<", ">")) or "$(" in a or "`" in a for a in args):
             continue
+        if name == "sed" and any(a.startswith(("-i", "--in-place", "-ni", "-Ei", "-ri")) for a in args):
+            continue  # an edit (hivelane.shell_parse), not a read
         if name in _SHELL_READERS:
             skip_next = False
             positional: list[str] = []
@@ -376,7 +418,7 @@ def shell_reads(command: Any) -> tuple[list[str], Optional[str], list[str]]:
                 positional.append(arg)
             if name == "sed" and positional and not any(a in ("-e", "-f") for a in args):
                 positional = positional[1:]  # the sed script itself
-            files.extend(a for a in positional if "*" not in a and "?" not in a)
+            files.extend(os.path.join(where, a) for a in positional if "*" not in a and "?" not in a)
         elif name in _SHELL_SEARCHERS:
             if name == "find":
                 # find's paths come before its first expression.
@@ -389,10 +431,23 @@ def shell_reads(command: Any) -> tuple[list[str], Optional[str], list[str]]:
                 positional = positional[1:]
             elif pattern is None:
                 pattern = ""
-            scopes.extend(a for a in positional if "*" not in a)
+            scopes.extend(os.path.join(where, a) for a in positional if "*" not in a)
             if not positional:
-                scopes.append(".")
+                scopes.append(where or ".")
     return files[:MAX_EXPLORE_PATHS], pattern, scopes[:MAX_EXPLORE_PATHS]
+
+
+def shell_explore(
+    agent: str, session_id: str, cwd: str, command: Any, *, tool: Any = None, **fields: Any
+) -> Optional[dict[str, Any]]:
+    """The files a simple shell command reads, else its search, as one
+    `explore` event (the hook renders a single answer)."""
+    files, pattern, scopes = shell_reads(command)
+    if files:
+        return explore_event(agent, session_id, cwd, files, tool=tool, **fields)
+    if pattern is not None:
+        return explore_event(agent, session_id, cwd, scopes, search=pattern, tool=tool, **fields)
+    return None
 
 
 # Files larger than this, or binary (a NUL in the first BINARY_SNIFF_BYTES),
@@ -522,8 +577,9 @@ def _queue_position(ack: dict[str, Any]) -> int:
 # local model's context. Room members are semi-trusted at best, so it is capped,
 # flattened to one printable line and, for the free-form prompt, quoted as the
 # teammate's words rather than anything Hivelane says.
-MAX_PROMPT_CHARS = 200
+MAX_PROMPT_CHARS = 100
 MAX_REASON_CHARS = 400
+MAX_NAME_CHARS = 60
 # Characters a model-suggested shell command may carry unquoted.
 _SAFE_PATH_CHARS = frozenset(
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_./\\:@+=,%~"
@@ -569,6 +625,18 @@ def ack_context(ack: Any) -> str:
     return clean_text(value, MAX_CONTEXT_CHARS)
 
 
+# How the line starts that tells an agent its repo is coordinated. The section
+# in the repo's agent instructions (hivelane/agent_docs.py) names these words.
+STATUS_ON = "Hivelane is on"
+STATUS_STARTING = f"{STATUS_ON} for this repo (starting up)"
+
+
+def ack_status(ack: Any) -> str:
+    """The ack's `status` as one clean line, or ""."""
+    value = ack.get("status") if isinstance(ack, dict) else None
+    return clean_text(value, MAX_REASON_CHARS) if isinstance(value, str) else ""
+
+
 def shell_path(path: str) -> Optional[str]:
     """`path` as one shell word for a suggested command, or None when it
     cannot be quoted safely for both sh and cmd."""
@@ -579,6 +647,19 @@ def shell_path(path: str) -> Optional[str]:
     if any(ch in _UNQUOTABLE_PATH_CHARS for ch in path):
         return None
     return f'"{path}"'
+
+
+# Said (by the daemon) to an agent that waited in line and may go now: "check
+# with them first" would send it back to the end of the line.
+YOUR_TURN = "it's your turn"
+# An edit whose file changed while it waited for its turn (hook_fast.wait_turn).
+STALE_SCOPE = "stale"
+
+
+def can_wait_turn(ack: Any) -> bool:
+    """A block that ends by itself: the agent is in the file's wait queue. A
+    file reserved by a room task has no line (hivelane.daemon says the same)."""
+    return ack_decision(ack) == "block" and bool(_queue_position(ack)) and ack.get("scope") != "task"
 
 
 def ack_message(ack: dict[str, Any], decision: str, fallback_path: Optional[str]) -> str:
@@ -604,7 +685,9 @@ def ack_message(ack: dict[str, Any], decision: str, fallback_path: Optional[str]
         detail += f" (and {extra} other{'s' if extra > 1 else ''})"
 
     suggestion = clean_text(ack.get("suggestion"), MAX_REASON_CHARS) if isinstance(ack.get("suggestion"), str) else ""
-    if decision == "block":
+    if decision == "block" and ack.get("scope") == STALE_SCOPE:
+        steps = ["read it again, then make your edit"]
+    elif decision == "block":
         steps = []
         position = _queue_position(ack)
         if position:
@@ -614,6 +697,8 @@ def ack_message(ack: dict[str, Any], decision: str, fallback_path: Optional[str]
         # A file reserved by a room task has no line to wait in.
         if word and ack.get("scope") != "task":
             steps.append(f"run `hivelane wait {word}` to wait your turn")
+    elif YOUR_TURN in detail:
+        steps = [suggestion] if suggestion else []
     elif ack.get("scope") in ("symbol", "lines") and "safe to proceed" in detail:
         # A teammate in another function (or other lines) of the file: the
         # relay already says to go ahead, and "check with them" would only
@@ -630,6 +715,42 @@ def ack_message(ack: dict[str, Any], decision: str, fallback_path: Optional[str]
         if prompt:
             message += f" (their task, in the teammate's own words: \"{prompt}\")"
     return message
+
+
+SAFE = "safe to proceed"
+
+
+def is_safe(ack: Any) -> bool:
+    """A warn that only says a teammate is elsewhere in the same file."""
+    return (
+        ack_decision(ack) == "warn"
+        and ack.get("scope") in ("symbol", "lines")
+        and isinstance(ack.get("reason"), str)
+        and SAFE in ack["reason"]
+    )
+
+
+def agent_message(ack: dict[str, Any], decision: str, fallback_path: Optional[str]) -> str:
+    """What the agent reads of a block or warn. The model pays for every word
+    here again on each later step, so a warn that asks nothing of it is one
+    short line, and none at all once it was told ("" = say nothing); the
+    person's card keeps the details. Blocks and real warnings are the full
+    ack_message, as is anything a local note was added to."""
+    if not is_safe(ack):
+        prefix = "Hivelane: " if decision == "block" else "Hivelane warning: "
+        return prefix + ack_message(ack, decision, fallback_path)
+    note = clean_text(ack["reason"].partition(SAFE)[2], MAX_REASON_CHARS).lstrip("; ")
+    if ack.get("told"):
+        return f"Hivelane: {note}" if note else ""
+    others = ack.get("others")
+    first = others[0] if isinstance(others, list) and others and isinstance(others[0], dict) else {}
+    who = clean_text(first.get("user_id"), MAX_NAME_CHARS) or "a teammate"
+    names = first.get("symbols")
+    where = clean_text(names[0], MAX_NAME_CHARS) if isinstance(names, list) and names else ""
+    if not where or where.startswith("h:"):  # an encrypted room's hashed name
+        where = "another part"
+    # "Safe" is said of the teammate's own edit; a note may well ask for care.
+    return f"Hivelane: {who}'s agent is in {where} of this file" + (f"; {note}" if note else f", {SAFE}")
 
 
 # The card's first line: the Hivelane mark, then what happened.
@@ -938,7 +1059,16 @@ def is_canonical_command(command: str, agent_id: str) -> bool:
     """`command` is exactly what hivelane writes by default (bare `hivelane hook
     <id>`), as opposed to a form the user customised: extra flags such as
     --port, a wrapper, an absolute path."""
-    return split_command(command) == ["hivelane", "hook", agent_id]
+    return split_command(split_hold(command)[0]) == ["hivelane", "hook", agent_id]
+
+
+HOLD_FLAG = " --hold "
+
+
+def split_hold(command: str) -> tuple[str, str]:
+    """`command` without its trailing `--hold N`, and that N ("" = none)."""
+    head, flag, value = command.rpartition(HOLD_FLAG)
+    return (head, value) if flag and value.isdigit() else (command, "")
 
 
 def _entries(group: Any) -> Optional[list[Any]]:
@@ -978,7 +1108,23 @@ def keep_user_command(existing: Optional[str], desired: str) -> str:
     mine, theirs = parse_hook_command(desired), parse_hook_command(existing)
     if mine is None or theirs is None or mine[0] != theirs[0]:
         return desired
-    return desired if is_canonical_command(existing, theirs[0]) else existing
+    # --hold belongs to the timeout of the entry it is installed in, so it
+    # comes from the desired entry, never from another entry of the user's;
+    # only a value they set themselves (`--hold 0` = never wait) is kept.
+    plain, theirs_hold = split_hold(existing)
+    wanted, hold = split_hold(desired)
+    if theirs_hold == "0" and hold:
+        hold = "0"
+    command = wanted if is_canonical_command(existing, theirs[0]) else plain
+    if not hold or not _plain_flags(theirs[2]):
+        return command
+    return f"{command}{HOLD_FLAG}{hold}"
+
+
+def _plain_flags(words: list[str]) -> bool:
+    """Only hivelane's own flags follow the agent id, so one more can be
+    added at the end; after `|| true` it would go to another program."""
+    return all(w in ("--port", "--hold") or w.startswith("--port=") or w.isdigit() for w in words)
 
 
 def _with_command(entries: list[Any], command: str) -> list[Any]:
@@ -1226,8 +1372,12 @@ class JsonHooksAdapter(Adapter):
             check_inside_root(root, path)
         return path
 
+    def settings_for(self, scope: str) -> dict[str, list[dict[str, Any]]]:
+        """hook_settings as installed in `scope`."""
+        return self.hook_settings()
+
     def install(self, scope: str, root: Any = None) -> list[str]:
-        return install_json_hooks(self.writable_settings_path(scope, root), self.hook_settings())
+        return install_json_hooks(self.writable_settings_path(scope, root), self.settings_for(scope))
 
     def uninstall(self, scope: str, root: Any = None) -> list[str]:
         return uninstall_json_hooks(self.writable_settings_path(scope, root))

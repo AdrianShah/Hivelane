@@ -61,6 +61,8 @@ unknown, and the file is judged whole until symbols arrive again.
 |---------------------------------------------------------|----------|----------|
 | peer is on a different (known) branch                   | warn, "conflict at merge" | `branch` |
 | both sides have symbols and they intersect              | hard     | `symbol` |
+| both only share `<module>` (top-level code), lines within 10 | hard | `lines` |
+| both only share `<module>`, further apart                | warn     | `lines`  |
 | symbols on both sides, disjoint, always-warn file       | hard     | `file`   |
 | both only share `<imports>`, same version, lines literally overlap | hard | `lines` |
 | both only share `<imports>`                             | warn, "also adding imports" | `symbol` |
@@ -74,7 +76,8 @@ unknown, and the file is judged whole until symbols arrive again.
 | no peer touch, but a peer's intent mentions the file    | warn     | `intent` |
 
 Always-warn files (`package.json`, `pyproject.toml`, `requirements*.txt`,
-`*.lock`, `go.mod`, `Cargo.toml`, `tsconfig*.json`, `.env*`, `Dockerfile`,
+`*.lock`, `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`,
+`bun.lockb`, `go.mod`, `go.sum`, `Cargo.toml`, `tsconfig*.json`, `.env*`, `Dockerfile`,
 `.github/**/*.yml`) are never cleared by disjoint symbols. Two agents both
 adding imports are separate edits (a warning), unless they change literally
 the same import lines of the same version. One agent's new import line never
@@ -95,6 +98,13 @@ in plan logic (edit checks or `plan_conflicts`).
 Note: symbols are checked before line ranges, so two edits in *different*
 functions whose ranges are within 10 lines get "different function" (warn),
 not "nearby lines" (block). See benchmark results below.
+
+**What the agent reads.** Every word added to an agent's context is paid for
+again on each later step. A warning that asks nothing of the agent (a teammate
+in another part of the file) is one short line for the model, once per session,
+file and teammate in half an hour; the person's card in the chat keeps the full
+sentence every time. Blocks and warnings that ask for care are never shortened
+or skipped.
 
 ## Shell commands
 
@@ -124,8 +134,10 @@ cannot know before the command runs (`$VAR`, `$(...)`, backticks, globs) is
 never guessed at, an unknown command has no targets, and the parser never
 raises: anything it cannot handle reads as "no targets". Commands it knows are
 read-only (`ls`, `cat`, `grep`, `rg`, `git status`, `git diff`, `find` without
-`-delete` / `-exec`, ... with no redirection into a file) send nothing at all,
-so the commands agents run most cost no daemon round trip.
+`-delete` / `-exec`, ... with no redirection into a file) send no shell
+event. One that reads or searches files is reported as a read to
+[shared exploration](exploration.md) instead, which the daemon answers from
+memory.
 
 The daemon then, concurrently:
 
@@ -247,6 +259,25 @@ editing it". The daemon never fetches (that needs the network and your
 credentials), so this only sees what your last fetch, or your IDE's
 autofetch, brought in.
 
+## Changed signatures
+
+The daemon remembers, for an hour, functions and methods whose parameters
+changed in a local edit or in a teammate's diff (Python, JS/TS functions, Java
+and C#), and adds a note to the edit check of a file that depends on one:
+
+- the file calls it and imports the file that defines it (Java: is in the same
+  package, or imports the class or its package);
+- the file has a class that extends or implements the one whose method changed,
+  under the same import rule. "you're editing `Dog`, which inherits
+  `Animal.eat` (zoo/Animal.java), whose signature sam changed 2 min ago";
+- in the changed file itself, a teammate changed the parent and this edit is
+  inside the child class.
+
+A renamed parameter (Java, C#) or one more overload breaks no caller and is not
+reported. The note never blocks, is given once per session and change, and
+replaces "safe to proceed" in what the agent reads. It looks at the one file
+being edited, so a grandchild class or a call through an interface is missed.
+
 ## Symbol names
 
 Symbols are compared by exact string, so every daemon must name the same
@@ -361,7 +392,7 @@ calls) against `server.room.Room` in-process, twice: a file-level baseline
 rule=block (interrupts the agent)
   engine      prec recall    FPR   FP   TP
   baseline    0.57   0.59   0.53   10   13
-  full        1.00   0.45   0.00    0   10
+  full        1.00   0.50   0.00    0   11
 rule=alert (any warn or block)
   baseline    0.56   0.86   0.79   15   19
   full        0.59   1.00   0.79   15   22
@@ -372,10 +403,9 @@ rule=alert (any warn or block)
 * False-positive **alerts** are unchanged (15 → 15) by design: those cases
   still warn, now with a scope that says why. Recall rises because plans now
   warn.
-* Block recall drops (13 → 10 TP): the two `nearby_lines_*` sessions (different
+* Block recall drops (13 → 11 TP): the two `nearby_lines_*` sessions (different
   symbols, ranges 3 lines apart) warn instead of block because symbols are
-  judged before line proximity; and `config_file_2` (`.hivelane.toml`, ranges
-  far apart) warns because `.hivelane.toml` is not in the always-warn list.
+  judged before line proximity.
 
 Run with `-v` for per-check rows, and `--sessions DIR` to add sessions
 exported from real use (`hivelane stats --export DIR`, [outcomes](outcomes.md#export)).

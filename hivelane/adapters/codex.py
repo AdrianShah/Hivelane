@@ -226,12 +226,7 @@ def _shell_explore(session_id: str, cwd: str, tool_input: dict[str, Any]) -> Opt
     the hook renders a single answer)."""
     workdir = tool_input.get("workdir")
     where = workdir if isinstance(workdir, str) and workdir else cwd
-    files, pattern, scopes = base.shell_reads(tool_input.get("command"))
-    if files:
-        return base.explore_event(AGENT, session_id, where, files, tool=SHELL_TOOL)
-    if pattern is not None:
-        return base.explore_event(AGENT, session_id, where, scopes, search=pattern, tool=SHELL_TOOL)
-    return None
+    return base.shell_explore(AGENT, session_id, where, tool_input.get("command"), tool=SHELL_TOOL)
 
 
 def normalize_payload(payload: Any) -> list[dict[str, Any]]:
@@ -303,29 +298,32 @@ def render_ack(event: dict[str, Any], ack: Any) -> str:
         )
     context = base.ack_context(ack)
     if kind not in base.DECIDING_KINDS:
-        return render_context(kind, context)
+        return render_context(kind, context, base.ack_status(ack))
     decision = base.ack_decision(ack)
     if decision == "allow":
         return render_context(kind, context)
-    message = base.ack_message(ack, decision, event.get("file_path"))
+    message = " | ".join(m for m in (base.agent_message(ack, decision, event.get("file_path")), context) if m)
     if decision == "block":
         return hook_json.dumps(
             {
                 "hookSpecificOutput": {
                     "hookEventName": "PreToolUse",
                     "permissionDecision": "deny",
-                    "permissionDecisionReason": f"Hivelane: {message}" + (f" | {context}" if context else ""),
+                    "permissionDecisionReason": message,
                 }
             }
         )
+    person = f"Hivelane: {base.ack_message(ack, decision, event.get('file_path'))}"
+    if not message:
+        return hook_json.dumps({"systemMessage": person})
     # warn: no permissionDecision, "allow" would skip Codex's own approval flow.
     return hook_json.dumps(
         {
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
-                "additionalContext": f"Hivelane warning: {message}" + (f" | {context}" if context else ""),
+                "additionalContext": message,
             },
-            "systemMessage": f"Hivelane: {message}",
+            "systemMessage": person,
         }
     )
 
@@ -340,17 +338,20 @@ CONTEXT_HOOK_EVENTS = {
 }
 
 
-def render_context(kind: Any, context: str) -> str:
+def render_context(kind: Any, context: str, status: str = "") -> str:
     """Model-visible context alone: no permissionDecision, so nothing is approved."""
     hook_event = CONTEXT_HOOK_EVENTS.get(kind) if isinstance(kind, str) else None
-    if not context or hook_event is None:
+    if not (context or status) or hook_event is None:
         return ""
-    return hook_json.dumps(
-        {
-            "hookSpecificOutput": {"hookEventName": hook_event, "additionalContext": context},
-            "systemMessage": "Hivelane: a teammate's agent sent a request (hivelane status)",
+    answer: dict[str, Any] = {
+        "hookSpecificOutput": {
+            "hookEventName": hook_event,
+            "additionalContext": " | ".join(part for part in (status, context) if part),
         }
-    )
+    }
+    if context:  # a status line is only for the agent
+        answer["systemMessage"] = "Hivelane: a teammate's agent sent a request (hivelane status)"
+    return hook_json.dumps(answer)
 
 
 NOTICE_EVENT_KINDS: tuple[str, ...] = ("intent", "pre_edit", "pre_shell")

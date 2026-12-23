@@ -382,9 +382,11 @@ class Exploration:
         conn: Any,
         mode: str,
         own_names: Iterable[str] = (),
+        note_chars: int = NOTE_MAX_CHARS,
     ) -> str:
         """Record one explore event (repo-relative paths, already filtered) and
-        return the note for the agent, or "". Memory only: safe on the hook path."""
+        return the note for the agent, or "". Memory only: safe on the hook path.
+        note_chars: the longest note this session may still get (0: none)."""
         if mode == "off" or not rels:
             return ""
         now = self._clock()
@@ -418,7 +420,7 @@ class Exploration:
             if stats_dirty:
                 self._mark_stats(conn, repo_id, mode)
         area = rels[0] if search else area_of(rels[0])
-        return self._note(state, session, agent, repo_id, root, area, conn, peers, own, stats, stats_key, now, wall, mode)
+        return self._note(state, session, agent, repo_id, root, area, conn, peers, own, stats, stats_key, now, wall, mode, note_chars)
 
     def note_edit(self, session: SessionKey, repo_id: str, rel: str) -> None:
         """An edit counts as working in its area (see the measurement)."""
@@ -533,8 +535,10 @@ class Exploration:
     def _note(
         self, state: SessionState, session: SessionKey, agent: str, repo_id: str, root: Optional[Path], area: str,
         conn: Any, peers: Optional[PeerExploration], own: set[str], stats: Stats, stats_key: tuple[int, str],
-        now: float, wall: float, mode: str,
+        now: float, wall: float, mode: str, note_chars: int,
     ) -> str:
+        if note_chars <= 0:
+            return ""
         if state.notes >= NOTE_MAX_PER_SESSION or now - state.last_note < NOTE_MIN_INTERVAL:
             return ""
         best: Optional[Peer] = None
@@ -552,7 +556,7 @@ class Exploration:
                 best, best_rank = peer, rank
         if best is None:
             return ""
-        note = _compose(best, area, wall)
+        note = _compose(best, area, wall, note_chars)
         key = (best.label, repo_id, best.summary[0] if best.summary else area)
         state.delivered[key] = best.summary[2] if best.summary else wall
         if len(state.delivered) > 512:
@@ -892,7 +896,7 @@ def build_report(
     )
 
 
-def _compose(peer: Peer, area: str, wall: float) -> str:
+def _compose(peer: Peer, area: str, wall: float, limit: int = NOTE_MAX_CHARS) -> str:
     """The note itself: who, how much, where, when, their summary. Teammate
     text is quoted as theirs and flattened (it reaches the model)."""
     where = shown_area(area)
@@ -913,5 +917,9 @@ def _compose(peer: Peer, area: str, wall: float) -> str:
     if peer.summary is not None:
         summary_area, text, _ = peer.summary
         parts.append(f"its summary of {shown_area(summary_area)}, in its own words: '{text}'")
-    note = "; ".join(parts) + ". Reuse what it found and skip re-reading files you do not need in full."
-    return clean_line(note.replace('"', "”"), NOTE_MAX_CHARS).replace("”", '"')
+    if limit < NOTE_MAX_CHARS:
+        # The agent has had the advice before, on this session's full notes.
+        note = "; ".join(parts) + "."
+    else:
+        note = "; ".join(parts) + ". Reuse what it found and skip re-reading files you do not need in full."
+    return clean_line(note.replace('"', "”"), min(limit, NOTE_MAX_CHARS)).replace("”", '"')

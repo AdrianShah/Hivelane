@@ -10,7 +10,7 @@ import pytest
 from hivelane import crypto
 from hivelane.adapters import base, claude_code
 from hivelane.daemon import RoomConnection, edit_symbols, write_symbols
-from hivelane.protocol import RoomSettings
+from hivelane.protocol import EditCheckRequest, RoomSettings
 
 PY = (
     "import os\n"
@@ -71,3 +71,15 @@ def test_a_safe_warning_does_not_tell_the_agent_to_stop() -> None:
     # A merge-conflict warning still asks the agent to coordinate.
     branch = {**ack, "scope": "branch", "reason": "sam edited a.py on branch x 2s ago, this will conflict at merge"}
     assert "check with them" in base.ack_message(branch, "warn", "a.py")
+
+
+def test_an_encrypted_room_never_sees_top_level_code_as_one_function() -> None:
+    if not crypto.available():
+        pytest.skip("needs the e2e extra (cryptography)")
+    key = crypto.derive("correct horse battery", "ROOM")
+    conn = RoomConnection("ROOM", "ada", settings=RoomSettings(e2e=True), e2e_key=key)
+    request = EditCheckRequest(request_id="r", file_path="a.py", symbols=["<module>", "f"], line_ranges=[(1, 2)])
+    assert conn._seal(request).symbols == [conn._hash("f")]
+    # Without lines the name is all the relay has, so it stays.
+    bare = request.model_copy(update={"line_ranges": []})
+    assert len(conn._seal(bare).symbols) == 2

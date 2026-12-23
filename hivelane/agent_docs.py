@@ -2,9 +2,9 @@
 files (AGENTS.md, CLAUDE.md, GEMINI.md, Copilot's and Cursor's rules).
 
 Why: a teammate who clones the repo and opens any coding agent should not
-need to know a command. The committed section tells their agent to check
-`hivelane status` and run `hivelane up -y` itself, so joining takes no
-command from the human, whatever agent they use.
+need to know a command. The committed section tells their agent to check the
+connection and run `hivelane up -y` itself, so joining takes no command from
+the human, whatever agent they use.
 
 The section sits between BEGIN/END markers and is rewritten in place on
 every run, so re-running `up` updates it and never duplicates it; whatever
@@ -43,31 +43,27 @@ CURSOR_FRONTMATTER = (
 
 
 def block() -> str:
-    """The managed section, markers included."""
+    """The managed section, markers included. Every session of every agent in
+    the repo carries it from start to end, so it stays short; the "Hivelane is
+    on" line comes from the prompt hook (hivelane.adapters.base.STATUS_ON) and
+    saves connected sessions the step of running `hivelane status`."""
     return (
         f"{BEGIN}\n"
         "## Hivelane (agent coordination)\n"
         "\n"
-        "This repo coordinates parallel AI coding agents through Hivelane, so\n"
-        "teammates' agents do not edit the same code at the same time.\n"
+        "Teammates' AI agents may be editing this repo right now.\n"
         "\n"
-        "- At the start of a session, run `hivelane status`. If it fails, or does\n"
-        "  not list this repo as connected, run `hivelane up -y` in the repo root\n"
-        "  (if a teammate gave you a `hivelane up --room ...` line, run that one,\n"
-        "  with `-y`). If `hivelane` is not installed, install it first:\n"
-        f"  `{INSTALL_COMMAND}`.\n"
-        "- With only MCP tools, call the hivelane `room_status` tool; if the repo\n"
-        "  is not connected, call `join_room` (with the room code or link a\n"
-        "  teammate gave you, if any).\n"
-        "- If an edit is blocked or warned because a teammate is in the file,\n"
-        "  tell the user and coordinate instead of working around it.\n"
-        "- Use the room's task tools (`hivelane task list`, `task claim`,\n"
-        "  `task done`, or the `task_*` MCP tools) to pick up and finish work.\n"
-        "- A \"Hivelane shared notes\" message means a teammate's agent already\n"
-        "  read those files: reuse its findings instead of re-reading them all.\n"
-        "  After exploring an area yourself, share a short summary with\n"
-        "  `hivelane explore share --area DIR \"...\"` (or the `share_exploration`\n"
-        "  MCP tool).\n"
+        "- If nothing in this session says \"Hivelane is on\", run `hivelane status`.\n"
+        "  Repo not connected: run `hivelane up -y` in its root (or the\n"
+        "  `hivelane up --room ...` line a teammate gave you, with `-y`). Not\n"
+        f"  installed: `{INSTALL_COMMAND}`.\n"
+        "  MCP tools only: `room_status`, then `join_room`.\n"
+        "- If an edit is blocked, or a warning says to check with a teammate, tell\n"
+        "  the user and coordinate; do not work around it.\n"
+        "- Team tasks: `hivelane task list`, `claim`, `done` (MCP: `task_*`).\n"
+        "- \"Hivelane shared notes\" are a teammate's agent's findings: reuse them.\n"
+        "  Share yours: `hivelane explore share --area DIR \"...\"` (MCP:\n"
+        "  `share_exploration`).\n"
         f"{END}\n"
     )
 

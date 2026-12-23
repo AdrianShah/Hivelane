@@ -80,6 +80,11 @@ class NormalizedEvent(BaseModel):
     # An explore event that is a search: its pattern (kept on this machine,
     # never sent). None for a plain read.
     search: Optional[str] = None
+    # pre_edit only, from a hook installed with time to wait (`--hold`). 0: an
+    # edit that has to wait in line will be asked about again. More than 0:
+    # that second question, answered once the file is free or after this many
+    # seconds. None: the answer is final (every other hook, older ones too).
+    hold: Optional[float] = None
 
     @field_validator(
         "session_id",
@@ -123,3 +128,10 @@ class EventAck(BaseModel):
     # agent's own context mechanism (additionalContext, agent_message), never
     # as a permission decision.
     context: str = ""
+    # On a session's first prompt: whether this repo is coordinated, so the
+    # agent need not spend a step on `hivelane status` (hivelane/agent_docs.py
+    # tells it to look for this line).
+    status: str = ""
+    # This session already heard about this teammate in this file, and it is
+    # still safe to go ahead: shown to the person, not to the agent again.
+    told: bool = False

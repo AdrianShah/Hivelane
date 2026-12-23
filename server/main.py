@@ -1774,8 +1774,13 @@ def _edit_check_reason(
     peers: list[FileTouch],
     now: float,
     scope: DecisionScope = "file",
+    *,
+    overlap: bool = False,
 ) -> str:
-    """One human-readable sentence about the peer that drove the decision."""
+    """One human-readable sentence about the peer that drove the decision.
+
+    overlap: a warn about the same function or lines (EditVerdict.overlap),
+    which must never read "safe to proceed": agents act on those words."""
     if decision == "allow" or not peers:
         return ""
     peer = peers[0]
@@ -1798,6 +1803,8 @@ def _edit_check_reason(
         names = ", ".join(peer.symbols[:3])
         if decision == "block":
             return f"{who} is editing {names} in {file_path} ({seconds}s ago)"
+        if overlap:
+            return f"{who} edited {names} in {file_path} {seconds}s ago, the same function you are editing"
         return (
             f"{who} is editing {names} in {file_path} ({seconds}s ago), "
             "different function, safe to proceed"
@@ -1805,6 +1812,8 @@ def _edit_check_reason(
     if scope == "lines":
         if decision == "block":
             return f"{who} is editing the same lines of {file_path} ({seconds}s ago)"
+        if overlap:
+            return f"{who} edited the same lines of {file_path} {seconds}s ago"
         return (
             f"{who} edited a different part of {file_path} {seconds}s ago, "
             "safe to proceed"
@@ -1885,7 +1894,7 @@ async def handle_edit_check(
         ):
             await room.broadcast(TaskUpdate(task=renewed), spectators_only=True)
     reason = outcome.reason or verdict.reason or _edit_check_reason(
-        decision, request.file_path, peers, now, scope
+        decision, request.file_path, peers, now, scope, overlap=verdict.overlap
     )
     suggestion = room.edit_suggestion(
         decision, user_id, request.repo_id, request.file_path, now, outcome.wait

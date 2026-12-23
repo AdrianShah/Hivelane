@@ -51,6 +51,12 @@ EXPLORE_MATCHER = "|".join(EXPLORE_TOOLS)
 
 PRE_TOOL_TIMEOUT = 5
 OTHER_TIMEOUT = 10
+# How long a blocked edit waits in the hook for its turn: longer than the
+# default 20 s block window, or an edit blocked right after a teammate's would
+# give up just before it is let through. And the timeout that goes with it. Claude Code lets the edit through when a hook times out, so the
+# timeout leaves room for the first check, the last one and a slow start.
+HOLD_SECONDS = 25
+HOLD_TIMEOUT = HOLD_SECONDS + 10
 
 HOOK_COMMAND = "hivelane hook claude-code"
 HOOK_MARKER = base.HOOK_MARKER
@@ -59,12 +65,24 @@ EVENT_FIELDS = base.EVENT_FIELDS
 DECISIONS = base.DECISIONS
 
 
-def hook_settings(command: str = HOOK_COMMAND) -> dict[str, list[dict[str, Any]]]:
+def hook_settings(command: str = HOOK_COMMAND, *, hold: bool = False) -> dict[str, list[dict[str, Any]]]:
     """The hooks block hivelane wants merged into a Claude Code settings.json.
+
+    hold: let a blocked edit wait for its turn inside the hook. The flag sits
+    in the command, not in some state file, so that it always comes with the
+    timeout it needs: Claude Code reads both from one entry, at one time.
 
     UserPromptSubmit has no matcher support, so the entry omits it. The
     subagent hooks need none either: every subagent type gets its own lane.
     """
+    edit_hook: dict[str, Any] = {"type": "command", "command": command, "timeout": PRE_TOOL_TIMEOUT}
+    if hold:
+        edit_hook = {
+            "type": "command",
+            "command": f"{command}{base.HOLD_FLAG}{HOLD_SECONDS}",
+            "timeout": HOLD_TIMEOUT,
+            "statusMessage": "Hivelane: checking who else is in this file",
+        }
     return {
         "UserPromptSubmit": [
             {"hooks": [{"type": "command", "command": command, "timeout": OTHER_TIMEOUT}]}
@@ -72,7 +90,7 @@ def hook_settings(command: str = HOOK_COMMAND) -> dict[str, list[dict[str, Any]]
         "PreToolUse": [
             {
                 "matcher": EDIT_MATCHER,
-                "hooks": [{"type": "command", "command": command, "timeout": PRE_TOOL_TIMEOUT}],
+                "hooks": [edit_hook],
             },
             {
                 "matcher": DELEGATE_MATCHER,
@@ -310,6 +328,26 @@ def normalize_payload(payload: dict[str, Any]) -> Optional[dict[str, Any]]:
     )
 
 
+def _shell_reads(payload: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """An `explore` event for a Bash command that reads or searches files,
+    before it runs, like Read and Grep: agents use `cat`, `sed -n` and `grep`
+    about as much as those tools."""
+    tool_input = payload.get("tool_input")
+    if (
+        payload.get("hook_event_name") != "PreToolUse"
+        or payload.get("tool_name") not in SHELL_TOOLS
+        or not isinstance(tool_input, dict)
+    ):
+        return None
+    event = base.shell_explore(
+        AGENT, str(payload.get("session_id") or ""), str(payload.get("cwd") or ""), tool_input.get("command"),
+        tool=payload["tool_name"], **_subagent(payload),
+    )
+    # `ls`, `find`: a listing tells a teammate nothing, and is not worth a
+    # round trip to the daemon.
+    return None if event is not None and event["search"] == "" else event
+
+
 def normalize(payload: dict[str, Any]) -> Optional[NormalizedEvent]:
     """Translate one hook stdin payload, or None if hivelane does not care."""
     from hivelane.events import NormalizedEvent
@@ -337,14 +375,14 @@ def render_ack(event: dict[str, Any], ack: Any) -> str:
     if kind == "explore":
         return render_note("PreToolUse", ack)
     if kind not in base.DECIDING_KINDS:
-        return render_context(kind, context)
+        return render_context(kind, context, base.ack_status(ack))
     decision = ack_decision(ack)
     if decision == "allow":
         return render_context(kind, context)
 
-    message = _ack_message(ack, decision, event.get("file_path"))
+    message = " | ".join(m for m in (base.agent_message(ack, decision, event.get("file_path")), context) if m)
     # What the person watching sees in the chat: a short card. The agent
-    # reads the full sentence (permissionDecisionReason / additionalContext).
+    # reads its own text (permissionDecisionReason / additionalContext).
     card = base.ack_card(ack, decision, event.get("file_path"))
 
     if decision == "block":
@@ -353,19 +391,21 @@ def render_ack(event: dict[str, Any], ack: Any) -> str:
                 "hookSpecificOutput": {
                     "hookEventName": "PreToolUse",
                     "permissionDecision": "deny",
-                    "permissionDecisionReason": f"Hivelane: {message}" + (f" | {context}" if context else ""),
+                    "permissionDecisionReason": message,
                 },
                 "systemMessage": card,
             }
         )
 
+    if not message:
+        return hook_json.dumps({"systemMessage": card})
     # warn: no permissionDecision, so Claude Code's normal permission flow still
     # applies, emitting "allow" here would silently auto-approve the edit.
     return hook_json.dumps(
         {
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
-                "additionalContext": f"Hivelane warning: {message}" + (f" | {context}" if context else ""),
+                "additionalContext": message,
             },
             "systemMessage": card,
         }
@@ -393,18 +433,21 @@ CONTEXT_HOOK_EVENTS = {
 }
 
 
-def render_context(kind: Any, context: str) -> str:
+def render_context(kind: Any, context: str, status: str = "") -> str:
     """Model-visible context alone (no permission decision, so the agent's
     own approval flow is untouched), plus a one-line notice for the person."""
     hook_event = CONTEXT_HOOK_EVENTS.get(kind) if isinstance(kind, str) else None
-    if not context or hook_event is None:
+    if not (context or status) or hook_event is None:
         return ""
-    return hook_json.dumps(
-        {
-            "hookSpecificOutput": {"hookEventName": hook_event, "additionalContext": context},
-            "systemMessage": f"{base.CARD_MARK}: a teammate's agent sent a request (hivelane status)",
+    answer: dict[str, Any] = {
+        "hookSpecificOutput": {
+            "hookEventName": hook_event,
+            "additionalContext": " | ".join(part for part in (status, context) if part),
         }
-    )
+    }
+    if context:  # a status line is only for the agent
+        answer["systemMessage"] = f"{base.CARD_MARK}: a teammate's agent sent a request (hivelane status)"
+    return hook_json.dumps(answer)
 
 
 def render_plan_ack(ack: Any, context: str = "") -> str:
@@ -464,14 +507,21 @@ class ClaudeCodeAdapter(base.JsonHooksAdapter):
     def hook_settings(self) -> dict[str, list[dict[str, Any]]]:
         return hook_settings(self.hook_command)
 
+    def settings_for(self, scope: str) -> dict[str, list[dict[str, Any]]]:
+        # Not in a project's settings: those can be committed, and a teammate's
+        # older hivelane does not know --hold and would check nothing at all.
+        return hook_settings(self.hook_command, hold=scope == base.USER_SCOPE)
+
     def normalize(self, payload: Any) -> list[dict[str, Any]]:
         if not isinstance(payload, dict):
             return []
         try:
             event = normalize_payload(payload)
+            reads = _shell_reads(payload)
         except Exception:  # noqa: BLE001 - fail open on any malformed payload
             return []
-        return [] if event is None else [event]
+        # The read goes first: on a tie its note is the answer rendered.
+        return [e for e in (reads, event) if e is not None]
 
     def render(self, event: dict[str, Any], ack: Any) -> base.HookOutput:
         try:

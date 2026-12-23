@@ -142,11 +142,13 @@ def test_unknown_agent_fails_open(monkeypatch: pytest.MonkeyPatch, tmp_path: Pat
 def test_cli_routes_every_adapter_to_the_fast_path(agent: str, monkeypatch: pytest.MonkeyPatch) -> None:
     from hivelane import cli
 
-    calls: list[tuple[str, int]] = []
-    monkeypatch.setattr(hook_fast, "run_agent", lambda a, p: calls.append((a, p)) or 0)
+    calls: list[tuple[str, int, float]] = []
+    monkeypatch.setattr(hook_fast, "run_agent", lambda a, p, hold: calls.append((a, p, hold)) or 0)
     monkeypatch.setattr(cli, "build_parser", lambda: pytest.fail("parser built on the hook path"))
     assert cli.main(["hook", agent, "--port", "4999"]) == 0
-    assert calls == [(agent, 4999)]
+    assert calls == [(agent, 4999, 0.0)]
+    assert cli.main(["hook", agent, "--hold", "20"]) == 0
+    assert calls[-1][2] == 20.0
     assert cli.main(["hook", agent, "--bogus"]) == 0  # bad flags fail open
 
 

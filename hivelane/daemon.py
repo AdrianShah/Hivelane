@@ -50,6 +50,7 @@ from hivelane import __version__, auth, crypto, desktop, gitinfo, redact, symbol
 from hivelane import ghost_merge
 from hivelane import pending as pending_work
 from hivelane import provenance
+from hivelane.adapters import base as adapter_base
 from hivelane.depgraph import DepTracker
 from hivelane.config import (
     DEFAULT_SHELL_EDITS,
@@ -69,6 +70,7 @@ from hivelane.outcome_book import OutcomeBook
 from hivelane.plan_tasks import PlanTasks
 from hivelane.shell_watch import ShellWatch
 from hivelane import exploration as explore_mod
+from hivelane.text_budget import TextBudget
 from hivelane.negotiate import NegotiationInbox
 from hivelane.protocol import (
     AGENT_KINDS,
@@ -225,6 +227,8 @@ NUDGE_TEXT_MAX = 280
 QUEUE_MEMORY = 256
 # One POST /wait holds at most this long; `hivelane wait` polls in slices.
 WAIT_SLICE_MAX = 30.0
+# How long "a teammate is elsewhere in this file" stays said (_mark_told).
+TOLD_SECONDS = 30 * 60.0
 _HASH_TOKEN = re.compile(r"h:[0-9a-f]{32}")
 
 # --- agent lanes -------------------------------------------------------------
@@ -288,6 +292,11 @@ _ALWAYS_WARN_BASENAMES = (
     "pyproject.toml",
     "requirements*.txt",
     "*.lock",
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "pnpm-lock.yaml",
+    "bun.lockb",
+    "go.sum",
     "go.mod",
     "Cargo.toml",
     "tsconfig*.json",
@@ -295,6 +304,19 @@ _ALWAYS_WARN_BASENAMES = (
     "Dockerfile",
     ".hivelane.toml",
 )
+
+
+def will_ask_again(event: NormalizedEvent, ack: EventAck) -> bool:
+    """The hook throws this ack away and asks again once it is its turn
+    (hook_fast.wait_turn), so nothing said only once may go out on it."""
+    return event.hold == 0 and adapter_base.can_wait_turn(ack.model_dump(include={"decision", "queue_position", "scope"}))
+
+
+def placed_symbols(names: Sequence[str]) -> list[str]:
+    """`names` without "<module>", for an e2e room's relay: it cannot read the
+    hashed name, so it would take all top-level code for one function. Without
+    it the relay compares line ranges, as it does itself in a plain room."""
+    return [name for name in names if name != "<module>"]
 
 
 def is_always_warn_file(file_path: str) -> bool:
@@ -1172,6 +1194,9 @@ class RoomConnection:
         # Where teammates' activity goes for a ghost merge (hivelane/ghost_merge.py):
         # called with (local repo id, opened activity_update).
         self.ghost_sink: Optional[Any] = None
+        # (session, subagent, repo_id, path key, teammate) -> when that session
+        # was last told about them in that file (_mark_told).
+        self._told: OrderedDict[tuple[str, str, str, str, str], float] = OrderedDict()
         # (repo_id, path key) -> a file_released not yet used: {"at", "sessions"}.
         self._released: OrderedDict[tuple[str, str], dict[str, Any]] = OrderedDict()
         # (repo_id, path key) -> the session that last edited it through us,
@@ -1390,6 +1415,8 @@ class RoomConnection:
                 # The relay cannot see this is a manifest/lockfile: give it
                 # nothing finer than the file to judge by.
                 names, ranges = [], []
+            elif ranges:
+                names = placed_symbols(names)
             return message.model_copy(
                 update={
                     "file_path": self._hash(rel),
@@ -1431,7 +1458,10 @@ class RoomConnection:
                 FileChange(
                     file_path=self._hash(change.file_path),
                     diff="",
-                    symbols=[] if warn_only else [self._hash(s) for s in change.symbols],
+                    symbols=[] if warn_only else [
+                        self._hash(s)
+                        for s in (placed_symbols(change.symbols) if change.line_ranges else change.symbols)
+                    ],
                     line_ranges=[] if warn_only else list(change.line_ranges),
                     version=change.version,
                 )
@@ -1590,9 +1620,15 @@ class RoomConnection:
                 event, rel, repo_id, branch=branch, same_chat=same_chat, siblings=siblings,
                 own_names=own_names, root=root, primary=binding.connection,
             )
+            if will_ask_again(event, ack):
+                return ack  # the notes go on the answer the agent will read
+            ack = self._mark_told(event, repo_id, rel, ack)
             for note in (
                 self._release_note(repo_id, rel, event.session_id, ack),
-                self.deps.note_for(rel, event.old_content, repo_id),
+                self.deps.note_for(
+                    rel, event.old_content, repo_id, session=f"{event.session_id}/{event.subagent_id or ''}",
+                    editing=lambda: edit_symbols(rel, event.old_content, event.edit_hints)[0],
+                ),
                 self._take_session_notes(event.session_id, repo_id),
             ):
                 if note:
@@ -1610,6 +1646,21 @@ class RoomConnection:
         return await self._handle_post_edit(
             event, rel, repo_id, binding.share_diffs, binding.redactor
         )
+
+    def _mark_told(self, event: NormalizedEvent, repo_id: str, rel: str, ack: EventAck) -> EventAck:
+        """A harmless warn the session already had (same teammate, same file,
+        not long ago) says nothing new: marked, so the agent is not told on
+        every edit. Where in the file the teammate is may have changed, but if
+        it comes near this agent's edit the answer is no longer harmless."""
+        if not ack.others or not adapter_base.is_safe(ack.model_dump(include={"decision", "scope", "reason"})):
+            return ack
+        key = (event.session_id, event.subagent_id or "", repo_id, rel, ack.others[0].user_id)
+        now = time.monotonic()
+        told = self._told.get(key)
+        if told is not None and now - told < TOLD_SECONDS:
+            return ack.model_copy(update={"told": True})
+        self._remember_bounded(self._told, key, now)
+        return ack
 
     def _handle_intent(
         self, event: NormalizedEvent, repo_id: str = "", redactor: Optional[redact.Redactor] = None
@@ -1692,6 +1743,8 @@ class RoomConnection:
         if event.old_content is not None:
             self._remember_old(event.session_id, rel, event.old_content)
 
+        if event.hold:
+            await self._wait_turn(rel, repo_id, min(event.hold, WAIT_SLICE_MAX))
         if not self.live:
             return EventAck(file_path=rel)
 
@@ -1978,6 +2031,31 @@ class RoomConnection:
         update["e2e"] = ""
         return task.model_copy(update=update)
 
+    async def _wait_turn(self, rel: str, repo_id: str, timeout: float) -> None:
+        """Wait until the relay releases a file we are in line for, at most
+        `timeout`. Quieter than wait_for_file: being blocked already put us in
+        line, and the holder is not told again by a file_request."""
+        key = (repo_id, rel)
+        released = self._released.get(key)
+        if key not in self._queued or (released is not None and time.time() - released["at"] <= RELEASE_GRACE):
+            return
+        future: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+        self._file_waiters.setdefault(key, []).append(future)
+        try:
+            await asyncio.wait_for(future, timeout=timeout)
+        except asyncio.TimeoutError:
+            # Still taken: the edit check that follows gives the answer.
+            pass
+        finally:
+            self._forget_file_waiter(key, future)
+
+    def _forget_file_waiter(self, key: tuple[str, str], future: "asyncio.Future[str]") -> None:
+        waiters = self._file_waiters.get(key)
+        if waiters is not None and future in waiters:
+            waiters.remove(future)
+            if not waiters:
+                del self._file_waiters[key]
+
     async def wait_for_file(self, rel: str, repo_id: str, timeout: float) -> dict[str, Any]:
         """One slice of `hivelane wait`: ask the relay for the file (it answers
         file_released when the file is, or becomes, ours to take) and wait up
@@ -2007,11 +2085,7 @@ class RoomConnection:
                 "queue_position": int(queued.get("position") or 0),
             }
         finally:
-            waiters = self._file_waiters.get(key)
-            if waiters is not None and future in waiters:
-                waiters.remove(future)
-                if not waiters:
-                    del self._file_waiters[key]
+            self._forget_file_waiter(key, future)
         return {**result, "free": True, "state": state}
 
     async def _handle_post_edit(
@@ -2774,6 +2848,7 @@ class RoomConnection:
                     str(change["diff"]),
                     at if isinstance(at, (int, float)) else None,
                     repo_id,
+                    [s for s in change.get("symbols") or [] if isinstance(s, str)],
                 )
 
     def _note_peers(self, event: dict[str, Any]) -> None:
@@ -3534,6 +3609,10 @@ class Daemon:
         # Repo routing beyond the cwd (agents started above their repo):
         # session_id -> repo root, intents waiting for one, nested lookups.
         self._session_roots: OrderedDict[str, Path] = OrderedDict()
+        # What our own text has cost each chat, which limits shared notes.
+        self.text_budget = TextBudget()
+        # Sessions already told that their repo is coordinated (_with_status).
+        self._status_told: OrderedDict[str, bool] = OrderedDict()
         self._pending_intents: OrderedDict[str, tuple[NormalizedEvent, float]] = OrderedDict()
         self._nested: dict[str, tuple[float, Optional[Path]]] = {}
         # Pending (unpushed) work: one scanner per repo root, the task that
@@ -3663,7 +3742,10 @@ class Daemon:
 
         @app.post("/events")
         async def events(event: NormalizedEvent) -> EventAck:
-            return await self.handle_event(event)
+            ack = await self.handle_event(event)
+            if not will_ask_again(event, ack):
+                self.text_budget.charge(event, ack)
+            return ack
 
         @app.post("/repos")
         async def add_repo(body: RepoRegistration, request: Request) -> dict[str, Any]:
@@ -4479,15 +4561,34 @@ class Daemon:
             )
             # Still applied: a relay older than same_chat ignores the lists,
             # and then only this ack (not the room's feed) reflects them.
-            ack = await self._with_pull_note(event, binding, self._family_ack(lane, ack))
+            ack = self._family_ack(lane, ack)
+            if will_ask_again(event, ack):
+                return ack
+            ack = await self._with_pull_note(event, binding, ack)
             return await self._with_negotiation(event, binding, conn, ack)
         ack = await conn.handle_event(event, binding, own_names=own_names)
+        if event.kind == "intent":
+            ack = self._with_status(event, binding.connection, ack)
         if event.kind == "post_edit":
             self._pending_soon()
             self.ghost.local_edit()
         elif event.kind == "pre_edit":
+            if will_ask_again(event, ack):
+                return ack
             ack = await self._with_pull_note(event, binding, ack)
         return await self._with_negotiation(event, binding, conn, ack)
+
+    def _with_status(self, event: NormalizedEvent, conn: RoomConnection, ack: EventAck) -> EventAck:
+        """ack plus one line saying that this repo is coordinated, on the
+        first prompt of each session."""
+        key = f"{event.agent}:{event.session_id}"
+        if not event.session_id or key in self._status_told:
+            return ack
+        _bounded_put(self._status_told, key, True, SESSION_ROOT_MEMORY)
+        status = f"{adapter_base.STATUS_ON} for this repo"
+        if not conn.live:
+            status += ", but its room is not connected yet; it keeps trying by itself, edits go through unchecked until then"
+        return ack.model_copy(update={"status": status})
 
     async def _with_negotiation(
         self, event: NormalizedEvent, binding: RepoBinding, conn: RoomConnection, ack: EventAck
@@ -4560,6 +4661,7 @@ class Daemon:
             conn=conn,
             mode=mode,
             own_names=self._own_names(conn),
+            note_chars=self.text_budget.note_chars((event.agent, event.session_id)),
         )
         return EventAck(context=note) if note else EventAck()
 
