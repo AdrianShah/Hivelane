@@ -2044,6 +2044,7 @@ class RoomConnection:
         try:
             await asyncio.wait_for(future, timeout=timeout)
         except asyncio.TimeoutError:
+            # Still taken: the edit check that follows gives the answer.
             pass
         finally:
             self._forget_file_waiter(key, future)

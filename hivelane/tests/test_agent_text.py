@@ -13,7 +13,7 @@ import pytest
 
 from hivelane import adapters
 from hivelane.adapters import base
-from hivelane.tests.test_daemon_multi_repo import event, isolated, make_repo  # noqa: F401
+from hivelane.tests.test_daemon_multi_repo import isolated, make_repo  # noqa: F401
 from hivelane.tests.test_daemon_queue import REL, QueueRelay, session_event, started
 
 SAFE: dict[str, Any] = {
