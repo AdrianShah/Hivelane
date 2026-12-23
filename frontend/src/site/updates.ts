@@ -17,6 +17,24 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    slug: 'cheaper-hooks',
+    date: '2026-12-22',
+    kind: 'changelog',
+    title: 'Fewer tokens, fewer needless blocks',
+    summary:
+      'Hivelane now costs your agents far fewer tokens, and its warnings and blocks are more accurate. Run hivelane up again to get the new Claude Code hook.',
+    items: [
+      'In Claude Code, a blocked edit waits up to 25 seconds for its turn and then goes through, instead of being refused and retried.',
+      'Agents are told once that the repo is connected, and get one short line for a harmless warning. You still see the details.',
+      "Shared notes get shorter, then stop, as Hivelane's estimated cost nears 5 cents in a session. Blocks and real warnings are not cut for cost.",
+      'A warning about the function a teammate just edited no longer says it is safe to proceed.',
+      'Edits to top-level code far apart in a file no longer block each other, and all common lockfiles are treated alike.',
+      'Changed Java and C# methods are noticed, and agents editing a class that extends the changed one are told.',
+      "Claude Code's cat, sed -n and grep now count as shared reads.",
+    ],
+    prs: [162],
+  },
+  {
     slug: 'security-fixes-dec',
     date: '2026-12-07',
     kind: 'changelog',
