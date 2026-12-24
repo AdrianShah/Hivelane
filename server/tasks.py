@@ -1,8 +1,8 @@
 """Room tasks: a shared task list that members claim under a lease.
 
 A member creates a task (a title, an optional body, the files it covers and
-the tasks it depends on). Anyone may claim a *ready* task: open, with every
-dependency done or cancelled. The claim is a lease: it lapses unless renewed,
+the tasks it depends on). Anyone may claim a *ready* task: open, not a draft,
+with every dependency finished (see below). The claim is a lease: it lapses unless renewed,
 explicitly or by the claimer's own edits to the task's files (see
 Room.queue_edit_check), and a lapsed task is open again. While a task is
 claimed its files are *reserved*: another member's edit_check on one of them
@@ -16,6 +16,11 @@ Agent-plan tasks (source "agent_plan") are the steps of a coding agent's own
 plan, which its daemon creates already claimed and keeps in step with the
 agent's todo list (hivelane/plan_tasks.py). They reserve their files only
 while `active` (the step the agent is on), and claim-next never offers them.
+
+A task with `landing` set ("push" or "pr") is finished for the tasks that
+depend on it only once it has also *landed*: its code is on the shared branch,
+so whoever starts next can pull it. The relay cannot see git; the finisher's
+daemon (or the creator) says so with `land`. With landing "" done is enough.
 
 A dashboard may create a task and cancel the ones it created (server/main.py
 decides who may send what). Its tasks carry a dashboard_tag; the secret key
@@ -39,9 +44,9 @@ from collections.abc import Iterable
 from typing import Optional
 
 try:
-    from .models import Task, TaskNote
+    from .models import Task, TaskLanding, TaskNote
 except ImportError:  # Render rootDir=server
-    from models import Task, TaskNote  # type: ignore[no-redef]
+    from models import Task, TaskLanding, TaskNote  # type: ignore[no-redef]
 
 # Open and claimed tasks per room.
 MAX_OPEN_TASKS = 200
@@ -100,6 +105,11 @@ def _may_change(task: Task, user_id: str) -> bool:
     return user_id == task.claimer or (not task.dashboard_tag and user_id == task.created_by)
 
 
+def _unlanded(task: Task) -> bool:
+    """Done, but its code is not on the shared branch yet."""
+    return task.status == "done" and bool(task.landing) and not task.landed
+
+
 class TaskBoard:
     def __init__(
         self,
@@ -141,13 +151,14 @@ class TaskBoard:
         ]
 
     def is_ready(self, task: Task) -> bool:
-        """Open, and nothing it depends on is still to do. A dependency that
-        is gone (pruned once closed) no longer holds anything up."""
-        if task.status != "open":
+        """Open, not a draft, and nothing it depends on is still to do or
+        still to land. A dependency that is gone (pruned once closed) no
+        longer holds anything up: _prune_closed keeps those that should."""
+        if task.status != "open" or task.draft:
             return False
         for dep in task.depends_on:
             other = self._tasks.get(dep)
-            if other is not None and other.status not in _CLOSED:
+            if other is not None and (other.status not in _CLOSED or _unlanded(other)):
                 return False
         return True
 
@@ -193,13 +204,21 @@ class TaskBoard:
         active: bool = False,
         suggested_for: str = "",
         dashboard_key: str = "",
+        check: str = "",
+        landing: TaskLanding = "",
+        claim_tag: str = "",
+        created_bound: bool = False,
     ) -> Task:
         """A new task; with claim, claimed by user_id at once (an agent's plan
-        step). dashboard_key: a dashboard created it (see the module doc)."""
+        step). dashboard_key: a dashboard created it (see the module doc).
+        created_bound: the relay vouches for user_id's name (the caller's own
+        finding, never something the client said)."""
         if not title.strip() and not e2e:
             raise TaskError("invalid")
         open_tasks = self.list()
-        if len(open_tasks) >= self.max_open:
+        # Finished tasks kept only until they land count too, or a room could
+        # hold ten of them for every open task.
+        if len(open_tasks) + len(self._awaited()) >= self.max_open:
             raise TaskError("limit")
         if dashboard_key and sum(1 for t in open_tasks if t.dashboard_tag) >= self.max_dashboard_open:
             raise TaskError("limit")
@@ -226,13 +245,16 @@ class TaskBoard:
             active=bool(active and claim),
             suggested_for=suggested_for,
             dashboard_tag=dashboard_tag(dashboard_key) if dashboard_key else "",
+            check=check,
+            landing=landing,
+            created_bound=created_bound and not dashboard_key,
         )
         self._next += 1
         self._tasks[task.task_id] = task
         if dashboard_key:
             self._dashboard_keys[task.task_id] = _digest(dashboard_key)
         if claim:
-            self._take(task, user_id, now, lease_seconds)
+            self._take(task, user_id, now, lease_seconds, claim_tag)
         return task
 
     def update(
@@ -247,11 +269,22 @@ class TaskBoard:
         e2e: str = "",
         active: Optional[bool] = None,
         lease_seconds: float = DEFAULT_LEASE_SECONDS,
+        check: str = "",
+        landing: TaskLanding = "",
+        author_bound: bool = False,
     ) -> Task:
-        """Replace what an open or claimed task says (title, body and files
-        together, as one e2e blob carries them) and, when active is given,
-        whether it is the step its claimer is on. The claimer's update also
-        renews its lease to lease_seconds."""
+        """Replace what an open or claimed task says (title, body, files and
+        check together, as one e2e blob carries them) and, when active is
+        given, whether it is the step its claimer is on. The claimer's update
+        also renews its lease to lease_seconds.
+
+        landing "" leaves it as it is: a client that does not know the field
+        must not unlock the tasks waiting for this one's code.
+
+        author_bound: the relay vouches for user_id's name. created_bound
+        says whose words these are, so it does not survive an edit by anyone
+        but the creator: a claimer could otherwise rewrite a trusted
+        teammate's task and release it."""
         task = self.get(task_id)
         if task.status in _CLOSED:
             raise TaskError("closed")
@@ -263,6 +296,10 @@ class TaskBoard:
         task.body = body
         task.files = list(dict.fromkeys(f for f in files if f))
         task.e2e = e2e
+        task.check = check
+        if landing:
+            task.landing = landing
+        task.created_bound = task.created_bound and author_bound and user_id == task.created_by
         if active is not None:
             task.active = bool(active) and task.status == "claimed"
         if task.status == "claimed" and task.claimer == user_id:
@@ -279,7 +316,12 @@ class TaskBoard:
         next_ready: bool = False,
         repo_id: str = "",
         lease_seconds: float = DEFAULT_LEASE_SECONDS,
+        claim_tag: str = "",
     ) -> Task:
+        """Take a ready task, or renew one user_id already holds. claim_tag
+        says which of its chats asks: a task held by one tagged chat is
+        "claimed" for another, so two chats of one person do not both build
+        it. A claim without a tag (a person at a shell) renews as ever."""
         if next_ready:
             task = self._next_ready(user_id, repo_id)
             if task is None:
@@ -287,12 +329,15 @@ class TaskBoard:
         else:
             task = self.get(task_id)
             if task.status == "claimed" and task.claimer == user_id:
+                if claim_tag and task.claim_tag and claim_tag != task.claim_tag:
+                    raise TaskError("claimed")
+                task.claim_tag = task.claim_tag or claim_tag
                 return self.renew(user_id, now, task_id=task.task_id, lease_seconds=lease_seconds)
             if task.status == "claimed":
                 raise TaskError("claimed")
             if not self.is_ready(task):
                 raise TaskError("not_ready")
-        self._take(task, user_id, now, lease_seconds)
+        self._take(task, user_id, now, lease_seconds, claim_tag)
         return task
 
     def renew(
@@ -308,9 +353,77 @@ class TaskBoard:
         self._reopen(task, now)
         return task
 
-    def done(self, user_id: str, now: float, *, task_id: str, text: str = "", e2e: str = "") -> Task:
+    def done(
+        self,
+        user_id: str,
+        now: float,
+        *,
+        task_id: str,
+        text: str = "",
+        e2e: str = "",
+        branch: str = "",
+        commit: str = "",
+        pr: Optional[int] = None,
+    ) -> Task:
         task = self._claimed_by(user_id, task_id)
+        _locate(task, branch, commit, pr)
         self._close(task, "done", user_id, now, text, e2e)
+        return task
+
+    def land(
+        self,
+        user_id: str,
+        now: float,
+        *,
+        task_id: str,
+        text: str = "",
+        e2e: str = "",
+        branch: str = "",
+        commit: str = "",
+        pr: Optional[int] = None,
+        landed: Optional[bool] = None,
+    ) -> Task:
+        """The finisher or the creator says where a done task's code is and,
+        when landed is given, whether it is on the shared branch (False takes
+        it back). A sealed blob is kept as a note, because it is what lets
+        members read the hashed branch and commit; repeating a report adds
+        nothing."""
+        task = self.get(task_id)
+        if not _may_change(task, user_id):
+            raise TaskError("not_owner")
+        if task.status == "cancelled":
+            raise TaskError("closed")
+        if task.status != "done":
+            raise TaskError("not_done")
+        changed = _locate(task, branch, commit, pr)
+        if landed is not None and landed != task.landed:
+            task.landed = landed
+            changed = True
+        if text.strip() or (e2e and (changed or not (branch or commit))):
+            self._add_note(task, TaskNote(user_id=user_id, text=text, timestamp=now, e2e=e2e))
+            changed = True
+        if changed:
+            task.updated_at = now
+            self._prune_closed()
+        return task
+
+    def link(
+        self, user_id: str, now: float, *, task_id: str, issue: Optional[int] = None, pr: Optional[int] = None
+    ) -> Task:
+        """Attach GitHub numbers (0 removes one). Any member may set the
+        issue: one member's machine mirrors everyone's tasks. The pull request
+        decides whether the work counts as landed, so only those who may
+        change the task may change it."""
+        task = self.get(task_id)
+        if issue is None and pr is None:
+            raise TaskError("invalid")
+        if pr is not None and pr != task.pr and not _may_change(task, user_id):
+            raise TaskError("not_owner")
+        if issue is not None:
+            task.issue = issue
+        if pr is not None:
+            task.pr = pr
+        task.updated_at = now
         return task
 
     def cancel(self, user_id: str, now: float, *, task_id: str, text: str = "", e2e: str = "") -> Task:
@@ -401,9 +514,12 @@ class TaskBoard:
                 return task
         return ready[0] if ready else None
 
-    def _take(self, task: Task, user_id: str, now: float, lease_seconds: float) -> None:
+    def _take(
+        self, task: Task, user_id: str, now: float, lease_seconds: float, claim_tag: str = ""
+    ) -> None:
         task.status = "claimed"
         task.claimer = user_id
+        task.claim_tag = claim_tag
         task.claimed_at = now
         task.updated_at = now
         self._set_lease(task, now, lease_seconds)
@@ -424,6 +540,7 @@ class TaskBoard:
         task.status = "open"
         task.active = False
         task.claimer = None
+        task.claim_tag = ""
         task.claimed_at = None
         task.lease_until = None
         task.updated_at = now
@@ -446,13 +563,41 @@ class TaskBoard:
         if len(task.notes) > self.max_notes:
             del task.notes[: len(task.notes) - self.max_notes]
 
+    def _awaited(self) -> set[str]:
+        """Done tasks an unfinished one still waits for, because they have
+        not landed."""
+        return {
+            dep
+            for task in self._tasks.values()
+            if task.status not in _CLOSED
+            for dep in task.depends_on
+            if (other := self._tasks.get(dep)) is not None and _unlanded(other)
+        }
+
     def _prune_closed(self) -> None:
         closed = sorted(
             (t for t in self._tasks.values() if t.status in _CLOSED), key=lambda t: t.updated_at
         )
-        for task in closed[: max(0, len(closed) - self.max_closed)]:
+        excess = closed[: max(0, len(closed) - self.max_closed)]
+        # A dependency that is gone counts as finished (is_ready), so one that
+        # is awaited stays past the cap until it lands.
+        awaited = self._awaited() if excess else set()
+        for task in excess:
+            if task.task_id in awaited:
+                continue
             del self._tasks[task.task_id]
             self._dashboard_keys.pop(task.task_id, None)
+
+
+def _locate(task: Task, branch: str, commit: str, pr: Optional[int]) -> bool:
+    """Record where the finished work is; what is not given stays. Whether
+    anything changed."""
+    before = (task.branch, task.commit, task.pr)
+    task.branch = branch or task.branch
+    task.commit = commit or task.commit
+    if pr is not None:
+        task.pr = pr
+    return (task.branch, task.commit, task.pr) != before
 
 
 def _clamp(lease_seconds: float) -> float:
