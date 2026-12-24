@@ -210,8 +210,8 @@ def project_root(raw: Optional[str]) -> Path:
     root = find_git_root()
     if root is None:
         raise ConfigError(
-            "not inside a git repository. Run this from your project's checkout, "
-            "or pass --root PATH to use a plain directory (then every teammate "
+            "not inside a git repository. Run this from your project's checkout "
+            "(`git init` first for a brand-new project), or pass --root PATH to use a plain directory (then every teammate "
             "must point --root at the same project)."
         )
     return root
@@ -566,6 +566,24 @@ def lookup_room_by_repo(relay: str, repo_key: str) -> Optional[str]:
     if not isinstance(room, str) or not room.strip():
         raise ConfigError(f"unexpected answer from {url}: room_id is not a string")
     return normalize_room(room)
+
+
+def bind_room_repo(relay: str, room: str, owner_token: str, repo_key: str) -> bool:
+    """Tell the relay which repo a room we own belongs to, so a teammate who
+    clones it and runs `hivelane up` is pointed at this room instead of
+    getting one of their own. Best-effort: the invite link works regardless."""
+    import httpx
+
+    try:
+        with http_client(timeout=3.0) as client:
+            response = client.post(
+                f"{http_origin(relay)}/rooms/{room}/repo",
+                json={"repo_key": repo_key},
+                headers={"X-Hivelane-Owner-Token": owner_token},
+            )
+    except (httpx.HTTPError, ConfigError):
+        return False
+    return response.status_code == 200
 
 
 def create_room_with_owner(
@@ -1192,8 +1210,7 @@ def _resolve_repo_room(
     if config.room:
         return cfg.canonical_room(config.room), config.relay
     if root is not None:
-        repo_id = repo_id_for_root(root)
-        remembered = cfg.remembered_room(repo_id) if repo_id else None
+        remembered = cfg.room_of_checkout(root, repo_id_for_root(root))
         if remembered is not None:
             return remembered
     return None, config.relay
@@ -1306,7 +1323,9 @@ def cmd_up(args: argparse.Namespace) -> int:
     repo_id, lookup_key_raw = repo_lookup_key_for(root)
     lookup_key = None if getattr(args, "no_repo_lookup", False) else lookup_key_raw
     try:
-        remembered = cfg.remembered_room(repo_id) if repo_id else None
+        remembered = cfg.room_of_checkout(root, repo_id)
+        # Known only by the checkout: the repo got its identity after it joined.
+        new_identity = remembered is not None and bool(repo_id) and cfg.remembered_room(repo_id) is None
     except cfg.ConfigFileError as exc:
         raise ConfigError(str(exc)) from None
     existing_file = cfg.canonical_room(config.room) if config.room else None
@@ -1343,6 +1362,10 @@ def cmd_up(args: argparse.Namespace) -> int:
             effective_relay = remembered_relay
             check_transport(effective_relay, insecure)
         say(f"  {mark('ok')} joining remembered room {room} on {effective_relay}")
+        owner = config.owner_token(room, relay=effective_relay)
+        if new_identity and lookup_key is not None and owner:
+            if bind_room_repo(effective_relay, room, owner, lookup_key):
+                say(f"  {mark('ok')} room {room} now goes with this repo's new identity")
     else:
         looked_up = lookup_room_by_repo(effective_relay, lookup_key) if lookup_key is not None else None
         if looked_up is not None:
@@ -1458,11 +1481,10 @@ def cmd_up(args: argparse.Namespace) -> int:
         except cfg.ConfigFileError as exc:
             raise ConfigError(str(exc)) from None
 
-    if repo_id:
-        try:
-            cfg.remember_room(repo_id, room, config.relay)
-        except cfg.ConfigFileError as exc:
-            raise ConfigError(str(exc)) from None
+    try:
+        cfg.remember_checkout(root, repo_id, room, config.relay)
+    except cfg.ConfigFileError as exc:
+        raise ConfigError(str(exc)) from None
 
     return _connect_and_finish(args, root, port, config, name, name_source, svc, via_repo_lookup=from_lookup)
 
@@ -1667,11 +1689,10 @@ def cmd_join(args: argparse.Namespace) -> int:
         ensure_room_key(config, room, may_generate=False)
 
     repo_id = repo_id_for_root(root)
-    if repo_id:
-        try:
-            cfg.remember_room(repo_id, room, config.relay)
-        except cfg.ConfigFileError as exc:
-            raise ConfigError(str(exc)) from None
+    try:
+        cfg.remember_checkout(root, repo_id, room, config.relay)
+    except cfg.ConfigFileError as exc:
+        raise ConfigError(str(exc)) from None
 
     return _connect_and_finish(args, root, port, config, name, name_source, svc)
 
@@ -1865,7 +1886,7 @@ def cmd_leave(args: argparse.Namespace) -> int:
     if args.forget:
         repo_id = repo_id_for_root(root)
         try:
-            forgot_personal = cfg.forget_room(repo_id) if repo_id else False
+            forgot_personal = cfg.forget_checkout(root, repo_id)
         except cfg.ConfigFileError as exc:
             raise ConfigError(str(exc)) from None
         project = cfg.find_project_config(root)
@@ -2328,7 +2349,7 @@ def run_doctor_checks(root_arg: Optional[str], port: int) -> list[Check]:
     if project is None:
         if root is not None:
             try:
-                remembered = cfg.remembered_room(repo_id_for_root(root))
+                remembered = cfg.room_of_checkout(root, repo_id_for_root(root))
             except cfg.ConfigFileError as exc:
                 checks.append(Check(f"{cfg.PROJECT_FILE} valid", "fail", str(exc), f"fix {cfg.personal_config_path()}, then run `hivelane up`"))
                 remembered = None

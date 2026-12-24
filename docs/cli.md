@@ -69,7 +69,9 @@ through the background daemon. Safe to re-run.
    is a symlink, or leads outside the checkout, is never written through, and
    `up` says so instead.
 2. **Room**: `--room`, else `.hivelane.toml` (when present), else the room
-   remembered for this repo on this machine (`~/.hivelane/config.toml`), else an
+   remembered for this repo on this machine (`~/.hivelane/config.toml`; a
+   brand-new repo keeps its room through its first commit and when you add an
+   origin), else an
    automatic lookup on the relay by hashed repository identity
    (`GET /rooms/by-repo/<key>`), else a new room created on the relay
    (automatically bound to that repo lookup key unless `--no-repo-lookup` is

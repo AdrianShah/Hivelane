@@ -59,7 +59,7 @@ from hivelane.config import (
     ConfigFileError,
     HivelaneConfig,
     load_config,
-    remembered_room,
+    room_of_checkout,
     room_key_env_name,
     transport_problem,
     unconfirmed_project_optouts,
@@ -784,7 +784,7 @@ def discover_repo(cwd: str) -> Optional[tuple[HivelaneConfig, str]]:
         if git_root is None:
             return None
         repo_id = repo_id_for(git_root)
-        remembered = remembered_room(repo_id) if repo_id else None
+        remembered = room_of_checkout(git_root, repo_id)
         if remembered is None:
             return None
         rem_room, rem_relay = remembered
