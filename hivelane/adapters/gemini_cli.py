@@ -28,6 +28,19 @@ say, and what this module relies on:
   such a file but refuses to rewrite it, printing the entries to add by hand.
 - AfterTool with `tool_response.error` set (a failed `replace`) is not an
   edit and posts nothing.
+- AfterAgent (`prompt`, `prompt_response`, `stop_hook_active`) fires once per
+  turn, after the final response, and becomes `turn_end`
+  (https://geminicli.com/docs/hooks/reference/, fetched 2026-12-24). Exit 0
+  with `{"decision": "deny", "reason": ...}` sends the reason to the agent "as
+  a new prompt"; `deny` here rejects the end of the turn, it is no permission
+  answer. `continue: false` and `clearContext` are never used: the first ends
+  the session, the second wipes the person's conversation.
+- Read from Gemini CLI's source the same day (packages/core/src/core/client.ts
+  and hooks/hookRunner.ts), not promised by the docs: AfterAgent carries no
+  word on how the turn ended. A cancelled turn normally never gets here, but
+  one that failed does, with "[no response text]" when the model said nothing.
+  And a continued turn fires BeforeAgent again with our reason as its
+  `prompt`, which is why CONTINUE_PREFIX exists.
 
 Hence: can_block True, has_intent True, has_post_edit True.
 """
@@ -61,14 +74,35 @@ EXPLORE_MATCHER = "^(" + "|".join(EXPLORE_TOOLS) + ")$"
 PRE_TOOL_TIMEOUT_MS = 5000
 OTHER_TIMEOUT_MS = 10000
 
+# Whether an install adds the end-of-turn hook. Always, so that turning
+# autopilot on or off never has to rewrite the agent's settings; while it is
+# off the hook costs one daemon round trip after the agent has finished, and
+# prints nothing. False makes it opt-in: pass turn_end=True to hook_settings.
+TURN_END_HOOK = True
+# How long the end-of-turn hook may wait for work (`--hold`, in seconds), and
+# the timeout installed with it, which leaves room for a slow start.
+TURN_HOLD_SECONDS = 25
+TURN_HOLD_TIMEOUT_MS = (TURN_HOLD_SECONDS + 10) * 1000
 
-def hook_settings(command: str = HOOK_COMMAND) -> dict[str, list[dict[str, Any]]]:
-    """The hooks block hivelane merges into `.gemini/settings.json`."""
+# Starts every continuation, so that the BeforeAgent it causes can be told
+# from a prompt the person typed (`stop_active` on the intent).
+CONTINUE_PREFIX = "Hivelane autopilot: "
+# What Gemini CLI reports for a turn in which the model said nothing.
+NO_RESPONSE = "[no response text]"
+
+
+def hook_settings(
+    command: str = HOOK_COMMAND, *, hold: bool = False, turn_end: bool = TURN_END_HOOK
+) -> dict[str, list[dict[str, Any]]]:
+    """The hooks block hivelane merges into `.gemini/settings.json`.
+
+    hold: let the end-of-turn hook wait for work. The flag sits in the
+    command so that it always comes with the timeout it needs."""
 
     def entry(timeout: int) -> dict[str, Any]:
         return {"type": "command", "name": "hivelane", "command": command, "timeout": timeout}
 
-    return {
+    settings: dict[str, list[dict[str, Any]]] = {
         "BeforeAgent": [{"hooks": [entry(OTHER_TIMEOUT_MS)]}],
         "BeforeTool": [
             {"matcher": EDIT_MATCHER, "hooks": [entry(PRE_TOOL_TIMEOUT_MS)]},
@@ -80,6 +114,12 @@ def hook_settings(command: str = HOOK_COMMAND) -> dict[str, list[dict[str, Any]]
             {"matcher": EXPLORE_MATCHER, "hooks": [entry(PRE_TOOL_TIMEOUT_MS)]},
         ],
     }
+    if turn_end:
+        stop = entry(TURN_HOLD_TIMEOUT_MS if hold else OTHER_TIMEOUT_MS)
+        if hold:
+            stop["command"] = f"{command}{base.HOLD_FLAG}{TURN_HOLD_SECONDS}"
+        settings["AfterAgent"] = [{"hooks": [stop]}]
+    return settings
 
 
 def _explore_event(session_id: str, cwd: str, tool: Any, tool_input: Any, response: Any) -> Any:
@@ -102,6 +142,19 @@ def _explore_event(session_id: str, cwd: str, tool: Any, tool_input: Any, respon
     )
 
 
+def _turn_end(payload: dict[str, Any], session_id: str, cwd: str) -> list[dict[str, Any]]:
+    """The turn_end event, or [] for a turn that did not finish with an
+    answer: a failed or cut-off turn is the person's to look at, and must not
+    be sent back to work."""
+    response = payload.get("prompt_response")
+    if not isinstance(response, str) or not response.strip() or response.strip() == NO_RESPONSE:
+        return []
+    # Anything but a plain false counts as already continuing: the careful
+    # reading, since that is what limits a loop.
+    return [base.make_event(AGENT, "turn_end", session_id, cwd,
+                            stop_active=payload.get("stop_hook_active") is not False)]
+
+
 def normalize_payload(payload: Any) -> list[dict[str, Any]]:
     if not isinstance(payload, dict):
         return []
@@ -113,7 +166,11 @@ def normalize_payload(payload: Any) -> list[dict[str, Any]]:
         prompt = payload.get("prompt")
         if not isinstance(prompt, str) or not prompt.strip():
             return []
-        return [base.make_event(AGENT, "intent", session_id, cwd, prompt=prompt)]
+        ours = True if prompt.startswith(CONTINUE_PREFIX) else None
+        return [base.make_event(AGENT, "intent", session_id, cwd, prompt=prompt, stop_active=ours)]
+
+    if event_name == "AfterAgent":
+        return _turn_end(payload, session_id, cwd)
 
     if event_name not in ("BeforeTool", "AfterTool"):
         return []
@@ -171,7 +228,19 @@ def render_context(kind: Any, context: str, status: str = "") -> str:
     return hook_json.dumps(answer)
 
 
+def render_continue(ack: Any) -> str:
+    """A turn_end answer: the next prompt, or "" to let the agent stop."""
+    text = base.ack_continue(ack).strip()
+    if not text:
+        return ""
+    if not text.startswith(CONTINUE_PREFIX):
+        text = CONTINUE_PREFIX + text
+    return hook_json.dumps({"decision": "deny", "reason": text})
+
+
 def render_ack(event: dict[str, Any], ack: Any) -> str:
+    if event.get("kind") == "turn_end":
+        return render_continue(ack)
     if event.get("kind") == "explore":
         note = base.context_note(ack)
         if not note:
@@ -204,6 +273,11 @@ class GeminiCliAdapter(base.JsonHooksAdapter):
 
     def hook_settings(self) -> dict[str, list[dict[str, Any]]]:
         return hook_settings(self.hook_command)
+
+    def settings_for(self, scope: str) -> dict[str, list[dict[str, Any]]]:
+        # Not in a project's settings: those can be committed, and a
+        # teammate's older hivelane does not know --hold.
+        return hook_settings(self.hook_command, hold=scope == base.USER_SCOPE)
 
     def normalize(self, payload: Any) -> list[dict[str, Any]]:
         try:
