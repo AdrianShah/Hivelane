@@ -21,6 +21,7 @@
     "nudge": "#/$defs/Nudge",
     "pending_changes": "#/$defs/PendingChanges",
     "negotiate": "#/$defs/NegotiateRequest",
+    "brief": "#/$defs/BriefRequest",
     "invite_rotate": "#/$defs/InviteRotate",
     "member_revoke": "#/$defs/MemberRevoke",
     "member_update": "#/$defs/MemberUpdate",
@@ -64,7 +65,9 @@
     "outcome_ledger_update": "#/$defs/OutcomeLedgerUpdate",
     "exploration_update": "#/$defs/ExplorationUpdate",
     "negotiate_reply": "#/$defs/NegotiateReply",
-    "negotiation_update": "#/$defs/NegotiationUpdate"
+    "negotiation_update": "#/$defs/NegotiationUpdate",
+    "brief_reply": "#/$defs/BriefReply",
+    "brief_update": "#/$defs/BriefUpdate"
   },
   "oneOf": [
     {
@@ -114,6 +117,9 @@
     },
     {
       "$ref": "#/$defs/NegotiateRequest"
+    },
+    {
+      "$ref": "#/$defs/BriefRequest"
     },
     {
       "$ref": "#/$defs/InviteRotate"
@@ -240,6 +246,12 @@
     },
     {
       "$ref": "#/$defs/NegotiationUpdate"
+    },
+    {
+      "$ref": "#/$defs/BriefReply"
+    },
+    {
+      "$ref": "#/$defs/BriefUpdate"
     }
   ],
   "$defs": {
@@ -419,6 +431,247 @@
         "changes"
       ],
       "title": "ActivityUpdate",
+      "type": "object"
+    },
+    "Brief": {
+      "properties": {
+        "rev": {
+          "default": 0,
+          "title": "Rev",
+          "type": "integer"
+        },
+        "state": {
+          "default": "draft",
+          "enum": [
+            "draft",
+            "live",
+            "paused"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "repo_id": {
+          "default": "",
+          "maxLength": 64,
+          "title": "Repo Id",
+          "type": "string"
+        },
+        "title": {
+          "default": "",
+          "title": "Title",
+          "type": "string"
+        },
+        "goal": {
+          "default": "",
+          "title": "Goal",
+          "type": "string"
+        },
+        "stack": {
+          "default": "",
+          "title": "Stack",
+          "type": "string"
+        },
+        "constraints": {
+          "default": "",
+          "title": "Constraints",
+          "type": "string"
+        },
+        "out_of_scope": {
+          "default": "",
+          "title": "Out Of Scope",
+          "type": "string"
+        },
+        "contracts": {
+          "default": "",
+          "title": "Contracts",
+          "type": "string"
+        },
+        "landing": {
+          "default": "",
+          "enum": [
+            "",
+            "push",
+            "pr"
+          ],
+          "title": "Landing",
+          "type": "string"
+        },
+        "author": {
+          "default": "",
+          "title": "Author",
+          "type": "string"
+        },
+        "author_bound": {
+          "default": false,
+          "title": "Author Bound",
+          "type": "boolean"
+        },
+        "updated_at": {
+          "default": 0,
+          "title": "Updated At",
+          "type": "number"
+        },
+        "started_at": {
+          "default": 0,
+          "title": "Started At",
+          "type": "number"
+        },
+        "e2e": {
+          "default": "",
+          "maxLength": 262144,
+          "title": "E2E",
+          "type": "string"
+        }
+      },
+      "title": "Brief",
+      "type": "object"
+    },
+    "BriefReply": {
+      "properties": {
+        "type": {
+          "const": "brief_reply",
+          "default": "brief_reply",
+          "title": "Type",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "ok": {
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "reason": {
+          "default": "",
+          "title": "Reason",
+          "type": "string"
+        },
+        "brief": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Brief"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "tasks": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Task"
+          },
+          "title": "Tasks",
+          "type": "array"
+        }
+      },
+      "required": [
+        "request_id",
+        "ok"
+      ],
+      "title": "BriefReply",
+      "type": "object"
+    },
+    "BriefRequest": {
+      "description": "One operation on the room's brief. Every request gets exactly one\nbrief_reply with the same request_id. publish is all or nothing.",
+      "properties": {
+        "type": {
+          "const": "brief",
+          "default": "brief",
+          "title": "Type",
+          "type": "string"
+        },
+        "request_id": {
+          "maxLength": 128,
+          "title": "Request Id",
+          "type": "string"
+        },
+        "op": {
+          "enum": [
+            "get",
+            "publish",
+            "start",
+            "pause",
+            "resume",
+            "restore",
+            "clear"
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "repo_id": {
+          "default": "",
+          "maxLength": 64,
+          "title": "Repo Id",
+          "type": "string"
+        },
+        "base_rev": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Base Rev",
+          "type": "integer"
+        },
+        "brief": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Brief"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "tasks": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PlanTask"
+          },
+          "maxItems": 60,
+          "title": "Tasks",
+          "type": "array"
+        },
+        "snapshot": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Task"
+          },
+          "maxItems": 250,
+          "title": "Snapshot",
+          "type": "array"
+        }
+      },
+      "required": [
+        "request_id",
+        "op"
+      ],
+      "title": "BriefRequest",
+      "type": "object"
+    },
+    "BriefUpdate": {
+      "description": "The room's brief changed (None: cleared). Members and dashboards.",
+      "properties": {
+        "type": {
+          "const": "brief_update",
+          "default": "brief_update",
+          "title": "Type",
+          "type": "string"
+        },
+        "brief": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Brief"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "BriefUpdate",
       "type": "object"
     },
     "ConflictAlert": {
@@ -620,6 +873,15 @@
           "maxLength": 64,
           "title": "Base Version",
           "type": "string"
+        },
+        "area_hashes": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "title": "Area Hashes",
+          "type": "array"
         }
       },
       "required": [
@@ -3158,6 +3420,72 @@
       "title": "PlanMessage",
       "type": "object"
     },
+    "PlanTask": {
+      "description": "A task as published with a brief. depends_on names other tasks of the\nsame publish by their key; the relay turns keys into task ids.",
+      "properties": {
+        "key": {
+          "maxLength": 32,
+          "title": "Key",
+          "type": "string"
+        },
+        "title": {
+          "default": "",
+          "title": "Title",
+          "type": "string"
+        },
+        "body": {
+          "default": "",
+          "title": "Body",
+          "type": "string"
+        },
+        "files": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Files",
+          "type": "array"
+        },
+        "areas": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Areas",
+          "type": "array"
+        },
+        "depends_on": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Depends On",
+          "type": "array"
+        },
+        "suggested_for": {
+          "default": "",
+          "maxLength": 64,
+          "title": "Suggested For",
+          "type": "string"
+        },
+        "check": {
+          "default": "",
+          "title": "Check",
+          "type": "string"
+        },
+        "e2e": {
+          "default": "",
+          "maxLength": 262144,
+          "title": "E2E",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "title": "PlanTask",
+      "type": "object"
+    },
     "PlanUpdate": {
       "properties": {
         "type": {
@@ -3716,6 +4044,74 @@
           "default": "",
           "title": "Dashboard Tag",
           "type": "string"
+        },
+        "areas": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Areas",
+          "type": "array"
+        },
+        "check": {
+          "default": "",
+          "title": "Check",
+          "type": "string"
+        },
+        "plan_rev": {
+          "default": 0,
+          "title": "Plan Rev",
+          "type": "integer"
+        },
+        "draft": {
+          "default": false,
+          "title": "Draft",
+          "type": "boolean"
+        },
+        "landing": {
+          "default": "",
+          "enum": [
+            "",
+            "push",
+            "pr"
+          ],
+          "title": "Landing",
+          "type": "string"
+        },
+        "landed": {
+          "default": false,
+          "title": "Landed",
+          "type": "boolean"
+        },
+        "branch": {
+          "default": "",
+          "title": "Branch",
+          "type": "string"
+        },
+        "commit": {
+          "default": "",
+          "title": "Commit",
+          "type": "string"
+        },
+        "pr": {
+          "default": 0,
+          "title": "Pr",
+          "type": "integer"
+        },
+        "issue": {
+          "default": 0,
+          "title": "Issue",
+          "type": "integer"
+        },
+        "created_bound": {
+          "default": false,
+          "title": "Created Bound",
+          "type": "boolean"
+        },
+        "claim_tag": {
+          "default": "",
+          "title": "Claim Tag",
+          "type": "string"
         }
       },
       "required": [
@@ -3838,7 +4234,9 @@
             "release",
             "cancel",
             "list",
-            "update"
+            "update",
+            "land",
+            "link"
           ],
           "title": "Op",
           "type": "string"
@@ -3957,6 +4355,83 @@
           "default": "",
           "maxLength": 128,
           "title": "Dashboard Key",
+          "type": "string"
+        },
+        "areas": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Areas",
+          "type": "array"
+        },
+        "check": {
+          "default": "",
+          "title": "Check",
+          "type": "string"
+        },
+        "landing": {
+          "default": "",
+          "enum": [
+            "",
+            "push",
+            "pr"
+          ],
+          "title": "Landing",
+          "type": "string"
+        },
+        "branch": {
+          "default": "",
+          "title": "Branch",
+          "type": "string"
+        },
+        "commit": {
+          "default": "",
+          "title": "Commit",
+          "type": "string"
+        },
+        "pr": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pr"
+        },
+        "landed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Landed"
+        },
+        "issue": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Issue"
+        },
+        "claim_tag": {
+          "default": "",
+          "maxLength": 64,
+          "title": "Claim Tag",
           "type": "string"
         }
       },

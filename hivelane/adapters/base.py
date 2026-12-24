@@ -82,6 +82,8 @@ EVENT_FIELDS: tuple[str, ...] = (
     # explore events (reads / searches, hivelane/exploration.py): a search's
     # pattern; None for a plain read.
     "search", "hold",
+    # turn_end (hivelane/autopilot.py): already continuing from a stop hook.
+    "stop_active",
 )
 
 # The only event kinds whose ack may decide anything: an agent's edit tool,

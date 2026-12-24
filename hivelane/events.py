@@ -22,9 +22,11 @@ from hivelane.protocol import AgentKind, Decision, PeerTouch
 # explore: an agent reading a file or searching (Read / Grep / Glob and
 # friends; hivelane/exploration.py): file_path (and files) name what was read,
 # or the search's scope when `search` is set.
+# turn_end: the agent finished its turn and is about to go idle
+# (hivelane/autopilot.py); `hold` says how long the hook can wait for an answer.
 EventKind = Literal[
     "intent", "pre_edit", "post_edit", "plan", "delegate", "subagent_start", "subagent_stop",
-    "pre_shell", "post_shell", "explore",
+    "pre_shell", "post_shell", "explore", "turn_end",
 ]
 
 
@@ -85,6 +87,8 @@ class NormalizedEvent(BaseModel):
     # that second question, answered once the file is free or after this many
     # seconds. None: the answer is final (every other hook, older ones too).
     hold: Optional[float] = None
+    # turn_end: the agent is already running on because a hook told it to.
+    stop_active: Optional[bool] = None
 
     @field_validator(
         "session_id",
@@ -135,3 +139,6 @@ class EventAck(BaseModel):
     # This session already heard about this teammate in this file, and it is
     # still safe to go ahead: shown to the person, not to the agent again.
     told: bool = False
+    # turn_end only: what the agent should do next instead of going idle. "":
+    # let it stop. Never a permission decision.
+    continue_with: str = ""
