@@ -5,8 +5,11 @@ lets the agent stop."""
 
 from __future__ import annotations
 
+import ast
 import io
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -17,6 +20,8 @@ from hivelane import adapters, detect, hook_fast
 from hivelane.adapters import base, cursor, gemini_cli
 from hivelane.events import EventAck
 from hivelane.tests.test_adapter_conformance import load_fixture
+from hivelane.tests.test_adapter_hook_path import PROBE
+from hivelane.tests.test_hook_fast import HEAVY, SLOW_STDLIB, stub_daemon  # noqa: F401
 
 GO = EventAck(continue_with="build the login page").model_dump()
 STOP_ACKS: list[Any] = [
@@ -30,7 +35,7 @@ CONTINUED = {
     "cursor": {"followup_message": "Hivelane autopilot: build the login page"},
 }
 STOP_EVENT = {"gemini-cli": "AfterAgent", "cursor": "stop"}
-AGENTS = [a for a in STOP_EVENT if STOP_EVENT[a] in adapters.load(a).hook_settings()]
+AGENTS = list(STOP_EVENT)
 
 
 @pytest.fixture
@@ -122,6 +127,51 @@ def test_gemini_unclear_retry_flag_counts_as_continuing(flag: Any, active: bool,
     assert event["stop_active"] is active
 
 
+@pytest.mark.parametrize("change", [
+    {"status": "aborted"}, {"status": "error"}, {"status": "Completed"}, {"status": None}, {"status": ["completed"]},
+    {"loop_count": None}, {"loop_count": "0"}, {"loop_count": True}, {"loop_count": -1},
+])
+def test_cursor_only_a_plainly_completed_turn_continues(change: dict[str, Any], run: Any, tmp_path: Path) -> None:
+    """An interrupted agent must never be started again: the daemon is not
+    even asked, so no task can be claimed for it either."""
+    payload, _ = load_fixture("cursor", "turn_end", tmp_path)
+    assert run("cursor", {**payload, **change}, GO) == ("", [])
+
+
+@pytest.mark.parametrize("missing", ["status", "loop_count"])
+def test_cursor_stop_without_its_fields_is_left_alone(missing: str, run: Any, tmp_path: Path) -> None:
+    payload, _ = load_fixture("cursor", "turn_end", tmp_path)
+    del payload[missing]
+    assert run("cursor", payload, GO) == ("", [])
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+@pytest.mark.parametrize("ack", [GO, EventAck().model_dump()])
+def test_the_real_hook_process_stays_light(
+    agent: str, ack: dict[str, Any], stub_daemon: tuple[int, dict[str, Any]], tmp_path: Path  # noqa: F811
+) -> None:
+    """The whole command against a stub daemon: the right output, and none of
+    the imports the hook path has no budget for."""
+    port, state = stub_daemon
+    state["ack"], state["proof_token"] = ack, "t" * 43
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "token").write_text("t" * 43, encoding="ascii")
+    payload, _ = load_fixture(agent, "turn_end", tmp_path)
+    result = subprocess.run(
+        [sys.executable, "-c", PROBE, agent], input=json.dumps(payload).encode(), capture_output=True, timeout=30,
+        env=dict(os.environ, HIVELANE_PORT=str(port), HIVELANE_HOME=str(home)),
+    )
+    stderr = result.stderr.decode(errors="replace")
+    assert result.returncode == 0 and "CODE=0" in stderr, stderr
+    assert [e["kind"] for e in state["events"]] == ["turn_end"]
+    out = result.stdout.decode()
+    assert json.loads(out) == CONTINUED[agent] if ack is GO else out == ""
+    line = next(x for x in stderr.splitlines() if x.startswith("LOADED="))
+    roots = {name.split(".")[0] for name in ast.literal_eval(line.removeprefix("LOADED="))}
+    assert not roots & (HEAVY | SLOW_STDLIB)
+
+
 # --- installing it --------------------------------------------------------------------
 
 
@@ -199,3 +249,19 @@ def test_the_hook_can_be_left_out(agent: str) -> None:
     module = {"gemini-cli": gemini_cli, "cursor": cursor}[agent]
     assert STOP_EVENT[agent] not in module.hook_settings(turn_end=False)
     assert STOP_EVENT[agent] in module.hook_settings(turn_end=True)
+
+
+def test_cursor_loop_limit_is_finite_and_the_persons_own_is_kept(home: Path) -> None:
+    (entry,) = cursor.hook_settings()["stop"]
+    assert isinstance(entry["loop_limit"], int) and entry["loop_limit"] > 0, "null would remove the cap"
+
+    cursor.ADAPTER.install(base.USER_SCOPE)
+    path = cursor.ADAPTER.settings_path(base.USER_SCOPE)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    # Their limit, on an entry old enough to be upgraded.
+    data["hooks"]["stop"][0].update(loop_limit=2, timeout=1)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert cursor.ADAPTER.install(base.USER_SCOPE) == ["stop"]
+    (entry,) = json.loads(path.read_text(encoding="utf-8"))["hooks"]["stop"]
+    assert (entry["loop_limit"], entry["timeout"]) == (2, cursor.TURN_HOLD_TIMEOUT)
+    assert cursor.ADAPTER.install(base.USER_SCOPE) == []
