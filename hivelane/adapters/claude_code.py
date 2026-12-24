@@ -1,4 +1,5 @@
-"""Claude Code hook adapter. Schema per https://code.claude.com/docs/en/hooks (fetched 2026-09-28).
+"""Claude Code hook adapter. Schema per https://code.claude.com/docs/en/hooks (fetched 2026-09-28,
+the Stop event 2026-12-24).
 
 The translation logic works on plain dicts and imports only the standard
 library, because the hook runs as a fresh process on every edit and cannot
@@ -259,6 +260,25 @@ def _explore_event(
     )
 
 
+# In-flight work that ends by itself and then wakes the session. Shells and
+# monitors are not in it: a dev server or a log tail runs for as long as the
+# session does, and would keep it from ever being asked.
+WAKING_TASKS: tuple[str, ...] = ("subagent", "workflow")
+
+
+def _turn_end(payload: dict[str, Any], session_id: str, cwd: str) -> Optional[dict[str, Any]]:
+    """The main agent finished. None when it is not free for more work: its
+    own subagents are still at it (it is woken when they finish, and stops
+    again), or the person has it in plan mode, where it may not build
+    anything. Claude Code runs no Stop hook after an interrupt."""
+    tasks = payload.get("background_tasks")
+    if isinstance(tasks, list) and any(isinstance(t, dict) and t.get("type") in WAKING_TASKS for t in tasks):
+        return None
+    if payload.get("permission_mode") == "plan":
+        return None
+    return base.turn_end_event(AGENT, session_id, cwd, payload.get("stop_hook_active"))
+
+
 def normalize_payload(payload: dict[str, Any]) -> Optional[dict[str, Any]]:
     """Translate one hook stdin payload into NormalizedEvent-shaped JSON, or
     None if hivelane does not care about it."""
@@ -278,6 +298,9 @@ def normalize_payload(payload: dict[str, Any]) -> Optional[dict[str, Any]]:
             return None
         kind = "subagent_start" if event_name == "SubagentStart" else "subagent_stop"
         return _event(kind, session_id, cwd, **sub)
+
+    if event_name == "Stop":
+        return None if sub else _turn_end(payload, session_id, cwd)
 
     if event_name not in ("PreToolUse", "PostToolUse"):
         return None
@@ -369,6 +392,8 @@ def render_ack(event: dict[str, Any], ack: Any) -> str:
     which is the fail-open reading.
     """
     kind = event.get("kind")
+    if kind == "turn_end":
+        return render_continue(ack)
     context = base.ack_context(ack)
     if kind == "plan":
         return render_plan_ack(ack, context)
@@ -410,6 +435,14 @@ def render_ack(event: dict[str, Any], ack: Any) -> str:
             "systemMessage": card,
         }
     )
+
+
+def render_continue(ack: Any) -> str:
+    """Stop's documented way to go on: `decision: "block"` refuses the stop,
+    not a tool, and `reason` is what the agent reads. Every tool it then uses
+    still goes through the person's own permission rules."""
+    text = base.ack_continue(ack)
+    return hook_json.dumps({"decision": "block", "reason": text}) if text else ""
 
 
 def render_note(hook_event: str, ack: Any) -> str:

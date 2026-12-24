@@ -29,6 +29,13 @@ fetched 2026-10-04. What the docs say, and what this module relies on:
   (model-visible) and top-level `systemMessage` (UI notice) are supported on
   PreToolUse, PostToolUse and UserPromptSubmit.
 
+- Stop (matcher ignored; `stop_hook_active`, `permission_mode`; fetched
+  2026-12-24) runs when a turn ends. Its stdout must be JSON or empty, and
+  `{"decision": "block", "reason": ...}` does not refuse anything: Codex goes
+  on with `reason` as a new prompt. Subagents have SubagentStop, which is not
+  used, and an interrupted turn has Interrupt. Hook text over about 2,500
+  tokens is replaced by a preview (base.MAX_CONTINUE_CHARS).
+
 Hence: can_block True, has_intent True, has_post_edit True, and the JSON
 response contract is the same as Claude Code's.
 """
@@ -243,6 +250,13 @@ def normalize_payload(payload: Any) -> list[dict[str, Any]]:
             return []
         return [base.make_event(AGENT, "intent", session_id, cwd, prompt=prompt)]
 
+    if event_name == "Stop":
+        # In plan mode it may not build anything: nothing to hand it.
+        if payload.get("permission_mode") == "plan":
+            return []
+        ended = base.turn_end_event(AGENT, session_id, cwd, payload.get("stop_hook_active"))
+        return [ended] if ended is not None else []
+
     if event_name not in ("PreToolUse", "PostToolUse"):
         return []
     tool = payload.get("tool_name")
@@ -289,6 +303,9 @@ def normalize_payload(payload: Any) -> list[dict[str, Any]]:
 def render_ack(event: dict[str, Any], ack: Any) -> str:
     """Stdout for Codex; "" means proceed. Same JSON contract as Claude Code."""
     kind = event.get("kind")
+    if kind == "turn_end":
+        text = base.ack_continue(ack)
+        return hook_json.dumps({"decision": "block", "reason": text}) if text else ""
     if kind == "explore":
         note = base.context_note(ack)
         if not note:

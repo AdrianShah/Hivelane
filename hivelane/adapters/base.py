@@ -19,6 +19,9 @@ exposes:
         is not a well-formed warn/block reads as allow (fail open). A block is
         never rendered as an allow, and a warn never auto-approves. Never
         raises.
+        A `turn_end` ack is the exception: it may carry what to do next
+        (ack_continue), rendered in the agent's own "keep going" form and
+        never as a permission decision. Anything else lets the agent stop.
     render_notice(event: dict, message: str) -> HookOutput
         A user-visible notice (daemon offline) that decides nothing.
     settings_path(scope_root: Optional[Path]) -> Path
@@ -208,6 +211,18 @@ def plan_candidates(text: str) -> tuple[list[str], list[str]]:
         ):
             found.append(name)
     return files[:MAX_PLAN_ITEMS], found[:MAX_PLAN_ITEMS]
+
+
+def turn_end_event(agent: str, session_id: str, cwd: str, stop_active: Any) -> Optional[dict[str, Any]]:
+    """The agent finished its turn and is about to go idle. stop_active: it
+    only ran on because a stop hook told it to. How long the hook can wait
+    (`hold`) comes from the installed command, so hook_fast fills it in.
+
+    None without a session id: work handed to a chat nobody can name could
+    be handed to a second one as well."""
+    if not session_id:
+        return None
+    return make_event(agent, "turn_end", session_id, cwd, stop_active=stop_active is True)
 
 
 def plan_event(
@@ -617,12 +632,26 @@ def clean_text(value: Any, limit: int) -> str:
 MAX_CONTEXT_CHARS = 1500
 
 
+# What a turn_end answer may add to the chat. Codex spills hook text over about
+# 2,500 tokens to a file and shows the model a cut preview, Claude Code does the
+# same past 10,000 characters: half a task is worse than a shorter one.
+MAX_CONTINUE_CHARS = 8000
+
+
 def ack_continue(ack: Any) -> str:
     """What a turn_end ack asks the agent to do next, or "" to let it stop.
     Anything malformed reads as "": an agent is never kept running by a
-    broken answer."""
+    broken answer.
+
+    Unlike clean_text this keeps line breaks (a task is several paragraphs)
+    but nothing else unprintable: some of it was written by teammates."""
     text = ack.get("continue_with") if isinstance(ack, dict) else None
-    return text if isinstance(text, str) else ""
+    if not isinstance(text, str):
+        return ""
+    cut = len(text) > MAX_CONTINUE_CHARS
+    text = text[: MAX_CONTINUE_CHARS - 1] if cut else text
+    text = "".join(ch if ch.isprintable() or ch in "\n\t" else " " for ch in text).strip()
+    return text + "\u2026" if cut and text else text
 
 
 def ack_context(ack: Any) -> str:
