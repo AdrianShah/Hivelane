@@ -128,6 +128,24 @@ explore ack never carries a decision: never render it as a permission, a
 deny or an exit status. Agents that read through the shell can use
 `base.shell_reads(command)` (Codex does).
 
+### The end of a turn (optional)
+
+An agent whose hooks fire when it finishes its turn, and which can be told to
+carry on, can return a `turn_end` event. Set `stop_active` when the agent is
+already running on because a hook told it to. Render
+`base.ack_continue(ack)` as the agent's next prompt, and print nothing when
+it is empty. The rules:
+
+- Continue only a turn that completed. Cursor's `stop` also fires for turns
+  the person interrupted and turns that failed, so anything but
+  `status: "completed"` normalizes to `[]`.
+- Never answer with a permission decision. Gemini CLI's `AfterAgent` spells
+  "carry on" as `decision: "deny"`, which rejects the end of the turn and
+  approves nothing.
+- If the agent sends the continuation through its prompt hook too, mark that
+  `intent` with `stop_active`, so it does not pass for something the person
+  typed (`CONTINUE_PREFIX` in `gemini_cli.py` and `cursor.py`).
+
 ## Worked example
 
 Suppose an agent called "Example Agent" (command `example`, config under

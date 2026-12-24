@@ -526,6 +526,16 @@ hivelane hook uninstall claude-code [--global]
   BeforeAgent/BeforeTool/AfterTool hooks (matching `write_file` and `replace`)
   to `.gemini/settings.json` (`--global`: `~/.gemini/settings.json`). A block
   is returned as `{"decision": "deny"}`; a warn as a `systemMessage`.
+- Gemini CLI and Cursor also get an end-of-turn hook (`AfterAgent` and `stop`),
+  which lets autopilot hand the agent its next task. It is always installed;
+  with autopilot off it asks the local daemon once when the agent finishes,
+  prints nothing, and the agent stops as usual. It never answers a permission
+  prompt, and an interrupted or failed Cursor turn is never continued. In your
+  user settings it waits up to 25 s for work (`--hold 25`; `--hold 0` never
+  waits, and later installs keep that). Cursor stops continuing a conversation
+  after 50 follow-ups; change `loop_limit` in `~/.cursor/hooks.json` for a
+  lower cap, which later installs also keep. Run `hivelane up` again to add the
+  hook to an older install.
 - Every adapter also hooks the agent's shell tool (Claude Code and Codex
   `Bash`, Gemini CLI `run_shell_command`, Cursor `Shell`), so edits made by
   shell commands are coordinated too; see
