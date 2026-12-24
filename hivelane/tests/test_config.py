@@ -430,3 +430,24 @@ def test_shell_edits_is_written_and_registered(tmp_path: Path) -> None:
     config = cfg.load_config(tmp_path)
     assert config.shell_edits == "off"
     assert service.registration(tmp_path, config)["shell_edits"] == "off"
+
+
+# --- landing ---------------------------------------------------------------------
+
+
+def test_landing_defaults_to_pull_requests_and_is_validated(tmp_path: Path) -> None:
+    assert cfg.load_config(tmp_path).landing == "pr"
+    write(tmp_path / cfg.PROJECT_FILE, 'room = "TEAM42"\nlanding = "Push"\n')
+    assert cfg.load_config(tmp_path).landing == "push"
+    for bad in ('"merge"', "true", '""'):
+        write(tmp_path / cfg.PROJECT_FILE, f'room = "TEAM42"\nlanding = {bad}\n')
+        with pytest.raises(cfg.ConfigFileError, match='landing must be "pr" or "push"'):
+            cfg.load_config(tmp_path)
+
+
+def test_landing_is_the_teams_choice_not_one_persons(tmp_path: Path) -> None:
+    personal('landing = "push"\n')
+    assert cfg.load_config(tmp_path).landing == "pr"
+    cfg.write_project_config(tmp_path, room="TEAM42", landing="push")
+    personal('landing = "pr"\n')
+    assert cfg.load_config(tmp_path).landing == "push"

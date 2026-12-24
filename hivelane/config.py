@@ -10,8 +10,8 @@ repo (`rooms`), and the secrets that must never be committed: e2e room keys
 the relay that issued it (`secret_relays`) and is only ever handed to that
 relay, so a share link or a cloned repo naming another relay gets none of them.
 Precedence, highest first: explicit overrides (CLI flags) > environment >
-personal file > project file > defaults, except `room`, the windows, `e2e` and
-`history_hours`, which the project file owns when present so one person's
+personal file > project file > defaults, except `room`, the windows, `e2e`,
+`landing` and `history_hours`, which the project file owns when present so one person's
 personal config cannot silently split them from the team.
 
 Stdlib only (tomllib for reading, a tiny writer for the handful of keys we
@@ -65,6 +65,7 @@ _PROJECT_KEYS = (
     "share_diffs",
     "plan_tasks",
     "shell_edits",
+    "landing",
     "negotiation_context",
     "e2e",
     "calibration",
@@ -112,6 +113,10 @@ _PLAIN_RELAY_RE = re.compile(r"^wss?://[A-Za-z0-9.:\[\]-]+(?:/[A-Za-z0-9._~/-]*)
 # (no check, only report what changed), or "off".
 SHELL_EDIT_MODES = ("warn", "block", "observe", "off")
 DEFAULT_SHELL_EDITS = "warn"
+# How finished work reaches the shared branch where GitHub leaves the choice to
+# the team (hivelane/landing_rules.py): a pull request, or a direct push.
+LANDING_MODES = ("pr", "push")
+DEFAULT_LANDING = "pr"
 # Shared exploration memory settings, most to least shared.
 EXPLORATION_MODES = ("summaries", "paths", "local", "off")
 
@@ -139,6 +144,10 @@ class HivelaneConfig:
     plan_tasks: bool = True
     # Shell commands as edits: one of SHELL_EDIT_MODES.
     shell_edits: str = DEFAULT_SHELL_EDITS
+    # How finished work lands, one of LANDING_MODES (the team's choice: project
+    # file only). It counts only in a repo with no rules of its own on GitHub;
+    # hivelane.landing_rules.effective() combines the two.
+    landing: str = DEFAULT_LANDING
     # Shared exploration memory (hivelane/exploration.py): what agents read
     # and summarise is shared so teammates' agents need not re-read it.
     # "summaries" (paths and published summaries), "paths" (paths only),
@@ -554,6 +563,12 @@ def _apply(base: dict[str, Any], data: dict[str, Any], path: Path, *, project: b
         if not isinstance(mode, str) or mode.strip().lower() not in SHELL_EDIT_MODES:
             raise ConfigFileError(f"{path}: shell_edits must be one of {', '.join(SHELL_EDIT_MODES)}")
         base["shell_edits"] = mode.strip().lower()
+    if "landing" in data:
+        mode = data["landing"]
+        if not isinstance(mode, str) or mode.strip().lower() not in LANDING_MODES:
+            raise ConfigFileError(f'{path}: landing must be "pr" or "push"')
+        if project:  # the team's: one person cannot start pushing past the others
+            base["landing"] = mode.strip().lower()
     if "exploration" in data:
         value = data["exploration"]
         if value is True:
