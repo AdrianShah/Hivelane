@@ -617,6 +617,14 @@ def clean_text(value: Any, limit: int) -> str:
 MAX_CONTEXT_CHARS = 1500
 
 
+def ack_continue(ack: Any) -> str:
+    """What a turn_end ack asks the agent to do next, or "" to let it stop.
+    Anything malformed reads as "": an agent is never kept running by a
+    broken answer."""
+    text = ack.get("continue_with") if isinstance(ack, dict) else None
+    return text if isinstance(text, str) else ""
+
+
 def ack_context(ack: Any) -> str:
     """The ack's `context` as one clean line, or "" (none, or a malformed ack)."""
     if not isinstance(ack, dict):
