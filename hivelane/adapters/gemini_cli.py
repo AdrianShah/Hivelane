@@ -145,9 +145,10 @@ def _explore_event(session_id: str, cwd: str, tool: Any, tool_input: Any, respon
 def _turn_end(payload: dict[str, Any], session_id: str, cwd: str) -> list[dict[str, Any]]:
     """The turn_end event, or [] for a turn that did not finish with an
     answer: a failed or cut-off turn is the person's to look at, and must not
-    be sent back to work."""
+    be sent back to work. Nor without a session id: work handed to a chat
+    nobody can name could be handed to a second one as well."""
     response = payload.get("prompt_response")
-    if not isinstance(response, str) or not response.strip() or response.strip() == NO_RESPONSE:
+    if not session_id or not isinstance(response, str) or not response.strip() or response.strip() == NO_RESPONSE:
         return []
     # Anything but a plain false counts as already continuing: the careful
     # reading, since that is what limits a loop.

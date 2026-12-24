@@ -111,6 +111,13 @@ def test_a_continuation_does_not_read_as_the_persons_prompt(agent: str, tmp_path
     assert adapter.normalize(payload)[0]["stop_active"] is True
 
 
+@pytest.mark.parametrize("agent", AGENTS)
+def test_a_chat_without_an_id_is_never_given_work(agent: str, run: Any, tmp_path: Path) -> None:
+    payload, _ = load_fixture(agent, "turn_end", tmp_path)
+    payload = {k: v for k, v in payload.items() if k not in ("session_id", "conversation_id")}
+    assert run(agent, payload, GO) == ("", [])
+
+
 @pytest.mark.parametrize("change", [
     {"prompt_response": ""}, {"prompt_response": None}, {"prompt_response": gemini_cli.NO_RESPONSE},
 ])

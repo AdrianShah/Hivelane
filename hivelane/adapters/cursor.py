@@ -209,9 +209,12 @@ def _undo_edits(current: Optional[str], edits: Any) -> Optional[str]:
 def _turn_end(payload: dict[str, Any], session_id: str) -> list[dict[str, Any]]:
     """The turn_end event, or [] unless the turn plainly completed: `stop`
     also fires for a turn the person interrupted or that failed, and neither
-    may be started again."""
+    may be started again. Nor without a conversation id: work handed to a
+    chat nobody can name could be handed to a second one as well."""
     loops = payload.get("loop_count")
-    if payload.get("status") != "completed" or isinstance(loops, bool) or not isinstance(loops, int) or loops < 0:
+    if not session_id or payload.get("status") != "completed":
+        return []
+    if isinstance(loops, bool) or not isinstance(loops, int) or loops < 0:
         return []
     return [base.make_event(AGENT, "turn_end", session_id, _cwd(payload), stop_active=loops > 0)]
 
