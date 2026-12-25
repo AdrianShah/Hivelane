@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import secrets
 import subprocess
 import threading
 import time
@@ -258,6 +259,46 @@ def compute_repo_id(root: Path) -> str:
     if roots:
         return min(roots)[:REPO_ID_LENGTH]
     return ""
+
+
+def has_origin(root: Path) -> bool:
+    return bool(_run_git(root, "remote", "get-url", "origin"))
+
+
+def has_commits(root: Path) -> bool:
+    return bool(_run_git(root, "rev-parse", "--verify", "-q", "HEAD"))
+
+
+CHECKOUT_ID_FILE = "hivelane-id"
+_CHECKOUT_ID = re.compile(r"checkout-[0-9a-f]{16}")
+
+
+def checkout_id(root: Path, *, create: bool = False) -> str:
+    """A private name for this checkout, kept in its git directory, or "".
+
+    compute_repo_id has nothing to go on in a repo with no commits, and its
+    answer changes with the first commit and again when an origin is added.
+    This stays the same through all of that, goes away with the directory (a
+    different repo cloned to the same path is not mistaken for this one) and
+    is never committed or sent. Worktrees share it."""
+    gdir = git_dir(root)
+    if gdir is None:
+        return ""
+    path = common_dir(gdir) / CHECKOUT_ID_FILE
+    try:
+        found = path.read_text(encoding="utf-8").strip()
+    except (OSError, ValueError):
+        found = ""
+    if _CHECKOUT_ID.fullmatch(found):
+        return found
+    if not create:
+        return ""
+    fresh = f"checkout-{secrets.token_hex(8)}"
+    try:
+        path.write_text(fresh + "\n", encoding="utf-8")
+    except OSError:
+        return ""
+    return fresh
 
 
 def repo_lookup_key(repo_id: str) -> str:
