@@ -63,6 +63,7 @@ export const SIDEBAR = [
       { slug: 'conflict-detection', file: 'docs/conflict-detection.md', label: 'Conflict detection' },
       { slug: 'ghost-merge', file: 'docs/ghost-merge.md', label: 'Ghost merge' },
       { slug: 'outcomes', file: 'docs/outcomes.md', label: 'Outcomes and calibration' },
+      { slug: 'kickoff', file: 'docs/kickoff.md', label: 'Shared plans' },
       { slug: 'tasks', file: 'docs/tasks.md', label: 'Room tasks' },
       { slug: 'prompt-blame', file: 'docs/prompt-blame.md', label: 'Prompt blame' },
       { slug: 'merge-order', file: 'docs/merge-order.md', label: 'Merge order' },
