@@ -1,17 +1,25 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import Icon, { type IconName } from './Icon';
 import { fromMaterial } from './iconNames';
 import type { Task } from '../types';
 import {
+  areaLabel,
+  areaList,
+  commitLabel,
   groupTasks,
   isMine,
+  isUnlanded,
   leaseLabel,
+  oneLine,
   planGroups,
   splitList,
   taskIds,
   taskResult,
+  usesPlanDetails,
+  waitingFor,
   type PlanGroup,
 } from '../dashboard/taskReducer';
+import { githubUrl, matchRepos, repoGuesses } from '../dashboard/githubLinks';
 import { relativeTime } from '../dashboard/people';
 import { cleanName, savedTaskName, saveTaskName } from '../taskKey';
 
@@ -21,6 +29,8 @@ export interface NewTask {
   title: string;
   body: string;
   files: string[];
+  /** Directories it covers, no slashes at the ends. */
+  areas: string[];
   dependsOn: string[];
   suggestedFor: string;
 }
@@ -39,12 +49,44 @@ interface TasksViewProps {
   onCancel?: (taskId: string) => void;
 }
 
-const COLUMNS: { key: keyof ReturnType<typeof groupTasks>; label: string; icon: string; empty: string }[] = [
+interface Column {
+  key: keyof ReturnType<typeof groupTasks>;
+  label: string;
+  icon: string;
+  empty: string;
+}
+
+const COLUMNS: Column[] = [
   { key: 'ready', label: 'Ready', icon: 'inbox', empty: 'Nothing ready to claim.' },
   { key: 'waiting', label: 'Waiting on others', icon: 'hourglass_top', empty: 'No task is waiting on another.' },
   { key: 'claimed', label: 'Claimed', icon: 'assignment_ind', empty: 'Nobody is working on a task.' },
   { key: 'closed', label: 'Done', icon: 'task_alt', empty: 'No finished tasks yet.' },
 ];
+// Only there while something is done but not on the shared branch yet, so
+// such work is never mistaken for landed.
+const UNLANDED: Column = { key: 'unlanded', label: 'Done, not landed', icon: 'call_merge', empty: '' };
+const WITH_UNLANDED: Column[] = [...COLUMNS.slice(0, 3), UNLANDED, ...COLUMNS.slice(3)];
+
+const NO_REPOS: ReadonlyMap<string, string> = new Map();
+
+/** repo_id -> "owner/name" on GitHub, for the repos the tasks give away (githubLinks.ts). */
+function useGithubRepos(tasks: Record<string, Task>): ReadonlyMap<string, string> {
+  const [repos, setRepos] = useState(NO_REPOS);
+  // As text, so task updates that bring no new address do not hash again.
+  const guesses = useMemo(() => JSON.stringify(repoGuesses(tasks)), [tasks]);
+  useEffect(() => {
+    let live = true;
+    matchRepos(JSON.parse(guesses) as [string, string][])
+      .then((found) => {
+        if (live) setRepos(found);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [guesses]);
+  return repos;
+}
 
 // Finished agent plans shown below the active ones.
 const MAX_FINISHED_PLANS = 4;
@@ -61,7 +103,10 @@ export default function TasksView({ tasks, nowSeconds, people = [], myTag = null
   const plans = planGroups(tasks);
   const activePlans = plans.filter((p) => !p.finished);
   const finishedPlans = plans.filter((p) => p.finished).slice(0, MAX_FINISHED_PLANS);
-  const manualCount = COLUMNS.reduce((sum, c) => sum + groups[c.key].length, 0);
+  const detailed = usesPlanDetails(tasks);
+  const repos = useGithubRepos(tasks);
+  const columns = groups.unlanded.length ? WITH_UNLANDED : COLUMNS;
+  const manualCount = columns.reduce((sum, c) => sum + groups[c.key].length, 0);
   const [adding, setAdding] = useState(false);
   return (
     <div className="view-page animate-fade-up">
@@ -111,8 +156,12 @@ export default function TasksView({ tasks, nowSeconds, people = [], myTag = null
           <code>hivelane task add &quot;Fix the login redirect&quot; --files web/login.tsx</code>
         </div>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4 items-start">
-          {COLUMNS.map((column) => {
+        <div
+          className={`grid gap-4 md:grid-cols-2 ${
+            groups.unlanded.length ? 'xl:grid-cols-3 2xl:grid-cols-5' : 'xl:grid-cols-4'
+          } items-start`}
+        >
+          {columns.map((column) => {
             const items = groups[column.key];
             return (
               <section key={column.key} className="lane-shell rounded-2xl p-4 min-w-0" aria-label={column.label}>
@@ -130,6 +179,8 @@ export default function TasksView({ tasks, nowSeconds, people = [], myTag = null
                         key={task.task_id}
                         task={task}
                         nowSeconds={nowSeconds}
+                        waiting={detailed ? waitingFor(task, tasks) : ''}
+                        github={repos.get(task.repo_id ?? '')}
                         onCancel={onCancel && isMine(task, myTag) ? onCancel : undefined}
                       />
                     ))}
@@ -194,10 +245,12 @@ function AddTaskForm({ people, onAdd, onClose }: { people: string[]; onAdd: (tas
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [files, setFiles] = useState('');
+  const [areas, setAreas] = useState('');
   const [after, setAfter] = useState('');
   const [suggestedFor, setSuggestedFor] = useState('');
   const [sending, setSending] = useState(false);
   const name = cleanName(asName);
+  const areasSent = areaList(areas);
   const ready = !!name && !!title.trim() && !sending;
 
   const submit = async (event: React.FormEvent) => {
@@ -210,6 +263,7 @@ function AddTaskForm({ people, onAdd, onClose }: { people: string[]; onAdd: (tas
       title: title.trim(),
       body: body.trim(),
       files: splitList(files),
+      areas: areasSent,
       dependsOn: taskIds(after),
       suggestedFor,
     });
@@ -218,6 +272,7 @@ function AddTaskForm({ people, onAdd, onClose }: { people: string[]; onAdd: (tas
       setTitle('');
       setBody('');
       setFiles('');
+      setAreas('');
       setAfter('');
       onClose();
     }
@@ -237,6 +292,15 @@ function AddTaskForm({ people, onAdd, onClose }: { people: string[]; onAdd: (tas
       <label className="flex flex-col gap-1 text-[12px] text-on-muted">
         Files it covers (comma separated, repo-relative)
         <input className={field} value={files} onChange={(e) => setFiles(e.target.value)} placeholder="web/login.tsx, web/auth.ts" />
+      </label>
+      <label className="flex flex-col gap-1 text-[12px] text-on-muted">
+        Areas it covers (whole directories, comma separated)
+        <input className={field} value={areas} onChange={(e) => setAreas(e.target.value)} placeholder="api, web/components" />
+        {areas.trim() && areasSent.join(', ') !== areas.trim() ? (
+          <span className="text-[11px] text-on-dim">
+            {areasSent.length ? `sent as ${areasSent.join(', ')}` : 'not a directory in the repo, nothing will be reserved'}
+          </span>
+        ) : null}
       </label>
       <label className="flex flex-col gap-1 text-[12px] text-on-muted">
         After tasks (optional)
@@ -270,10 +334,68 @@ function AddTaskForm({ people, onAdd, onClose }: { people: string[]; onAdd: (tas
   );
 }
 
-function TaskCard({ task, nowSeconds, onCancel }: { task: Task; nowSeconds: number; onCancel?: (taskId: string) => void }) {
+/** "PR #12", a link when the repo's address is known. */
+function GithubNumber({ label, url, number }: { label: string; url: string | null; number: number }) {
+  const text = `${label} #${number}`;
+  if (!url) return <span className="tabular-nums">{text}</span>;
+  return (
+    <a className="text-primary hover:underline tabular-nums" href={url} title={url} target="_blank" rel="noopener noreferrer">
+      {text}
+    </a>
+  );
+}
+
+/** How the work reaches the shared branch, until it is there. */
+function landsBy(task: Task): string {
+  if (!task.landing || task.status === 'done' || task.status === 'cancelled') return '';
+  return task.landing === 'pr' ? 'lands by pull request' : 'lands by push';
+}
+
+/** Where a task's work is: how it lands, its branch and commit, PR and issue. */
+function WorkLine({ task, github }: { task: Task; github?: string }) {
+  const parts: { key: string; node: ReactNode }[] = [];
+  const lands = landsBy(task);
+  if (lands) parts.push({ key: 'lands', node: lands });
+  if (task.pr) parts.push({ key: 'pr', node: <GithubNumber label="PR" number={task.pr} url={githubUrl(github, 'pull', task.pr)} /> });
+  if (task.issue) {
+    parts.push({ key: 'issue', node: <GithubNumber label="issue" number={task.issue} url={githubUrl(github, 'issues', task.issue)} /> });
+  }
+  if (task.branch) parts.push({ key: 'branch', node: <>branch <code>{oneLine(task.branch, 80)}</code></> });
+  if (task.commit) parts.push({ key: 'commit', node: <>commit <code>{commitLabel(task.commit)}</code></> });
+  if (!parts.length) return null;
+  return (
+    <p className="m-0 mt-1.5 text-[11.5px] text-on-dim break-words">
+      {parts.map((part, i) => (
+        <span key={part.key}>
+          {i ? ' · ' : ''}
+          {part.node}
+        </span>
+      ))}
+    </p>
+  );
+}
+
+interface TaskCardProps {
+  task: Task;
+  nowSeconds: number;
+  /** What it waits for, in words ('' = nothing, or a room without plans). */
+  waiting?: string;
+  /** "owner/name" of its repo on GitHub, when known. */
+  github?: string;
+  onCancel?: (taskId: string) => void;
+}
+
+function TaskCard({ task, nowSeconds, waiting = '', github, onCancel }: TaskCardProps) {
   const result = taskResult(task);
   const lastNote = task.notes.length ? task.notes[task.notes.length - 1] : null;
   const open = task.status === 'open' || task.status === 'claimed';
+  const landed = task.status === 'done' && !!task.landing && !!task.landed;
+  const unlanded = isUnlanded(task);
+  const areas = [...new Set(task.areas ?? [])];
+  const reserved = task.status === 'claimed' ? `reserved for ${task.claimer}` : undefined;
+  const chip = `text-[11px] rounded px-1.5 py-0.5 ${
+    task.status === 'claimed' ? 'bg-primary/10 text-primary' : 'bg-shade/20 text-on-muted'
+  }`;
   return (
     <li className="rounded-xl border border-outline-soft bg-shade/10 p-3 min-w-0">
       <p className="m-0 text-[13px] text-on-surface leading-snug break-words">
@@ -295,28 +417,52 @@ function TaskCard({ task, nowSeconds, onCancel }: { task: Task; nowSeconds: numb
           </>
         ) : (
           <>
-            {task.status === 'done' ? 'done' : 'cancelled'} {relativeTime(task.updated_at, nowSeconds)}
+            {landed ? <span className="v3-dot is-clear mr-1.5 align-middle" aria-hidden="true" /> : null}
+            {landed ? 'landed' : task.status === 'done' ? 'done' : 'cancelled'} {relativeTime(task.updated_at, nowSeconds)}
           </>
         )}
-        {task.status === 'open' && task.depends_on.length ? <> · after {task.depends_on.join(', ')}</> : null}
+        {task.status === 'open' && task.depends_on.length && (!waiting || task.draft) ? <> · after {task.depends_on.join(', ')}</> : null}
         {task.status === 'open' && task.suggested_for ? <> · for {task.suggested_for}</> : null}
       </p>
+      {waiting ? (
+        <p className="m-0 mt-1.5 text-[12px] text-on-muted leading-snug break-words">
+          <span
+            className={`v3-dot mr-1.5 align-middle ${unlanded ? 'is-warn' : task.draft ? 'is-idle' : 'is-waiting'}`}
+            aria-hidden="true"
+          />
+          {waiting}
+        </p>
+      ) : null}
+      <WorkLine task={task} github={github} />
+      {areas.length ? (
+        <ul className="list-none m-0 mt-2 p-0 flex flex-wrap gap-1" aria-label="Areas">
+          {areas.slice(0, 6).map((area) => (
+            <li key={area} className="min-w-0">
+              <code className={`${chip} inline-flex items-center gap-1 break-all`} title={reserved ?? 'everything in this directory'}>
+                <Icon name="folder" size={11} className="shrink-0" />
+                {areaLabel(area)}
+              </code>
+            </li>
+          ))}
+          {areas.length > 6 ? <li className="text-[11px] text-on-dim">+{areas.length - 6}</li> : null}
+        </ul>
+      ) : null}
       {task.files.length ? (
         <ul className="list-none m-0 mt-2 p-0 flex flex-wrap gap-1" aria-label="Files">
           {task.files.slice(0, 6).map((file) => (
             <li key={file}>
-              <code
-                className={`text-[11px] rounded px-1.5 py-0.5 ${
-                  task.status === 'claimed' ? 'bg-primary/10 text-primary' : 'bg-shade/20 text-on-muted'
-                }`}
-                title={task.status === 'claimed' ? `reserved for ${task.claimer}` : undefined}
-              >
+              <code className={chip} title={reserved}>
                 {file}
               </code>
             </li>
           ))}
           {task.files.length > 6 ? <li className="text-[11px] text-on-dim">+{task.files.length - 6}</li> : null}
         </ul>
+      ) : null}
+      {task.check ? (
+        <p className="m-0 mt-2 text-[12px] text-on-muted break-words">
+          <span className="text-on-dim">Check:</span> <code>{oneLine(task.check, 300)}</code>
+        </p>
       ) : null}
       {result ? (
         <p className="m-0 mt-2 text-[12px] text-on-muted break-words">

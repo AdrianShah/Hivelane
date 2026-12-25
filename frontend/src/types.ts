@@ -346,6 +346,7 @@ export interface TaskRequest {
   title?: string;
   body?: string;
   files?: string[];
+  areas?: string[];
   depends_on?: string[];
   repo_id?: RepoId;
   suggested_for?: string;

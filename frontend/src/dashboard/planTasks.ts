@@ -6,6 +6,7 @@
  */
 import type { Task } from '../types.ts';
 import { plainText } from './briefReducer.ts';
+import { isReady, isSettled as settled } from './taskReducer.ts';
 
 /**
  * Where a task stands. `done` is finished work that is not on the shared
@@ -68,16 +69,15 @@ export interface PlanSummary {
  * never saw counts as settled, as it does for the relay once pruned.
  */
 export function isSettled(task: Task | undefined): boolean {
-  if (!task || task.status === 'cancelled') return true;
-  return task.status === 'done' && (!task.landing || !!task.landed);
+  return !task || settled(task);
 }
 
-function stateOf(task: Task, byId: Map<string, Task>): PlanTaskState {
+function stateOf(task: Task, tasks: Record<string, Task>): PlanTaskState {
   if (task.status === 'cancelled') return 'cancelled';
   if (task.status === 'done') return isSettled(task) ? 'landed' : 'done';
   if (task.status === 'claimed') return 'working';
   if (task.draft) return 'draft';
-  return task.depends_on.every((id) => isSettled(byId.get(id))) ? 'ready' : 'waiting';
+  return isReady(task, tasks) ? 'ready' : 'waiting';
 }
 
 /** Published with a brief, rather than added by hand or an agent's own step. */
@@ -118,7 +118,7 @@ export function planSummary(tasks: Record<string, Task>): PlanSummary {
   const listed = new Set<string>();
   const dependents = new Map<string, Task[]>();
   for (const task of planned) {
-    counts[stateOf(task, byId)] += 1;
+    counts[stateOf(task, tasks)] += 1;
     if (task.status === 'cancelled') continue;
     listed.add(task.task_id);
     if (task.status === 'done') continue;
@@ -134,7 +134,7 @@ export function planSummary(tasks: Record<string, Task>): PlanSummary {
     return {
       id,
       title: task ? titleOf(task) : '',
-      state: task ? stateOf(task, byId) : null,
+      state: task ? stateOf(task, tasks) : null,
       settled: isSettled(task),
       listed: listed.has(id),
     };
@@ -150,7 +150,7 @@ export function planSummary(tasks: Record<string, Task>): PlanSummary {
       task,
       title: titleOf(task),
       body: plainText(task.body, 4000),
-      state: stateOf(task, byId),
+      state: stateOf(task, tasks),
       after: [...new Set(task.depends_on)].map(link),
       unlocks: (dependents.get(task.task_id) ?? []).map((t) => link(t.task_id)),
     });

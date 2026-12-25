@@ -308,24 +308,78 @@ test('the decoder opens the brief, and keeps it marked as locked without a key',
   assert.deepEqual(await new E2EDecoder(null, vector.room).decode(plain), plain);
 });
 
-test("the decoder opens a task's areas and check", async () => {
+test("a task's areas, check, branch and commit come out of the blobs, or stay locked", async () => {
   const vector = VECTORS.vectors[1];
   const key = await deriveRoomKey(vector.passphrase, vector.room);
+  const commit = '0123456789abcdef0123456789abcdef01234567';
+  const envelope = { v: 1, title: '', body: '', text: '', files: [], areas: [], check: '', branch: '', commit: '' };
   const frame = {
     type: 'task_update',
     task: {
       task_id: 'T1',
       title: '',
+      check: '',
       files: [],
       areas: [await hashName(key, 'api')],
-      check: '',
-      notes: [],
-      e2e: await sealEnvelope(key, 'task', { v: 1, title: 'API', body: '', files: [], areas: ['api'], check: 'pytest -q' }),
+      depends_on: [],
+      status: 'done',
+      landing: 'pr',
+      branch: await hashName(key, 'feat/limits'),
+      commit: await hashName(key, commit),
+      pr: 12,
+      created_by: 'sam',
+      created_at: 1,
+      updated_at: 2,
+      e2e: await sealEnvelope(key, 'task', { ...envelope, title: 'Limits', areas: ['api'], check: 'npm test' }),
+      notes: [
+        {
+          user_id: 'ada',
+          text: '',
+          timestamp: 2,
+          kind: 'done',
+          e2e: await sealEnvelope(key, 'task', { ...envelope, text: 'done', branch: 'feat/limits', commit }),
+        },
+      ],
     },
   };
-  const out = await new E2EDecoder(vector.passphrase, vector.room).decode(frame);
-  assert.deepEqual(out.task.areas, ['api']);
-  assert.equal(out.task.check, 'pytest -q');
-  const locked = await new E2EDecoder(null, vector.room).decode(frame);
-  assert.match(locked.task.areas[0], /^🔒 [0-9a-f]{6}$/);
+  const { task } = await new E2EDecoder(vector.passphrase, vector.room).decode(frame);
+  assert.deepEqual(task.areas, ['api']);
+  assert.equal(task.check, 'npm test');
+  assert.equal(task.branch, 'feat/limits');
+  assert.equal(task.commit, commit);
+  assert.equal(task.pr, 12);
+
+  for (const passphrase of [null, 'not the passphrase']) {
+    const locked = (await new E2EDecoder(passphrase, vector.room).decode(frame)).task;
+    for (const shown of [...locked.areas, locked.branch, locked.commit]) {
+      assert.match(shown, passphrase ? /^can't decrypt·[0-9a-f]{6}$/ : /^🔒 [0-9a-f]{6}$/u);
+    }
+    assert.equal(locked.check, '');
+  }
+});
+
+test('a task from a daemon or relay without the new fields gains none', async () => {
+  const vector = VECTORS.vectors[1];
+  const key = await deriveRoomKey(vector.passphrase, vector.room);
+  const e2e = await sealEnvelope(key, 'task', { v: 1, title: 'Old', body: '', text: '', files: [] });
+  const task: Record<string, unknown> = { task_id: 'T1', title: '', files: [], notes: [], e2e };
+  const out = await new E2EDecoder(vector.passphrase, vector.room).decode({ type: 'task_update', task });
+  assert.deepEqual(Object.keys(out.task).sort(), ['body', 'e2e', 'files', 'notes', 'task_id', 'title']);
+});
+
+test('a task the dashboard adds has its areas hashed and carries no check', async () => {
+  const vector = VECTORS.vectors[1];
+  const key = await deriveRoomKey(vector.passphrase, vector.room);
+  const sealed = await new E2EDecoder(vector.passphrase, vector.room).sealTask({
+    title: 'Limits',
+    body: '',
+    files: ['web/a.ts'],
+    areas: ['api'],
+  });
+  assert.deepEqual(sealed.areas, [await hashName(key, 'api')]);
+  assert.deepEqual(sealed.files, [await hashName(key, 'web/a.ts')]);
+  assert.deepEqual(Object.keys(sealed).sort(), ['areas', 'e2e', 'files']);
+  const { envelope } = await openEnvelope(key, sealed.e2e, ['task']);
+  assert.deepEqual(envelope.areas, ['api']);
+  assert.equal(envelope.check, '');
 });
