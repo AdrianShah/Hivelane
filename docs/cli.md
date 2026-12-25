@@ -437,6 +437,24 @@ still open, unless `--force` is given, and `--undo` takes it back. Exit status
 is 1 when the daemon or the relay refuses. Details in
 [Knowing it landed](tasks.md#knowing-it-landed).
 
+## hivelane github
+
+```text
+hivelane github mirror on [--take-over]
+hivelane github mirror off
+hivelane github mirror status [--json]
+hivelane github mirror sync
+```
+
+Shows the room's tasks as labelled GitHub issues, one way, through your own
+`gh` login. `on` says who will be able to read them (**on a public repo, the
+plan becomes public**) and needs you at a terminal to type a code; it is
+refused in an encrypted room and while another machine mirrors the repo, which
+`--take-over` replaces. `off` stops at once and leaves the issues. `status`
+tells what is published and, with exit status 1, why nothing is being
+published now. `sync` publishes without waiting for the next look (every 15
+seconds). Details in [GitHub issues mirror](github.md).
+
 ## hivelane order
 
 ```text

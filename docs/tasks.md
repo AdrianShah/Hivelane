@@ -27,7 +27,7 @@ hivelane task done T1 "PR #42"
 | Command | What it does |
 |---------|--------------|
 | `add TITLE [--body TEXT] [--files A,B] [--areas A,B] [--check COMMAND] [--landing pr\|push] [--after T1,T2] [--for NAME]` | Create a task. `--files` are reserved while it is claimed, and `--areas` names directories to reserve (`api`), for files that do not exist yet; `--check` is a command to run before calling it done; `--landing` makes the tasks after it wait until its work is on the shared branch; `--after` lists tasks that must finish first; `--for` suggests it for a teammate. |
-| `import-github --label LABEL [--limit N]` | Add the repo's open GitHub issues with that label as tasks titled `#123 <issue title>` (needs the [GitHub CLI](https://cli.github.com), signed in). Issues that already have a task are skipped, so it is safe to run again. |
+| `import-github --label LABEL [--limit N]` | Add the repo's open GitHub issues with that label as tasks titled `#123 <issue title>` (needs the [GitHub CLI](https://cli.github.com), signed in). Issues that already have a task are skipped, so it is safe to run again. The other way round, see [GitHub issues mirror](github.md). |
 | `list [--all] [--mine] [--json]` | Open and claimed tasks (`--all` adds finished ones). |
 | `show ID [--json]` | One task with its details, check and notes. |
 | `claim [ID \| --next] [--wait DURATION] [--lease DURATION]` | Claim a task. `--next` takes the oldest ready one; `--wait 10m` keeps trying while nothing is ready. Prints [the whole task](#what-a-claim-returns). |
