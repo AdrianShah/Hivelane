@@ -24,26 +24,89 @@ export function applyTaskEvent(
   const next = withEntry(prev, task.task_id, task);
   const keys = Object.keys(next);
   if (keys.length <= MAX_TRACKED_TASKS) return next;
-  // Drop the oldest finished tasks first, then the oldest of any kind.
-  const closed = keys.filter((k) => next[k].status === 'done' || next[k].status === 'cancelled');
+  // Drop the oldest settled tasks first, then the oldest of any kind. A done
+  // task still waiting to land is kept: without it, what depends on it would
+  // look ready.
+  const closed = keys.filter((k) => isSettled(next[k]));
   const drop = new Set((closed.length ? closed : keys).slice(0, keys.length - MAX_TRACKED_TASKS));
   return Object.fromEntries(keys.filter((k) => !drop.has(k)).map((k) => [k, next[k]]));
 }
 
-/** Open, and nothing it depends on is still to do (a dependency the
- * dashboard never saw is treated as done, as the relay does once pruned). */
+/** Finished, but its code is not on the shared branch yet. Only for tasks
+ * whose landing is tracked: with landing '' done is the end of it. */
+export function isUnlanded(task: Task): boolean {
+  return task.status === 'done' && !!task.landing && !task.landed;
+}
+
+/** Nothing that depends on it has to wait any longer: cancelled, or done and
+ * (where landing is tracked) landed. */
+export function isSettled(task: Task): boolean {
+  return isClosed(task) && !isUnlanded(task);
+}
+
+/** The dependencies still holding a task up, in the order it lists them. One
+ * the dashboard never saw is treated as settled, as the relay does once it
+ * has pruned it. */
+export function blockers(task: Task, tasks: Record<string, Task>): Task[] {
+  return task.depends_on
+    .map((id) => (Object.hasOwn(tasks, id) ? tasks[id] : undefined))
+    .filter((dep): dep is Task => !!dep && !isSettled(dep));
+}
+
+/**
+ * Whether a task can be claimed now: open, not a draft, and every dependency
+ * settled. The relay decides this for real (server/tasks.py is_ready); every
+ * view that says "ready" must use this function so they all agree with it.
+ */
 export function isReady(task: Task, tasks: Record<string, Task>): boolean {
-  if (task.status !== 'open') return false;
-  return task.depends_on.every((id) => {
-    const dep = tasks[id];
-    return !dep || dep.status === 'done' || dep.status === 'cancelled';
-  });
+  return task.status === 'open' && !task.draft && blockers(task, tasks).length === 0;
+}
+
+function joinWords(parts: string[]): string {
+  if (parts.length < 2) return parts.join('');
+  return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}
+
+/** What a task is waiting for, in plain words; '' when it waits for nothing. */
+export function waitingFor(task: Task, tasks: Record<string, Task>): string {
+  if (isUnlanded(task)) {
+    return task.landing === 'pr'
+      ? 'done, waiting for its pull request to merge'
+      : 'done, waiting for its commits to reach the shared branch';
+  }
+  if (task.status !== 'open') return '';
+  if (task.draft) return 'draft, waiting for someone to start the plan';
+  const held = blockers(task, tasks);
+  if (!held.length) return '';
+  const ids = (list: Task[]) => joinWords(list.map((t) => t.task_id));
+  const toLand = held.filter(isUnlanded);
+  const toFinishAndLand = held.filter((t) => !isUnlanded(t) && t.landing);
+  const toFinish = held.filter((t) => !isUnlanded(t) && !t.landing);
+  const parts: string[] = [];
+  if (toLand.length) parts.push(`${ids(toLand)} to land`);
+  if (toFinishAndLand.length) parts.push(`${ids(toFinishAndLand)} to be finished and land`);
+  if (toFinish.length) parts.push(`${ids(toFinish)} to be finished`);
+  return `waiting for ${parts.join(', and ')}`;
+}
+
+/**
+ * Whether anyone in the room uses what came with team plans. Relays send the
+ * new fields empty on every task, so only a value counts. The view keeps its
+ * older, shorter wording until this is true.
+ */
+export function usesPlanDetails(tasks: Record<string, Task>): boolean {
+  return Object.values(tasks).some(
+    (t) => !!(t.draft || t.landing || t.areas?.length || t.check || t.plan_rev || t.pr || t.issue),
+  );
 }
 
 export interface TaskGroups {
   ready: Task[];
   waiting: Task[];
   claimed: Task[];
+  /** Done, but not on the shared branch yet. */
+  unlanded: Task[];
+  /** Settled: cancelled, or done and landed (or not tracked). */
   closed: Task[];
 }
 
@@ -62,21 +125,22 @@ function isClosed(task: Task): boolean {
 }
 
 /**
- * The view's columns for the team's own tasks: ready to claim, waiting on
- * dependencies, claimed, finished. Agents' plan steps are left out (see
- * planGroups).
+ * The view's columns for the team's own tasks: ready to claim, waiting (on
+ * dependencies, or a draft), claimed, done but not landed, finished. Agents'
+ * plan steps are left out (see planGroups).
  */
 export function groupTasks(tasks: Record<string, Task>): TaskGroups {
-  const groups: TaskGroups = { ready: [], waiting: [], claimed: [], closed: [] };
+  const groups: TaskGroups = { ready: [], waiting: [], claimed: [], unlanded: [], closed: [] };
   for (const task of Object.values(tasks)) {
     if (isPlanStep(task)) continue;
     if (task.status === 'claimed') groups.claimed.push(task);
     else if (task.status === 'open') (isReady(task, tasks) ? groups.ready : groups.waiting).push(task);
-    else groups.closed.push(task);
+    else (isUnlanded(task) ? groups.unlanded : groups.closed).push(task);
   }
   groups.ready.sort(byNumber);
   groups.waiting.sort(byNumber);
   groups.claimed.sort(byNumber);
+  groups.unlanded.sort((a, b) => b.updated_at - a.updated_at);
   groups.closed.sort((a, b) => b.updated_at - a.updated_at);
   return groups;
 }
@@ -171,6 +235,47 @@ export function splitList(text: string): string[] {
   return [...new Set(text.split(/[,\n]/).map((p) => p.trim()).filter(Boolean))];
 }
 
+/**
+ * Directories from the Areas field, as tasks carry them: repo-relative with
+ * no slashes at the ends ("./api/", "api/**" -> "api"). The whole repo, a
+ * pattern and anything with ".." is not an area and is dropped. The same
+ * rules as the relay and the daemon: in an encrypted room only the hash of
+ * the result is compared, so a different spelling would reserve nothing.
+ */
+export function areaList(text: string): string[] {
+  const out: string[] = [];
+  for (const raw of splitList(text)) {
+    const parts = raw.replace(/\\/g, '/').split('/').filter((p) => p && p !== '.');
+    while (/^\*{1,2}$/.test(parts[parts.length - 1] ?? '')) parts.pop();
+    const area = parts.join('/');
+    if (area && !parts.some((p) => p === '..' || p.includes('*')) && !out.includes(area)) out.push(area);
+  }
+  return out;
+}
+
+/**
+ * Text someone else wrote, for one line of a card: control characters and
+ * the ones that reorder or hide text become spaces (a check must read as the
+ * command it is), and it is cut at `max` characters. In an encrypted room
+ * the relay cannot do either for us.
+ */
+export function oneLine(text: string | undefined, max = 200): string {
+  const clean = (text ?? '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ').trim();
+  const chars = [...clean];
+  return chars.length > max ? `${chars.slice(0, max).join('')}…` : clean;
+}
+
+/** An area as the cards show it ("api/"); a locked placeholder stays as it is. */
+export function areaLabel(area: string): string {
+  const text = oneLine(area, 120);
+  return /^(🔒|can't decrypt)/u.test(text) || text.endsWith('…') ? text : `${text}/`;
+}
+
+/** A commit hash cut to 8 characters; anything else (a placeholder) as it is. */
+export function commitLabel(commit: string | undefined): string {
+  return /^[0-9a-f]{8,64}$/i.test(commit ?? '') ? (commit ?? '').slice(0, 8) : oneLine(commit, 40);
+}
+
 /** Task ids as the relay writes them ("t3", "3" -> "T3"); others dropped. */
 export function taskIds(text: string): string[] {
   const out: string[] = [];
@@ -201,6 +306,11 @@ export function taskRefusal(reason: string | undefined): string {
     default:
       return reason ? `Refused: ${reason}` : 'Refused';
   }
+}
+
+/** Whether a relay that predates areas dropped the ones we sent with a task. */
+export function areasIgnored(sent: string[], kept: Pick<Task, 'areas'> | null | undefined): boolean {
+  return !!kept && sent.length > 0 && !kept.areas?.length;
 }
 
 /** "18 min left", "2 h left", or "lease lapsing" once it is due. */
