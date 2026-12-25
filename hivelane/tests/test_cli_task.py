@@ -156,6 +156,20 @@ def test_import_github_adds_new_labelled_issues_once(
     assert "imported 1 issue labelled ready (1 already on the list)" in capsys.readouterr().out
 
 
+def test_import_github_skips_issues_the_mirror_made(
+    machine: Machine, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tasks_cli.shutil, "which", lambda name: "gh")
+    monkeypatch.setattr(
+        tasks_cli.subprocess, "run",
+        lambda cmd, **kw: _Gh('[{"number": 7, "title": "Add rate limiting", "body": "", "url": "u7"}]'),
+    )
+    sent = scripted(machine, [{"ok": True, "tasks": [_task(issue=7)]}])
+    assert cli.main(["task", "import-github", "--label", "hivelane"]) == 0
+    assert [b["op"] for b in sent] == ["list"]
+    assert "(1 already on the list)" in capsys.readouterr().out
+
+
 def test_import_github_without_gh_says_so(
     machine: Machine, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
