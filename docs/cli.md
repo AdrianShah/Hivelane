@@ -370,7 +370,7 @@ coordinate, there is nothing to wait for and it exits 0 at once.
 ## hivelane task
 
 ```text
-hivelane task add TITLE [--body TEXT] [--files A,B] [--after T1,T2] [--for NAME]
+hivelane task add TITLE [--body TEXT] [--files A,B] [--areas DIR,DIR] [--after T1,T2] [--for NAME]
 hivelane task import-github --label LABEL [--limit N]
 hivelane task list [--all] [--mine] [--json]
 hivelane task show ID [--json]

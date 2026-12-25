@@ -4,7 +4,8 @@ A room has a shared task list. People and agents add tasks, claim one under a
 lease, post progress notes and mark it done. A task can list the files it
 covers, and **claiming the task reserves them**: while the claim lasts, a
 teammate's agent that tries to edit one of those files is blocked with a
-message naming the task. Your own agents are not blocked. That includes every
+message naming the task. A task can also reserve whole directories
+([areas](#areas)), for work whose files do not exist yet. Your own agents are not blocked. That includes every
 chat you have open and every subagent they start.
 
 Tasks live on the relay alongside intents and plans. Like those, they are kept
@@ -15,6 +16,7 @@ the list.
 
 ```bash
 hivelane task add "Add per-user rate limiting" --files server/api.py,server/limits.py
+hivelane task add "Build the backend" --areas api,db/migrations
 hivelane task add "Review the limiter" --after T1
 hivelane task list
 hivelane task claim --next             # the oldest task that is ready
@@ -24,7 +26,7 @@ hivelane task done T1 "PR #42"
 
 | Command | What it does |
 |---------|--------------|
-| `add TITLE [--body TEXT] [--files A,B] [--after T1,T2] [--for NAME]` | Create a task. `--files` are reserved while it is claimed; `--after` lists tasks that must finish first; `--for` suggests it for a teammate. |
+| `add TITLE [--body TEXT] [--files A,B] [--areas DIR,DIR] [--after T1,T2] [--for NAME]` | Create a task. `--files`, and everything under `--areas`, are reserved while it is claimed; `--after` lists tasks that must finish first; `--for` suggests it for a teammate. |
 | `import-github --label LABEL [--limit N]` | Add the repo's open GitHub issues with that label as tasks titled `#123 <issue title>` (needs the [GitHub CLI](https://cli.github.com), signed in). Issues that already have a task are skipped, so it is safe to run again. |
 | `list [--all] [--mine] [--json]` | Open and claimed tasks (`--all` adds finished ones). |
 | `show ID [--json]` | One task with its notes. |
@@ -117,10 +119,33 @@ your personal config, for every repo on your machine).
   `hivelane task list` or take one with `hivelane task claim --next`. Someone actively editing the file right now
   still takes precedence: their edit is reported as usual. A reservation does
   not put anyone in the file's [wait queue](protocol.md#wait-queues).
+- **Areas.** See [below](#areas).
 - **Limits.** 200 open and claimed tasks per room, plus the 50 most recently
   finished. Titles up to 200 bytes, bodies 2,000, notes and results 500, up
-  to 50 files and 10 dependencies per task, and 20 notes per task. Of the
+  to 50 files, 20 areas and 10 dependencies per task, and 20 notes per task. Of the
   open tasks, at most 50 may come from dashboards.
+
+## Areas
+
+An area is a directory, relative to the repo root: `api` covers everything
+under `api/`, whether or not it exists yet, and nothing in `apix/`. `api/`
+and `api/**` mean the same. The whole repo, a path with `..`, a directory
+outside the repo or an ignored one cannot be an area, and other patterns
+(`api/*/models`) are not supported; `task add` says which it left out.
+
+- **The most specific reservation decides.** A task that names a file beats
+  any area, and `api/auth` beats `api`. So you can claim `api/auth` while
+  adrian holds `api`: that folder is then yours, and adrian's agents are the
+  ones blocked there.
+- **Two claims on the same area**: the earlier claim holds it.
+- **Shared files only warn.** Manifests, lockfiles and similar files (the
+  [always-warn list](conflict-detection.md)) inside someone's area give a
+  warning instead of a block, because any task may need to add a dependency.
+  To block one, name it in the task's files.
+- **The lease** is renewed by the claimer's edits anywhere in the area.
+- **What a blocked agent sees**: `api/users.py is in api/, reserved by
+  adrian's task T1 "Build the backend" (18 min left on its lease)`, and a
+  hint to pick other work outside `api/`.
 
 ## On the dashboard
 
@@ -150,9 +175,14 @@ data gives up the ability to cancel those tasks from that browser.
 
 In an [end-to-end encrypted room](security.md#end-to-end-encryption), a
 task's title, body and note text travel only inside its encrypted blob, and
-its files are hashed like every other path. The relay can still match a
-reservation against an edit (equal paths hash equally), but it cannot read
-what the task is about. Dashboards with the room key show the text. Without
+its files and areas are hashed like every other path. The relay can still
+match a reservation against an edit (equal paths hash equally, and each edit
+check carries the hashes of the directories the file is in), but it cannot
+read what the task is about. A teammate whose Hivelane is older than areas
+sends no directory hashes, so in an encrypted room areas do not block their
+agent; reserved files still do. The relay cannot tell that a hash is a
+manifest, so there the teammate's daemon turns the block into a warning, and
+the dashboard still lists that check as a block. Dashboards with the room key show the text. Without
 the key they show a locked placeholder. Agents' plan steps are sealed the
 same way. A dashboard adds a task to an encrypted room only with the room
 key: it seals the task like a daemon does, and the relay refuses a
