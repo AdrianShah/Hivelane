@@ -87,6 +87,7 @@ _PERSONAL_KEYS = (
     "secret_relays",
     "rooms",
     "trust",
+    "github_mirror",
 )
 # Secrets: personal file only. One found in the committed project file has
 # already leaked to everyone with the repo, so it is an error, not ignored.
@@ -492,6 +493,14 @@ def _apply(base: dict[str, Any], data: dict[str, Any], path: Path, *, project: b
                 f"{path}: trust must never be in the committed project file: a repository "
                 f"cannot decide whose messages reach your agent. Remove it, and set levels "
                 f"with `hivelane trust NAME LEVEL` (kept in {personal_config_path()})"
+            )
+        if "github_mirror" in data:
+            # It publishes the room's plan under one person's GitHub login.
+            raise ConfigFileError(
+                f"{path}: github_mirror must never be in the committed project file: a "
+                f"repository cannot decide to publish your team's tasks with your GitHub "
+                f"login. Remove it, and run `hivelane github mirror on` yourself (kept in "
+                f"{personal_config_path()})"
             )
     for key in ("room", "relay", "name", "agent"):
         if key in data:

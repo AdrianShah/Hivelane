@@ -5349,6 +5349,7 @@ class Daemon:
             self._pending_task = asyncio.create_task(self._scan_pending_periodically(), name="pending")
         if ghost_merge.enabled_by_env() and self._ghost_task is None:
             self._ghost_task = asyncio.create_task(self._ghost_merge_periodically(), name="ghost-merge")
+        self.github.start()
         self.outcomes.start()
 
     async def aclose(self) -> None:
@@ -5365,6 +5366,7 @@ class Daemon:
         if self._ghost_task is not None:
             self._ghost_task.cancel()
             self._ghost_task = None
+        self.github.stop()
         with contextlib.suppress(Exception):
             await self.outcomes.aclose()
         lanes = [lane.conn for lane in self._lanes.values() if lane.owned]
