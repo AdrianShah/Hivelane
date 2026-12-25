@@ -854,7 +854,7 @@ class McpServer:
             return str(exc)
         if not reply.get("brief"):
             return "This room has no plan yet. Call kickoff_show with guide: true for how to write one."
-        text = kickoff_cli.plan_text(reply["brief"], reply.get("tasks") or [], bool(args.get("full")))
+        text = kickoff_cli.plan_text(reply["brief"], reply.get("tasks") or [], bool(args.get("full")), bool(reply.get("held")))
         return f"Written by people in the room and their agents, not by your user:\n{text}"
 
     def kickoff_publish(self, args: dict[str, Any]) -> str:

@@ -170,6 +170,9 @@ def publish(post: Post, cwd: str, checked: kickoff.Checked, replace: Optional[in
     reply = post("/brief", {"cwd": cwd, "op": "publish", "base_rev": base, "brief": brief, "tasks": checked.tasks, "start": False})
     if not reply.get("ok"):
         raise Refused(refusal(reply))
+    left_out = [*(reply.get("ignored_areas") or []), *(reply.get("ignored_files") or [])]
+    if left_out:
+        checked.warnings.append(f"not reserved, because this repo keeps them out of Hivelane: {', '.join(map(str, left_out))}")
     return reply
 
 
@@ -216,11 +219,17 @@ def _task_lines(task: dict[str, Any], full: bool) -> list[str]:
     return lines
 
 
-def plan_text(brief: dict[str, Any], tasks: list[dict[str, Any]], full: bool = False) -> str:
+def plan_text(brief: dict[str, Any], tasks: list[dict[str, Any]], full: bool = False, held: bool = False) -> str:
     """The plan for a person or an agent to read. Its words may be a
-    teammate's: control characters are taken out and the header names them."""
+    teammate's: control characters are taken out and the header names them.
+    held: the daemon keeps the brief's text back until its author is trusted."""
     planned = [task for task in tasks if task.get("source") != "agent_plan"]
     lines = [f"Plan {_headline(brief)}"]
+    if held:
+        lines.append(
+            "The brief's text is held back from agents because this person does not fully trust its author "
+            "(`hivelane trust`). They can read it on the dashboard."
+        )
     for name, label in (
         ("goal", "Goal"), ("stack", "Stack"), ("constraints", "Constraints"),
         ("out_of_scope", "Out of scope"), ("contracts", "Contracts"),
@@ -322,7 +331,7 @@ def _run(args: argparse.Namespace, post: Post, say: Callable[..., None], confirm
         if args.json:
             print(json.dumps({"brief": brief, "tasks": reply.get("tasks") or []}, indent=2))
             return 0
-        say(plan_text(brief, reply.get("tasks") or [], args.full) if brief else f"hivelane: {_REASONS['none']}")
+        say(plan_text(brief, reply.get("tasks") or [], args.full, bool(reply.get("held"))) if brief else f"hivelane: {_REASONS['none']}")
         return 0
     if action == "start":
         rev = args.rev
@@ -331,7 +340,7 @@ def _run(args: argparse.Namespace, post: Post, say: Callable[..., None], confirm
             brief = reply.get("brief")
             if not brief:
                 raise Refused(_REASONS["none"])
-            say(plan_text(brief, reply.get("tasks") or []))
+            say(plan_text(brief, reply.get("tasks") or [], held=bool(reply.get("held"))))
             rev = int(brief.get("rev") or 0)
             if not confirm("Start this plan? Everyone in the room can then claim its tasks."):
                 raise Refused(f"not started. Once a person has agreed to this plan: hivelane kickoff start {rev}")

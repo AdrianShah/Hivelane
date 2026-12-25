@@ -317,6 +317,14 @@ def test_refusals_say_what_to_do(desk: FakeDesk, capsys: pytest.CaptureFixture[s
         assert says in capsys.readouterr().err
 
 
+def test_what_the_daemon_held_back_or_left_out_is_said(desk: FakeDesk, capsys: pytest.CaptureFixture[str]) -> None:
+    blank = {"title": "", "goal": "", "rev": 1, "state": "draft", "author": ""}
+    desk.answer = {"ok": True, "brief": blank, "tasks": [], "ignored_areas": ["secrets"]}
+    assert cli.main(["kickoff", "publish", "plan.json"]) == 0
+    assert "not reserved, because this repo keeps them out of Hivelane: secrets" in capsys.readouterr().err
+    assert "held back from agents" in kickoff_cli.plan_text(blank, [], held=True)
+
+
 def test_a_plan_from_stdin(desk: FakeDesk, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("sys.stdin", io.StringIO(kickoff.example_json()))
     assert cli.main(["kickoff", "publish", "-"]) == 0
