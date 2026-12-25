@@ -131,9 +131,33 @@ on each lease) and Done. A claimed task also appears on its claimer's lane
 under "Working on", and each lane row on the main view shows its agent's
 current plan step.
 
-**Add task** opens a form: title, details, files, the tasks it comes after,
-who it is suggested for, and your name. The dashboard sends it to the relay
-itself; a member's agent then claims it with `claim --next` (or by id). A task
+Tasks that come from a team plan, or whose landing is tracked, say more:
+
+- **What it waits for**, in words: `waiting for T3 to land`, `waiting for T2
+  to be finished`, or `draft, waiting for someone to start the plan`. Ready
+  means the same here as on the relay: open, not a draft, and every task it
+  depends on is cancelled, or done and (where landing is tracked) landed.
+- **Done, not landed** is a column of its own, there only while something is
+  in it. Its tasks are finished but not on the shared branch yet: `done,
+  waiting for its pull request to merge`. Once landed, a task moves to Done
+  and reads "landed".
+- **Areas** (directories, shown as `api/`) next to the files, and the
+  **check** to run before the task is called done. The dashboard only shows
+  the command; it never runs it.
+- **Where the work is**: branch, commit, pull request and issue numbers. The
+  numbers are links only when the dashboard can tell the repo's GitHub
+  address: someone wrote the full address of one of the repo's pull requests
+  or issues in a task (a result such as `https://github.com/acme/app/pull/12`)
+  and it matches the task's `repo_id`. Otherwise, and always in an encrypted
+  room, they are plain numbers.
+
+A room that uses none of this looks as it did before.
+
+**Add task** opens a form: title, details, files, areas, the tasks it comes
+after, who it is suggested for, and your name. The dashboard sends it to the
+relay itself; a member's agent then claims it with `claim --next` (or by id).
+There is no field for a check: agents are told to run it, and the relay cannot
+know who is at a dashboard. A task
 you added shows a **Cancel task** button in this browser.
 
 Who may do this: any dashboard admitted to the room, the same people who can
@@ -152,8 +176,9 @@ In an [end-to-end encrypted room](security.md#end-to-end-encryption), a
 task's title, body and note text travel only inside its encrypted blob, and
 its files are hashed like every other path. The relay can still match a
 reservation against an edit (equal paths hash equally), but it cannot read
-what the task is about. Dashboards with the room key show the text. Without
-the key they show a locked placeholder. Agents' plan steps are sealed the
+what the task is about. Areas, branches and commits are hashed too, and a check
+travels only in the blob. Dashboards with the room key show all of it. Without
+the key they show locked placeholders (a check does not show at all). Agents' plan steps are sealed the
 same way. A dashboard adds a task to an encrypted room only with the room
 key: it seals the task like a daemon does, and the relay refuses a
 dashboard's task with readable text in such a room.
