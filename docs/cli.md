@@ -370,7 +370,8 @@ coordinate, there is nothing to wait for and it exits 0 at once.
 ## hivelane task
 
 ```text
-hivelane task add TITLE [--body TEXT] [--files A,B] [--after T1,T2] [--for NAME]
+hivelane task add TITLE [--body TEXT] [--files A,B] [--areas A,B] [--check COMMAND]
+                  [--landing pr|push] [--after T1,T2] [--for NAME]
 hivelane task import-github --label LABEL [--limit N]
 hivelane task list [--all] [--mine] [--json]
 hivelane task show ID [--json]
@@ -386,11 +387,16 @@ The room's shared task list. A claimed task reserves its files: teammates'
 agents are blocked from editing them until the task is done, released, or its
 lease (default 30 minutes, renewed by your own edits to those files) runs
 out. Exit status is 0 on success and 1 when the relay refuses (for example,
-nothing is ready, or the task is someone else's). `--for` suggests a task for
+nothing is ready, or the task is someone else's); a refused claim says what
+the task is waiting for. `claim` prints the whole task: body, check, what the
+tasks it builds on came to, and recent notes. `--areas` reserves directories,
+`--check` names a command to run before `done` (Hivelane never runs it), and
+`--landing` makes later tasks wait until the work lands. `--for` suggests a task for
 a teammate (`claim --next` offers it to them first). `import-github` adds the
 repo's open issues with a label as tasks through the GitHub CLI (`gh`),
 skipping issues already on the list. `list` marks the steps of agents' own
-plans (`[step of adrian-claude's plan, current step]`). Details and rules are
+plans (`[step of adrian-claude's plan, current step]`), drafts, and where
+finished work stands (`[not landed yet, PR #12]`). Details and rules are
 in [Room tasks](tasks.md).
 
 ## hivelane order
@@ -601,8 +607,9 @@ Runs an MCP server over stdio (protocol `2025-11-25`; also accepts
 `2025-06-18`, `2025-03-26`, `2024-11-05`) for agents that have no native
 hooks. Tools: `room_status(root?)` (is this repo connected, to which room, who is there, and the prompt to hand a teammate; works with the daemon stopped), `join_room(room?, root?, name?, switch?)` (connects the repo as `hivelane up -y` does, starting the daemon if needed; `room` is a code or a share link, and without one `up` creates a room, but stops rather than join a room found by repo lookup, which needs a person's yes on a terminal; a repo already in another room is only moved with `switch: true`), `check_file(path)` (asks whether a teammate is in the file),
 `declare_intent(text, files?)`, `who_is_here()` and `report_edit(path)`, plus
-the [room task](tasks.md) tools `task_list(all?)`, `task_add(title, body?,
-files?, after?)`, `task_claim(task_id? | next?, lease_minutes?)`,
+the [room task](tasks.md) tools `task_list(all?)`, `task_show(task_id)`,
+`task_add(title, body?, files?, areas?, check?, landing?, after?, for?)`,
+`task_claim(task_id? | next?, lease_minutes?)` (returns the whole task),
 `task_note(task_id, text)`, `task_done(task_id, result?)` and
 `task_release(task_id)`, `why_code(path, start_line?, end_line?)` ([prompt blame](prompt-blame.md): which agent, prompt and task wrote the lines; reads git, so it works with the daemon down), the [shared exploration](exploration.md) tools `share_exploration(area, summary, files?)` and `explored_here()`, and the [negotiation](negotiation.md) tools `ask_holder(path, text, symbols?, to?)`, `reply_request(request_id, text)`, `yield_file(request_id, text?)` and `list_requests()` (no approve, deny or trust tool: those decisions are yours, at a terminal). If the daemon is down, tools return an error text and the server keeps running.
 `--agent` sets the agent id sent to the room (default `unknown`).
