@@ -94,6 +94,8 @@ hivelane trust --list                 # levels, and which names the relay binds
   teammate text, so they go straight through.
 - **`negotiation_context = false`** still turns delivery into agent context
   off entirely, approved messages included.
+- **The team's brief** follows the same levels: see
+  [who may instruct your agent](briefs.md#whose-brief-your-agent-may-read).
 
 ### Trust needs a bound name
 

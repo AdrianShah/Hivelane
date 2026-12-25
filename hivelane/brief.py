@@ -338,8 +338,8 @@ def held_text(brief: Brief, level: str) -> str:
     whose = f"teammate {negotiate._safe(brief.author, 64) or 'unknown'}" if level == "partial" else "a teammate"
     return (
         f"Hivelane: this room has a team brief (a shared plan) from {whose}. Your user has not approved it, so its "
-        f"text is not shown to you. Tell your user: they can read it in a terminal with {SHOW}, and let it through "
-        "with hivelane autopilot on, or hivelane trust NAME full for its author."
+        f"text is not shown to you. Tell your user: they can read it on the dashboard, and let it through with "
+        "hivelane autopilot on, or hivelane trust NAME full for its author."
     )
 
 

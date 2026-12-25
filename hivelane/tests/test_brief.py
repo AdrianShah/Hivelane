@@ -614,7 +614,7 @@ def test_an_unapproved_brief_is_announced_not_quoted(tmp_path: Path, level: str,
         trust.set_level(conn.server, conn.room, "sam", level)
         conn._dispatch_frame(theirs(author_bound=bound))
         text = (await daemon.handle_event(prompt(root))).context
-        assert "not approved" in text and "kickoff show" in text
+        assert "not approved" in text and "hivelane trust" in text
         assert "nack" not in text and ("sam" in text) is named
         conn._dispatch_frame(theirs(author_bound=bound, rev=2, goal="other"))
         assert (await daemon.handle_event(prompt(root))).context == ""  # it knows one exists
