@@ -37,7 +37,7 @@ import {
 import { laneState } from './dashboard/laneState';
 import { personColor } from './dashboard/people';
 import { lastDecisionFor } from './dashboard/sessionLog';
-import { applyTaskEvent, claimedBy, laneProgress, taskRefusal } from './dashboard/taskReducer';
+import { applyTaskEvent, areasIgnored, claimedBy, laneProgress, taskRefusal } from './dashboard/taskReducer';
 import { applyNegotiationEvent, threadActivity } from './dashboard/negotiationReducer';
 import { applyBriefEvent } from './dashboard/briefReducer';
 import { useDashboardState, viewFromParam } from './dashboard/useDashboardState';
@@ -435,6 +435,7 @@ export default function App() {
       title: task.title,
       body: task.body,
       files: task.files,
+      ...(task.areas.length ? { areas: task.areas } : {}),
       depends_on: task.dependsOn,
       repo_id: repos.size === 1 ? [...repos][0] : '',
       suggested_for: task.suggestedFor,
@@ -448,8 +449,9 @@ export default function App() {
         return false;
       }
       try {
-        const sealed = await decoder.sealTask({ title: task.title, body: task.body, files: task.files });
+        const sealed = await decoder.sealTask(task);
         Object.assign(frame, { title: '', body: '', files: sealed.files, e2e: sealed.e2e });
+        if (sealed.areas.length) frame.areas = sealed.areas;
       } catch {
         showToast('Could not encrypt the task');
         return false;
@@ -465,7 +467,10 @@ export default function App() {
       return false;
     }
     if (reply.task?.dashboard_tag) setMyTaskTag(reply.task.dashboard_tag);
-    showToast(`Added ${reply.task?.task_id ?? 'the task'}`);
+    const added = `Added ${reply.task?.task_id ?? 'the task'}`;
+    // Nobody should believe a directory is reserved when it is not.
+    const ignored = areasIgnored(task.areas, reply.task);
+    showToast(ignored ? `${added}, but this relay does not support areas, so none are reserved` : added);
     return true;
   };
 

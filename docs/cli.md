@@ -381,7 +381,7 @@ hivelane task show ID [--json]
 hivelane task claim [ID | --next] [--wait DURATION] [--lease DURATION]
 hivelane task renew ID [--lease DURATION]
 hivelane task note ID TEXT
-hivelane task done ID [RESULT]
+hivelane task done ID [RESULT] [--pr N]
 hivelane task release ID
 hivelane task cancel ID [REASON]
 ```
@@ -420,6 +420,21 @@ it as a draft nobody can claim from; it exits 1 and shares nothing when
 something has to be fixed. `start` opens the tasks once a person agreed to that
 revision. The format and an example are in
 [From a conversation to a shared plan](kickoff.md).
+
+## hivelane landing
+
+```text
+hivelane landing [status] [--json] [--port PORT]
+hivelane landing mark ID [--undo] [--force] [--json]
+```
+
+Shows how this repo lands work (pull requests or direct pushes) and what each
+finished task that has not landed waits for: a commit, a push, a pull request,
+checks, a review or the merge. `mark` says by hand that a task landed, for when
+GitHub cannot be reached; it is refused while GitHub says the pull request is
+still open, unless `--force` is given, and `--undo` takes it back. Exit status
+is 1 when the daemon or the relay refuses. Details in
+[Knowing it landed](tasks.md#knowing-it-landed).
 
 ## hivelane order
 
@@ -578,6 +593,7 @@ blame_excerpt_chars = 280     # prompt excerpt cap, 0-2000
 calibration = "advisory"      # outcome calibration of warnings: "off", "advisory" or "on" (docs/outcomes.md)
 share_ledger = true           # false: keep the outcome ledger off the room's dashboard
 shell_edits = "warn"          # shell commands: "warn" | "block" | "observe" | "off"
+landing = "pr"                # "push": finished work may go straight to the shared branch, if GitHub allows it (docs/landing.md)
 exploration = "summaries"     # shared exploration memory: "paths", "local" or "off" share less (docs/exploration.md)
 negotiation_context = true    # false: teammates' requests (hivelane ask) never reach agents' context, approved or not
 ```
@@ -598,7 +614,7 @@ windows, so one person's file never splits them from the team.
 
 **Precedence**, highest first: command-line flags, environment variables,
 personal file, project file, built-in defaults. The room and windows come only
-from flags or the project file.
+from flags or the project file, and `landing` only from the project file.
 
 ## Environment variables
 
