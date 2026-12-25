@@ -3754,6 +3754,8 @@ class Daemon:
         self.briefs = BriefDesk(self)
         self.landing = LandingWatch(self)
         self.autopilot = Autopilot(self)
+        # A brief this person approved for autopilot may reach their agents.
+        self.briefs.approved = lambda relay, room, digest: self.autopilot.approvals().brief_ok(relay, room, digest)
         self.github = GithubMirror(self)
         # Warn/block outcomes, calibration and the ledger (hivelane/outcome_book.py).
         self.outcomes = OutcomeBook()

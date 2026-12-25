@@ -294,8 +294,12 @@ def _task_order(item: Item) -> tuple[int, str]:
 
 
 def _plan(call: Call, cwd: str) -> Plan:
-    """The brief and the tasks an agent could still take, fetched once."""
-    answer = call("/brief", {"cwd": cwd, "op": "get"})
+    """The brief and the tasks an agent could still take, fetched once.
+
+    reveal: the daemon blanks a brief its person has not approved, because
+    agents read this program's output too. `on` prints it only to a person at
+    a terminal; `status` only compares its digest."""
+    answer = call("/brief", {"cwd": cwd, "op": "get", "reveal": True})
     brief = answer.get("brief")
     if not answer.get("ok") and answer.get("reason") != "none":
         raise _refused(answer)
