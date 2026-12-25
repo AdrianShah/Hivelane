@@ -94,8 +94,8 @@ function titleOf(task: Task): string {
 }
 
 /**
- * The plan at a glance. Areas keep the order the plan first names them, so the
- * scaffold comes before what builds on it; tasks without one go last. A task
+ * The plan at a glance. Areas keep the order the plan first names them, tasks
+ * without one included, so the scaffold comes before what builds on it. A task
  * covering several areas sits under its first.
  */
 export function planSummary(tasks: Record<string, Task>): PlanSummary {
@@ -157,9 +157,8 @@ export function planSummary(tasks: Record<string, Task>): PlanSummary {
     if (isSettled(task)) group.finished += 1;
   }
 
-  const groups = [...areas.values()];
   return {
-    areas: [...groups.filter((g) => g.area), ...groups.filter((g) => !g.area)],
+    areas: [...areas.values()],
     counts,
     total: planned.length - counts.cancelled,
     finished: counts.landed,

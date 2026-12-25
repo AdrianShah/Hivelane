@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isSettled, planSummary, type PlanRow } from '../../src/dashboard/planTasks.ts';
+import { NAV_ITEMS } from '../../src/v3/nav.ts';
 import type { Task } from '../../src/types.ts';
 
 const T0 = 1_700_000_000;
@@ -103,7 +104,7 @@ test('a task that is finished or cancelled is no longer something another unlock
   assert.equal(by.T3, undefined);
 });
 
-test('areas keep the order of the plan, tasks without one last', () => {
+test('areas keep the order of the plan, tasks without one in their place', () => {
   const summary = planSummary(
     record(
       task('T10', { areas: ['api'] }),
@@ -116,9 +117,9 @@ test('areas keep the order of the plan, tasks without one last', () => {
   assert.deepEqual(
     summary.areas.map((a) => [a.area, a.rows.map((r) => r.task.task_id), a.finished]),
     [
+      ['', ['T1'], 0],
       ['web', ['T2'], 0],
       ['api', ['T3', 'T10'], 1],
-      ['', ['T1'], 0],
     ],
   );
   assert.equal(summary.total, 4);
@@ -138,4 +139,9 @@ test('ids and titles written by teammates cannot break it', () => {
   // A cycle (the relay refuses them) just waits on itself.
   assert.equal(by.T2.state, 'waiting');
   assert.equal(by.T3.state, 'waiting');
+});
+
+test('the Plan view is in the navigation, next to Tasks', () => {
+  const ids = NAV_ITEMS.map((item) => item.id);
+  assert.equal(ids.indexOf('plan') + 1, ids.indexOf('tasks'));
 });
