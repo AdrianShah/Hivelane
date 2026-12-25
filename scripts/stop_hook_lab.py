@@ -42,6 +42,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Optional
 
@@ -278,7 +279,7 @@ def run_hook(lab: Path, event: str, raw: str) -> str:
         payload = {"unparsed": payload}
     if payload.get("user_email"):
         payload["user_email"] = "[removed]"
-    session, call = session_of(payload), f"{os.getpid()}-{time.time_ns()}"
+    session, call = session_of(payload), uuid.uuid4().hex
     log(lab, kind="fired", id=call, event=event, session=session, payload=payload,
         env=[k for k in host_env() if k not in state["env_before"]])
     if event != state["answers"]:
@@ -335,6 +336,8 @@ def text_in(payload: dict[str, Any], *keys: str) -> str:
 def summarize(state: dict[str, Any], records: list[dict[str, Any]], now: Optional[float] = None) -> dict[str, Any]:
     now = time.time() if now is None else now
     fired = [r for r in records if r.get("kind") == "fired"]
+    # Order comes from the log: two events can carry the same time.
+    place = {id(r): n for n, r in enumerate(records)}
     by_id: dict[str, list[dict[str, Any]]] = {}
     for r in records:
         by_id.setdefault(str(r.get("id")), []).append(r)
@@ -351,9 +354,9 @@ def summarize(state: dict[str, Any], records: list[dict[str, Any]], now: Optiona
                 "stop_active": stop["payload"].get("stop_hook_active"), "loop_count": stop["payload"].get("loop_count"),
                 "status": stop["payload"].get("status")}
         if answered and answered["step"]:
-            later = [r for r in fired if r["session"] == stop["session"] and r["t"] > answered["t"]]
+            later = [r for r in fired if r["session"] == stop["session"] and place[id(r)] > place[id(answered)]]
             following = next((r for r in later if r["event"] == answers), None)
-            between = [r for r in later if r["event"] == "prompt" and (following is None or r["t"] < following["t"])]
+            between = [r for r in later if r["event"] == "prompt" and (following is None or place[id(r)] < place[id(following)])]
             ours = [r for r in between if step_done(answered["step"]) in text_in(r["payload"], "prompt")]
             call["sent_as_prompt"] = bool(ours)
             if following:

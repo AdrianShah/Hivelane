@@ -132,6 +132,20 @@ def test_a_continuation_that_arrives_as_a_prompt_event_counts():
     assert (summary["continued"], summary["sent_as_prompt"]) == (1, 1)
 
 
+@pytest.mark.parametrize("typed", [True, False])
+def test_events_within_one_clock_tick_keep_their_order(typed, monkeypatch):
+    """The clock on Windows can stand still for 16 ms, longer than a hook takes."""
+    monkeypatch.setattr(lab_tool.time, "time", lambda: 1000.0)
+    monkeypatch.setattr(lab_tool.time, "time_ns", lambda: 1000 * 10**9)
+    lab = lab_tool.create_lab("gemini-cli", 1, 0)
+    text = json.loads(lab_tool.run_hook(lab, "stop", '{"session_id": "s"}'))["reason"]
+    lab_tool.run_hook(lab, "prompt", json.dumps({"session_id": "s", "prompt": "are you there?" if typed else text}))
+    lab_tool.run_hook(lab, "stop", '{"session_id": "s"}')
+    summary = lab_tool.summarize(lab_tool.load_lab(lab), lab_tool.read_log(lab))
+    ours = 0 if typed else 1
+    assert (summary["stops"], summary["asked"], summary["continued"], summary["sent_as_prompt"]) == (2, 1, ours, ours)
+
+
 def test_email_and_environment_values_stay_out_of_the_log(monkeypatch):
     lab = lab_tool.create_lab("cursor", 0, 0)
     monkeypatch.setenv("CURSOR_USER_EMAIL", "me@example.com")
