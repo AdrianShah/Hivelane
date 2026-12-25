@@ -67,11 +67,7 @@ from hivelane.config import (
 from hivelane.events import EventAck, NormalizedEvent
 from hivelane import merge_order as merge_order_view
 from hivelane.outcome_book import OutcomeBook
-from hivelane.autopilot import Autopilot
-from hivelane.brief import BriefDesk, open_brief, seal_request
-from hivelane.github_mirror import GithubMirror
 from hivelane.hook_wait import while_connected
-from hivelane.landing import LandingWatch
 from hivelane.plan_tasks import PlanTasks
 from hivelane.shell_watch import ShellWatch
 from hivelane import exploration as explore_mod
@@ -1233,7 +1229,7 @@ class RoomConnection:
         self.brief: Optional[Brief] = None
         # Keeps the room's copy of it; set by the Daemon on the connections it
         # starts, not on lanes (one copy per room is enough).
-        self.brief_desk: Optional[BriefDesk] = None
+        self.brief_desk: Any = None  # a BriefDesk
         self._brief_waiters: dict[str, asyncio.Future[BriefReply]] = {}
 
     @property
@@ -1349,6 +1345,8 @@ class RoomConnection:
         if isinstance(message, NegotiateRequest):
             return self.negotiation.seal(key, message)
         if isinstance(message, BriefRequest):
+            from hivelane.brief import seal_request  # circular at import time
+
             return seal_request(self, key, message)
         if isinstance(message, PendingChanges):
             # Paths and symbols hashed like an edit_check's, so the relay can
@@ -2056,6 +2054,8 @@ class RoomConnection:
 
     def _open_brief(self, brief: Optional[Brief]) -> Optional[Brief]:
         """brief readable: in an e2e room its text comes out of the blob."""
+        from hivelane.brief import open_brief  # circular at import time
+
         return open_brief(self, brief)
 
     def _on_brief_update(self, data: dict[str, Any]) -> None:
@@ -3751,6 +3751,12 @@ class Daemon:
         self.plan_tasks = PlanTasks()
         # One idea to agents that split the work: the brief, whether finished
         # work has landed, what an agent does next, and the GitHub mirror.
+        # Imported here: these four name this module's classes in their types.
+        from hivelane.autopilot import Autopilot
+        from hivelane.brief import BriefDesk
+        from hivelane.github_mirror import GithubMirror
+        from hivelane.landing import LandingWatch
+
         self.briefs = BriefDesk(self)
         self.landing = LandingWatch(self)
         self.autopilot = Autopilot(self)
