@@ -578,6 +578,7 @@ blame_excerpt_chars = 280     # prompt excerpt cap, 0-2000
 calibration = "advisory"      # outcome calibration of warnings: "off", "advisory" or "on" (docs/outcomes.md)
 share_ledger = true           # false: keep the outcome ledger off the room's dashboard
 shell_edits = "warn"          # shell commands: "warn" | "block" | "observe" | "off"
+landing = "pr"                # "push": finished work may go straight to the shared branch, if GitHub allows it (docs/landing.md)
 exploration = "summaries"     # shared exploration memory: "paths", "local" or "off" share less (docs/exploration.md)
 negotiation_context = true    # false: teammates' requests (hivelane ask) never reach agents' context, approved or not
 ```
@@ -598,7 +599,7 @@ windows, so one person's file never splits them from the team.
 
 **Precedence**, highest first: command-line flags, environment variables,
 personal file, project file, built-in defaults. The room and windows come only
-from flags or the project file.
+from flags or the project file, and `landing` only from the project file.
 
 ## Environment variables
 
