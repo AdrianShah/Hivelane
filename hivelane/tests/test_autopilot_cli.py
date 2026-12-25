@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import time
+import types
 from pathlib import Path
 from typing import Any, Callable
 
@@ -16,6 +17,8 @@ import pytest
 
 from hivelane import autopilot_cli, cli, config, negotiate_cli, plan_digest, trust
 from hivelane.autopilot_approval import Approvals, Limits
+
+find_missing_hooks = autopilot_cli._missing_hooks  # the real one; `hooks` replaces it
 
 RELAY = "wss://relay.example/ws"
 ROOM = "ROOM"
@@ -60,6 +63,42 @@ class Room:
             return {"ok": True, "tasks": self.tasks}
         assert (path, body["op"]) == ("/autopilot", "off")
         return {"ok": True}
+
+
+class Hooks:
+    """hivelane.turn_end_hooks, with nobody's real settings behind it."""
+
+    def __init__(self) -> None:
+        self.missing: list[tuple[str, str, Path]] = []
+        self.calls: list[Any] = []
+        self.error = ""
+
+    def _changes(self, agents: Any) -> list[Any]:
+        return [
+            types.SimpleNamespace(agent=a, label=name, path=path, events=("Stop",), error=self.error)
+            for a, name, path in self.missing if agents is None or a in agents
+        ]
+
+    def install(self, agents: list[str]) -> list[Any]:
+        assert Approvals().on_anywhere()
+        self.calls.append(("install", agents))
+        return self._changes(agents)
+
+    def remove(self) -> list[Any]:
+        assert not Approvals().on_anywhere()
+        self.calls.append("remove")
+        return self._changes(None)
+
+
+@pytest.fixture(autouse=True)
+def hooks(monkeypatch: pytest.MonkeyPatch) -> Hooks:
+    fake = Hooks()
+    module: Any = types.ModuleType("hivelane.turn_end_hooks")
+    module.install, module.remove = fake.install, fake.remove
+    monkeypatch.setitem(sys.modules, "hivelane.turn_end_hooks", module)
+    monkeypatch.setattr("hivelane.turn_end_hooks", module, raising=False)
+    monkeypatch.setattr(autopilot_cli, "_missing_hooks", lambda: fake.missing)
+    return fake
 
 
 @pytest.fixture
@@ -360,12 +399,93 @@ def test_off_works_with_the_daemon_down(
     assert cli.main(["autopilot", "off"]) == 0 and not Approvals().enabled(RELAY, ROOM)
 
 
+CLAUDE = ("claude-code", "Claude Code", Path("/home/ada/.claude/settings.json"))
+CODEX = ("codex", "Codex", Path("/home/ada/.codex/hooks.json"))
+
+
+def test_on_names_the_settings_files_before_the_code(
+    room: Room, person: dict[str, Any], hooks: Hooks, capsys: pytest.CaptureFixture[str]
+) -> None:
+    hooks.missing = [CLAUDE, CODEX]
+    before: list[str] = []
+    person["during"] = lambda: before.append(capsys.readouterr().out)
+    person["answers"] = {"code": "nope"}
+    assert cli.main(["autopilot", "on"]) == 1
+    assert str(CLAUDE[2]) in before[0] and str(CODEX[2]) in before[0]
+    assert hooks.calls == []  # not confirmed: no settings touched
+
+    person["answers"] = {}
+    person["during"] = lambda: None
+    assert cli.main(["autopilot", "on"]) == 0
+    assert hooks.calls == [("install", ["claude-code", "codex"])]
+    out = capsys.readouterr().out
+    assert "added the end-of-turn hook to Claude Code" in out and "`/hooks`" in out
+
+    # Everyone has it: nothing to say, nothing to do.
+    hooks.missing, person["during"] = [], lambda: None
+    assert cli.main(["autopilot", "on"]) == 0
+    assert "end-of-turn" not in capsys.readouterr().out and len(hooks.calls) == 1
+
+
+def test_which_agents_need_the_hook(monkeypatch: pytest.MonkeyPatch) -> None:
+    from hivelane import adapters, detect
+
+    def agent(name: str, adapter: bool = True) -> Any:
+        return types.SimpleNamespace(spec=types.SimpleNamespace(id=name), has_adapter=adapter)
+
+    def load(name: str) -> Any:
+        return types.SimpleNamespace(
+            id=name, label=name.title(), settings_path=lambda scope: Path(f"/{scope}/{name}"),
+            turn_end_settings=lambda: {} if name == "cursor" else {"Stop": []},
+        )
+
+    monkeypatch.setattr(detect, "detect_agents", lambda: [
+        agent("claude"), agent("codex"), agent("new"), agent("cursor"), agent("aider", adapter=False)])
+    monkeypatch.setattr(adapters, "load", load)
+    monkeypatch.setattr(sys.modules["hivelane.turn_end_hooks"], "states", lambda: {"claude": "ok", "codex": "old"}, raising=False)
+    # Up to date, or without such a hook: not listed. Outdated: listed, it changes too.
+    assert find_missing_hooks() == [("codex", "Codex", Path("/user/codex")), ("new", "New", Path("/user/new"))]
+
+
+def test_a_hook_that_cannot_be_added_is_reported(
+    room: Room, person: dict[str, Any], hooks: Hooks, capsys: pytest.CaptureFixture[str]
+) -> None:
+    hooks.missing, hooks.error = [CLAUDE], "settings.json is not valid JSON"
+    assert cli.main(["autopilot", "on"]) == 1
+    out = capsys.readouterr()
+    assert "autopilot is on" in out.out and "Claude Code will not carry on by itself" in out.err
+    assert cli.main(["autopilot", "off"]) == 0
+    assert "was not removed" in capsys.readouterr().err and not Approvals().enabled(RELAY, ROOM)
+
+
+def test_off_removes_the_hook_only_when_no_room_needs_it(
+    room: Room, person: dict[str, Any], hooks: Hooks, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hooks.missing = [CLAUDE]
+    assert cli.main(["autopilot", "on"]) == 0
+    Approvals().enable(RELAY, "OTHER", "0" * 64, [], Limits(1, 1))
+    hooks.calls.clear()
+    assert cli.main(["autopilot", "off"]) == 0 and hooks.calls == []
+    assert cli.main(["autopilot", "off", "--all"]) == 0 and hooks.calls == ["remove"]
+    assert "removed the end-of-turn hook from Claude Code" in capsys.readouterr().out
+
+    # Off is off even when that part breaks.
+    def broken() -> None:
+        raise RuntimeError("boom")
+
+    assert cli.main(["autopilot", "on"]) == 0
+    monkeypatch.setattr(sys.modules["hivelane.turn_end_hooks"], "remove", broken)
+    assert cli.main(["autopilot", "off"]) == 0
+    assert "could not be removed (boom)" in capsys.readouterr().err and not Approvals().enabled(RELAY, ROOM)
+
+
 # --- a real process, with and without a real terminal ----------------------------------------
 
 
 DRIVER = """
 import json, os, sys
-from hivelane import cli
+from hivelane import autopilot_cli, cli
+autopilot_cli._missing_hooks = lambda: []
 answers = json.loads(os.environ["FAKE_DAEMON"])
 cli._daemon_call = lambda port, path, body, timeout=None: answers[path]
 sys.exit(cli.main(sys.argv[1:]))

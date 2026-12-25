@@ -476,10 +476,14 @@ hivelane autopilot status [--port PORT]
 `--tasks` and `--minutes` say so, and turns autopilot on once you type back a
 code. `approve` does the same for tasks added since, or for the one named by
 `ID`, which is the only way to approve a task that came from a dashboard or a
-GitHub issue. Both refuse to run without a person at a terminal, or in a shell
+GitHub issue. `on` also adds the agents' end-of-turn hook to your user-level
+agent settings, after naming the files, and `off` removes it once autopilot is
+on in no room. `on` and `approve` refuse to run without a person at a terminal, or in a shell
 that belongs to an agent. `off` (with `--all`, in every room and without the
 daemon) and `status` always work. Exit 1 when nothing was approved because you
-did not confirm, the plan cannot be read or the relay refused. See
+did not confirm, the plan cannot be read or the relay refused, and when a hook
+could not be added (autopilot is then on, but that agent does not carry on by
+itself). See
 [Autopilot](autopilot.md#approving-what-your-agents-may-do-on-their-own).
 
 ## hivelane relay

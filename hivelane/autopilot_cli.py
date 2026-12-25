@@ -21,6 +21,7 @@ import shutil
 import sys
 import unicodedata
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable, Mapping, Optional
 
 from hivelane import autopilot_approval as approval
@@ -341,6 +342,68 @@ def _room(call: Call, cwd: str, *, need_daemon: bool) -> tuple[str, str, dict[st
     return relay, room, dict(senders) if isinstance(senders, dict) else {}
 
 
+# --- the agents' end-of-turn hook ----------------------------------------------------------
+#
+# Without it an agent never asks for its next task (hivelane/turn_end_hooks.py).
+# It goes into the person's own agent settings, so `on` names those files
+# before it asks for the code, and adds it to exactly the ones it named.
+
+
+def _missing_hooks() -> list[tuple[str, str, Path]]:
+    """(agent id, name, settings file) for each agent on this machine that has
+    such a hook to add and does not have it, or has an outdated one."""
+    from hivelane import adapters, detect, turn_end_hooks
+    from hivelane.adapters import base
+
+    have = turn_end_hooks.states()
+    found = []
+    for agent in detect.detect_agents():
+        if not agent.has_adapter or have.get(agent.spec.id) == "ok":
+            continue
+        adapter = adapters.load(agent.spec.id)
+        if adapter.turn_end_settings():
+            found.append((adapter.id, adapter.label, adapter.settings_path(base.USER_SCOPE)))
+    return found
+
+
+def _add_hooks(missing: list[tuple[str, str, Path]], say: Say) -> bool:
+    """False when an agent's settings could not be changed."""
+    if not missing:
+        return True
+    from hivelane import turn_end_hooks
+
+    changes = turn_end_hooks.install([agent for agent, _, _ in missing])
+    for change in changes:
+        if change.error:
+            say(f"hivelane: {change.label} will not carry on by itself; its end-of-turn hook was not added: "
+                f"{change.error}", err=True)
+            continue
+        say(f"hivelane: added the end-of-turn hook to {change.label} in {change.path}")
+        if change.agent == "codex":
+            say("  Codex asks you to review and trust new hooks (`/hooks`) before they run.")
+    return not any(change.error for change in changes)
+
+
+def _remove_hooks(store: approval.Approvals, say: Say) -> None:
+    """Once autopilot is on nowhere, nothing needs the hook. Autopilot is off
+    by now whatever happens here, so a failure is only reported."""
+    if store.on_anywhere():
+        return
+    try:
+        from hivelane import turn_end_hooks
+
+        changes = turn_end_hooks.remove()
+    except Exception as exc:  # noqa: BLE001 - `off` must not fail on this
+        say(f"hivelane: the agents' end-of-turn hook could not be removed ({exc}); it does nothing now", err=True)
+        return
+    for change in changes:
+        if change.error:
+            say(f"hivelane: {change.label}'s end-of-turn hook was not removed ({change.error}); "
+                "it does nothing now", err=True)
+        else:
+            say(f"hivelane: removed the end-of-turn hook from {change.label} in {change.path}")
+
+
 # --- a person, at a terminal --------------------------------------------------------------
 
 
@@ -448,6 +511,12 @@ def _cmd_on(args: argparse.Namespace, cwd: str, *, call: Call, say: Say) -> int:
             say(f"  Careful: {item.heading()}. You approved it before.")
     if plan.brief.get("state") == "draft":
         say("  The plan is still a draft: nothing starts until someone starts it.")
+    missing = _missing_hooks()
+    if missing:
+        say("  Turning it on also adds a hook to your own agent settings, for every repo, so that an agent "
+            "asks for\n  its next task when it finishes a turn:")
+        for _, name, path in missing:
+            say(f"    {name}: {path}")
     limits = approval.Limits(
         args.tasks or _ask_number(
             "stop a run after how many tasks?", approval.DEFAULT_MAX_TASKS, approval.MAX_RUN_TASKS, say),
@@ -467,7 +536,7 @@ def _cmd_on(args: argparse.Namespace, cwd: str, *, call: Call, say: Say) -> int:
         digests = [d for d in before.tasks if d not in digests] + digests
     store.enable(relay, room, plan.digest, digests[-approval.MAX_TASK_DIGESTS:], limits)
     say(f"hivelane: autopilot is on in room {code}, up to {bounds}. Turn it off any time: hivelane autopilot off")
-    return 0
+    return 0 if _add_hooks(missing, say) else 1
 
 
 def _fully_trusted(relay: str, room: str, senders: Mapping[str, bool]) -> list[str]:
@@ -526,6 +595,7 @@ def _cmd_off(args: argparse.Namespace, cwd: str, *, call: Call, say: Say) -> int
         rooms = store.disable_all()
         _tell_daemon(call, cwd)
         say(f"hivelane: autopilot is off everywhere (it was on in {_count(rooms, 'room')})")
+        _remove_hooks(store, say)
         return 0
     relay, room, _ = _room(call, cwd, need_daemon=False)
     if not approval.key(relay, room):
@@ -534,6 +604,7 @@ def _cmd_off(args: argparse.Namespace, cwd: str, *, call: Call, say: Say) -> int
     _tell_daemon(call, cwd)
     code = label(config.canonical_room(room), 64)
     say(f"hivelane: autopilot is off in room {code}" + ("" if was_on else " (it was not on)"))
+    _remove_hooks(store, say)
     return 0
 
 

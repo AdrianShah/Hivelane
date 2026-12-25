@@ -19,6 +19,13 @@ each run (10 tasks and 120 minutes unless you choose otherwise, at most 100
 tasks and 24 hours) and then for a random code. Approving a plan does not
 approve commands: your agents' own permission prompts apply as always.
 
+An agent asks for its next task from a hook that runs when it finishes a turn.
+For Claude Code and Codex that hook is separate from the ones `hivelane up`
+installs, so `on` adds it to your own user-level settings, where it covers all
+your repos. It names the files before it asks for the code, and changes nothing
+if you do not type it. Codex then asks you to review the new hook (`/hooks`)
+before it runs. `off` removes the hook again once autopilot is on in no room.
+
 ### What an approval covers
 
 - **The text you were shown, nothing else.** Hivelane stores a SHA-256 digest

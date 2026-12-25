@@ -197,6 +197,9 @@ class Approvals:
     def enabled(self, relay: str, room: str) -> bool:
         return self.get(relay, room) is not None
 
+    def on_anywhere(self) -> bool:
+        return bool(self._table())
+
     def task_ok(self, relay: str, room: str, digest: str) -> bool:
         entry = self.get(relay, room)
         return entry is not None and digest in entry.tasks
