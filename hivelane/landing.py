@@ -184,6 +184,11 @@ def judge(root: Path, task: Mapping[str, Any], policy: Any, *, home: Optional[Pa
     ref = landing_git.shared_ref(root, getattr(policy, "branch", ""))
     shared = landing_git.clean_branch(getattr(policy, "branch", "")) or landing_git.short(ref)
     there = landing_git.contains(root, ref, commit)
+    if not there and home is not None and home != root and home.is_dir():
+        # Finished in another clone of this person's, whose push this one has
+        # not fetched.
+        pushed = landing_git.shared_ref(home, getattr(policy, "branch", ""))
+        there = landing_git.contains(home, pushed, commit) or there
     if there:
         verdict.waits_for = ""
         return verdict
@@ -319,7 +324,7 @@ class LandingWatch:
                     book.due, book.wait = now + FIRST_CHECK_SECONDS, MIN_WAIT_SECONDS
                 elif book.due is None and conn.brief is not None and conn.brief.landing:
                     book.due = now + IDLE_SECONDS
-                if book.waiting and book.ref and landing_git.refs_stamp(root, book.ref) != book.stamp:
+                if book.waiting and book.ref and self._stamp(key, root, book.ref) != book.stamp:
                     book.due, book.wait = now, MIN_WAIT_SECONDS
                 if book.due is not None and now >= book.due:
                     landed += await self._check_repo(conn, root, key)
@@ -398,7 +403,7 @@ class LandingWatch:
             policy = await asyncio.to_thread(_rules().read_policy, root)
             book.ref = await asyncio.to_thread(landing_git.shared_ref, root, policy.branch)
             # Read before judging, so a push during the check is not missed.
-            book.stamp = landing_git.refs_stamp(root, book.ref)
+            book.stamp = self._stamp(key, root, book.ref)
         for task in ours:
             verdict = await self._judge(conn, key, root, task, policy)
             if await self._record(conn, key, task, verdict):
@@ -410,6 +415,12 @@ class LandingWatch:
             if not book.again:
                 book.due = now + IDLE_SECONDS if unfinished else None
         return landed
+
+    def _stamp(self, key: tuple[str, str, str], root: Path, ref: str) -> tuple[Any, ...]:
+        """Changes when the shared branch moves in root, or in another clone
+        a task of this room was finished in."""
+        homes = {home for (server, room, _), home in self._homes.items() if (server, room) == key[:2]}
+        return tuple(landing_git.refs_stamp(place, ref) for place in sorted({root, *homes}))
 
     async def _judge(
         self, conn: "RoomConnection", key: tuple[str, str, str], root: Path, task: Mapping[str, Any], policy: Any

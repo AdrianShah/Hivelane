@@ -270,6 +270,26 @@ def test_a_task_finished_in_a_worktree_that_is_gone_still_lands(tmp_path: Path, 
     asyncio.run(scenario())
 
 
+def test_a_task_finished_in_another_clone_lands_without_a_fetch_here(tmp_path: Path, clone: Path, rules: Rules) -> None:
+    """Two agents of one person, each in a clone of its own: the first clone
+    is the one that is checked, and it does not know what the second pushed."""
+    other = make_clone(tmp_path, "other")
+    made = commit(other, "api/a.py")
+    conn = Conn(task(status="claimed"))
+    watch, bindings = watching(conn, clone, other)
+
+    async def scenario() -> None:
+        found, _ = await watch.where(bindings[1], REPO, str(other), "T1", {})
+        assert found["commit"] == made
+        conn.tasks[0].update(status="done", **found)
+        assert await watch.check(bindings[0]) == 0
+        git(other, "push", "-q", "origin", "HEAD:main")
+        # Seen at the next tick, not after the backoff.
+        assert await watch.tick() == 1
+
+    asyncio.run(scenario())
+
+
 def test_without_a_root_the_repos_where_tasks_were_finished_are_watched(clone: Path, rules: Rules) -> None:
     commit(clone, "api/a.py")
     conn = Conn(task(status="claimed"))
