@@ -128,6 +128,117 @@ explore ack never carries a decision: never render it as a permission, a
 deny or an exit status. Agents that read through the shell can use
 `base.shell_reads(command)` (Codex does).
 
+## When an agent finishes its turn
+
+All four agents have a hook that runs when the agent finishes, and its answer
+can send the agent on instead of letting it go idle. This is what each one
+supports, read on 2026-12-24. **Nothing here has been tried on a running agent
+yet.** Each fact is marked:
+
+- **documented**: the agent's own documentation says so;
+- **source**: read from the agent's public source on its main branch, which
+  may differ from the released version;
+- **unverified**: not stated anywhere official, or only reported by users.
+
+| | Claude Code | Codex | Gemini CLI | Cursor (desktop app) |
+|---|---|---|---|---|
+| Event | `Stop` | `Stop` | `AfterAgent` | `stop` |
+| Says it was already continued | `stop_hook_active` | `stop_hook_active` | `stop_hook_active` | `loop_count`, from 0 |
+| Agent's last message | `last_assistant_message` | `last_assistant_message`, may be null | `prompt_response` | not sent |
+| Answer that continues it | `{"decision": "block", "reason": "..."}` | `{"decision": "block", "reason": "..."}` | `{"decision": "deny", "reason": "..."}` | `{"followup_message": "..."}` |
+| Same with exit code 2 | yes, text on stderr | yes, text on stderr | yes, text on stderr | not described for `stop` |
+| Limit on continuing | 8 in a row, counted again from 0 after a tool call | none documented | none documented | 5 per script |
+| Changing that limit | `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`, 0 = none | | | `loop_limit` on the hook, `null` = none |
+| Default hook timeout | 600 s | 600 s | 60000 **ms** | "platform default", no number |
+| Longest timeout allowed | not stated | not stated | not stated | not stated |
+| Context at session start | `SessionStart`: `additionalContext` or plain text | `SessionStart`: `additionalContext` or plain text | `SessionStart`: `additionalContext` | `sessionStart`: `additional_context` |
+
+Everything in the table is **documented**:
+[Claude Code hooks](https://code.claude.com/docs/en/hooks#stop) and
+[its environment variables](https://code.claude.com/docs/en/env-vars),
+[Codex hooks](https://learn.chatgpt.com/docs/hooks),
+[Gemini CLI hooks](https://geminicli.com/docs/hooks/reference/) and
+[Cursor hooks](https://cursor.com/docs/hooks). The last link now redirects to
+the Grok Build documentation, which describes the same `.cursor/hooks.json`.
+
+### Interrupting a hook that waits
+
+No agent documents what happens when the person interrupts while the
+end-of-turn hook is still running, so treat all of this as **unverified** until
+someone has tried it:
+
+- **Claude Code**: `Stop` does not run for a turn the person interrupted; a
+  separate `Interrupt` event does, from v2.1.335 (documented). Whether `Esc`
+  ends a `Stop` hook that is already waiting is not stated.
+- **Codex**: has an `Interrupt` event too (documented). The hook's process group is
+  killed when its run is dropped
+  ([source](https://github.com/openai/codex/blob/main/codex-rs/hooks/src/engine/command_runner.rs)),
+  which suggests that an interrupt ends the wait.
+- **Gemini CLI**: waits for hooks before going on (documented). The cancel signal is
+  not passed to the `AfterAgent` hook
+  ([source](https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/core/client.ts)),
+  which suggests that the person may have to sit out the wait.
+- **Cursor**: `stop` also runs for an aborted turn, with `status: "aborted"`
+  (documented). Only continue when `status` is `completed`.
+
+### Things that are easy to miss
+
+- **Cursor's terminal is different.** Its
+  [terminal documentation](https://docs.grok.com/build/features/hooks) reads
+  `.cursor/hooks.json` too, but lets only `PreToolUse` and `UserPromptSubmit`
+  decide anything and ignores what other events print, so apparently `Stop`
+  too. It sends `sessionId` and `hookEventName`, and needs `/hooks-trust`.
+  So a follow-up is documented for the desktop app only. That page gives
+  `Stop` 600 seconds by default. Users of the older `cursor-agent` have
+  [reported `stop` not running at all](https://forum.cursor.com/t/169059)
+  (unverified).
+- **Cursor also runs Claude Code's hooks** from `.claude/settings.json`,
+  project and user, unless the person turned that off. There
+  `decision: "block"` continues the agent and there is no loop limit
+  ([documented](https://docs.grok.com/build/agents-window/reference/third-party-hooks)).
+  With both sets of hooks installed, both run at the end of a turn. Which
+  fields the Claude-style hook receives is not documented (unverified).
+- **Codex skips a new or changed hook** until the person trusts it in `/hooks`
+  (documented). It rejects plain text from a `Stop` hook: print JSON or nothing.
+- **Codex has no limit we could find**: its turn loop goes on for as long as the
+  hook asks ([source](https://github.com/openai/codex/blob/main/codex-rs/core/src/session/turn.rs)).
+  An adapter has to bring its own.
+- **Gemini CLI runs `BeforeAgent` again** for the continuation, with the hook's
+  own text as the prompt, stops after 100 rounds, and appears to forget
+  `stop_hook_active` once a continued turn uses a tool
+  ([source](https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/core/client.ts)).
+  Do not take that prompt for something the person typed.
+- **Gemini CLI has been replaced by Antigravity** for unpaid and Google One
+  users, according to its own site. Antigravity's
+  [`Stop` hook](https://antigravity.google/docs/hooks) uses another answer
+  (`"decision": "continue"`) and a 30 second default timeout (documented).
+  Hivelane has no adapter for it.
+- **Claude Code can be woken when idle.** A command hook with
+  `asyncRewake: true` runs in the background, and exit code 2 wakes the idle
+  session with its stderr
+  ([documented](https://code.claude.com/docs/en/hooks#run-hooks-in-the-background)).
+  That avoids holding the turn open while waiting. Codex says the opposite of
+  its background hooks: they never start a turn (documented).
+
+### Try it on your own agent
+
+`scripts/stop_hook_lab.py` makes a throwaway project whose stop hook asks the
+agent to go on a few times, optionally waiting first, and logs every call:
+
+```bash
+python scripts/stop_hook_lab.py setup claude-code --times 3
+python scripts/stop_hook_lab.py setup codex --times 1 --wait 120
+python scripts/stop_hook_lab.py setup cursor --claude-style
+python scripts/stop_hook_lab.py report <the folder setup printed>
+```
+
+`setup` prints the command to run; you start the agent yourself. The report
+says how often the agent went on, how long it accepted waiting, whether the
+hook was cut short and which fields it received. The lab writes only inside
+its own temporary folder and leaves your agent settings alone.
+`dry-run <agent>` does the same with sample payloads and no agent. When a run
+settles something marked unverified, update this section with the agent's version.
+
 ## Worked example
 
 Suppose an agent called "Example Agent" (command `example`, config under

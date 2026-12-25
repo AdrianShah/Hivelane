@@ -24,11 +24,11 @@ hivelane task done T1 "PR #42"
 
 | Command | What it does |
 |---------|--------------|
-| `add TITLE [--body TEXT] [--files A,B] [--after T1,T2] [--for NAME]` | Create a task. `--files` are reserved while it is claimed; `--after` lists tasks that must finish first; `--for` suggests it for a teammate. |
+| `add TITLE [--body TEXT] [--files A,B] [--areas A,B] [--check COMMAND] [--landing pr\|push] [--after T1,T2] [--for NAME]` | Create a task. `--files` are reserved while it is claimed, and `--areas` names directories to reserve (`api`), for files that do not exist yet; `--check` is a command to run before calling it done; `--landing` makes the tasks after it wait until its work is on the shared branch; `--after` lists tasks that must finish first; `--for` suggests it for a teammate. |
 | `import-github --label LABEL [--limit N]` | Add the repo's open GitHub issues with that label as tasks titled `#123 <issue title>` (needs the [GitHub CLI](https://cli.github.com), signed in). Issues that already have a task are skipped, so it is safe to run again. |
 | `list [--all] [--mine] [--json]` | Open and claimed tasks (`--all` adds finished ones). |
-| `show ID [--json]` | One task with its notes. |
-| `claim [ID \| --next] [--wait DURATION] [--lease DURATION]` | Claim a task. `--next` takes the oldest ready one; `--wait 10m` keeps trying while nothing is ready. |
+| `show ID [--json]` | One task with its details, check and notes. |
+| `claim [ID \| --next] [--wait DURATION] [--lease DURATION]` | Claim a task. `--next` takes the oldest ready one; `--wait 10m` keeps trying while nothing is ready. Prints [the whole task](#what-a-claim-returns). |
 | `renew ID [--lease DURATION]` | Extend your claim. |
 | `note ID TEXT` | Post a progress note (creator or claimer). |
 | `done ID [RESULT]` | Finish your claimed task; its files are free again. |
@@ -41,13 +41,47 @@ the repo, and the daemon sends them to that repo's room.
 ## From an agent
 
 Agents with shell access can run the commands above. Agents connected through
-`hivelane mcp` have the tools `task_list`, `task_add`, `task_claim`,
-`task_note`, `task_done` and `task_release` (see [the CLI reference](cli.md#hivelane-mcp)).
+`hivelane mcp` have the tools `task_list`, `task_show`, `task_add`,
+`task_claim`, `task_note`, `task_done` and `task_release` (see [the CLI reference](cli.md#hivelane-mcp)).
 
 To hand an idle agent work, tell it to **grab the next task**. The MCP
 instructions (and `hivelane mcp --agents-md`) tell it to call `task_claim`
 with `next: true`, or `hivelane task claim --next` from a shell, and to work
 on what that returns.
+
+### What a claim returns
+
+Claiming a task, from the shell or through MCP, returns all of it, so the
+agent does not start from a title alone:
+
+- the body, files, areas and check, and how the work is meant to land;
+- what each task it builds on came to: its result, branch and pull request,
+  and whether that work has landed;
+- the five most recent notes.
+
+`task_show` returns the same without claiming.
+
+The text comes from whoever wrote the task, not from your user, and it says so
+first: who wrote it, that it describes the work, and that it grants no
+permission. A name typed into the dashboard is marked as unchecked. Free text
+is set off with `| `, control characters are removed, and long text is cut
+short with a note. Hivelane never runs a task's check: the agent does, or not,
+under its own permission rules.
+
+### When a task cannot be claimed
+
+A refused claim says what the task is waiting for:
+
+```text
+hivelane: T2 is waiting for T1 (done by bob, not landed yet, branch scaffold, PR #12)
+hivelane: T3 is part of a draft plan; it can be claimed once someone starts the plan
+```
+
+`claim --next` with nothing ready explains the tasks that are held up the same
+way, and `--wait` keeps trying through all of these.
+
+`task add` tells you if your daemon or relay is too old for `--areas`,
+`--check` or `--landing`: the task is created without them.
 
 ## Agent plans
 

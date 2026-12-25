@@ -304,7 +304,27 @@ export interface Task {
   suggested_for?: string;
   /** Set when a dashboard created it: a public tag of that dashboard's task key. */
   dashboard_tag?: string;
+  /** Directories reserved while claimed ("api"); h: hashes in an e2e room. */
+  areas?: string[];
+  /** A command the agent should run before calling it done. */
+  check?: string;
+  /** The brief revision that published it (0: added by hand). */
+  plan_rev?: number;
+  /** Its brief has not been started: nobody can claim it yet. */
+  draft?: boolean;
+  /** How it reaches the shared branch; '' = not tracked. */
+  landing?: TaskLanding;
+  landed?: boolean;
+  branch?: string;
+  commit?: string;
+  /** GitHub numbers, 0 when there is none. */
+  pr?: number;
+  issue?: number;
+  created_bound?: boolean;
+  claim_tag?: string;
 }
+
+export type TaskLanding = '' | 'push' | 'pr';
 
 export type TaskSource = 'manual' | 'agent_plan';
 
@@ -370,6 +390,53 @@ export type NegotiationState = 'open' | 'answered' | 'expired' | 'cancelled' | '
 export interface NegotiationUpdate {
   type: 'negotiation_update';
   thread: NegotiationThread;
+}
+
+export type BriefState = 'draft' | 'live' | 'paused';
+
+/**
+ * What the team is building, published together with its tasks. One per room.
+ * In an e2e room the text fields are empty and travel in the "brief" blob.
+ */
+export interface Brief {
+  rev: number;
+  state: BriefState;
+  repo_id?: RepoId;
+  title: string;
+  goal: string;
+  stack: string;
+  constraints: string;
+  out_of_scope: string;
+  contracts: string;
+  landing?: TaskLanding;
+  author: string;
+  author_bound?: boolean;
+  updated_at: number;
+  started_at?: number;
+  e2e?: string;
+}
+
+/** The room's brief changed (null: cleared), also sent in the join catch-up. */
+export interface BriefUpdate {
+  type: 'brief_update';
+  brief: Brief | null;
+}
+
+/** What a dashboard may send about the brief: read it, or pause new claims. */
+export interface BriefRequest {
+  type: 'brief';
+  request_id: string;
+  op: 'get' | 'start' | 'pause' | 'resume';
+}
+
+/** The relay's answer to one brief request. */
+export interface BriefReply {
+  type: 'brief_reply';
+  request_id: string;
+  ok: boolean;
+  reason?: string;
+  brief?: Brief | null;
+  tasks?: Task[];
 }
 
 /** The relay's answer to one task request. */
@@ -747,7 +814,8 @@ export type FeedEvent =
   | Nudged
   | HoldReleased
   | QueueReordered
-  | NegotiationUpdate;
+  | NegotiationUpdate
+  | BriefUpdate;
 
 /** Team-wide conflict windows from a repo's committed .hivelane.toml. */
 export interface RoomSettings {
@@ -794,6 +862,8 @@ export type ServerMessage =
   | PlanConflicts
   | TaskUpdate
   | TaskReply
+  | BriefUpdate
+  | BriefReply
   | DecisionFeedbackUpdate
   | OutcomeLedgerUpdate
   | RoomSettingsUpdate

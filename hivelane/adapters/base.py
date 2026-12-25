@@ -82,6 +82,8 @@ EVENT_FIELDS: tuple[str, ...] = (
     # explore events (reads / searches, hivelane/exploration.py): a search's
     # pattern; None for a plain read.
     "search", "hold",
+    # turn_end (hivelane/autopilot.py): already continuing from a stop hook.
+    "stop_active",
 )
 
 # The only event kinds whose ack may decide anything: an agent's edit tool,
@@ -613,6 +615,14 @@ def clean_text(value: Any, limit: int) -> str:
 # negotiation request or its answer, see hivelane/negotiate.py): room text,
 # so flattened and capped like a reason.
 MAX_CONTEXT_CHARS = 1500
+
+
+def ack_continue(ack: Any) -> str:
+    """What a turn_end ack asks the agent to do next, or "" to let it stop.
+    Anything malformed reads as "": an agent is never kept running by a
+    broken answer."""
+    text = ack.get("continue_with") if isinstance(ack, dict) else None
+    return text if isinstance(text, str) else ""
 
 
 def ack_context(ack: Any) -> str:

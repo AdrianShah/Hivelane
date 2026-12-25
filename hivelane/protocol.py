@@ -202,6 +202,9 @@ class EditCheckRequest(BaseModel):
     # Fingerprint of the file version line_ranges are numbered in (the
     # requester's current content); see FileChange.version.
     base_version: str = Field("", max_length=64)
+    # e2e rooms: hashes of the file's parent directories, nearest first, so the
+    # relay can match a task's reserved areas without reading any path.
+    area_hashes: list[str] = Field([], max_length=32)
 
 
 class FileRequest(BaseModel):
@@ -599,7 +602,10 @@ class ExplorationUpdate(BaseModel):
 # A task with repo_id "" belongs to every repo in the room.
 
 TaskStatus = Literal["open", "claimed", "done", "cancelled"]
-TaskOp = Literal["create", "claim", "renew", "note", "done", "release", "cancel", "list", "update"]
+TaskOp = Literal[
+    "create", "claim", "renew", "note", "done", "release", "cancel", "list", "update", "land", "link",
+]
+TaskLanding = Literal["", "push", "pr"]
 TaskSource = Literal["manual", "agent_plan"]
 
 
@@ -639,6 +645,32 @@ class Task(BaseModel):
     # dashboard can tell its own tasks. created_by is then the name its
     # viewer typed, which nobody verified.
     dashboard_tag: str = ""
+    # Directories the task reserves while claimed ("api" covers everything
+    # under api/), for work whose files do not exist yet. h: hashes in an e2e
+    # room, matched against edit_check.area_hashes.
+    areas: list[str] = []
+    # A command to run before the task is called done. Advice to the agent,
+    # which runs it (or not) under its own permission rules; never run by us.
+    check: str = ""
+    # The brief revision that published it (0: added by hand). A draft task
+    # belongs to a brief nobody has started yet and cannot be claimed.
+    plan_rev: int = 0
+    draft: bool = False
+    # How finished work reaches the shared branch ("" = not tracked, done is
+    # enough). When set, tasks depending on this one stay closed until landed.
+    landing: TaskLanding = ""
+    landed: bool = False
+    # Where the finished work is. branch and commit are hashes in an e2e room
+    # (the real ones travel in the done note's blob); pr and issue are GitHub
+    # numbers, 0 when there is none.
+    branch: str = ""
+    commit: str = ""
+    pr: int = 0
+    issue: int = 0
+    # The relay ties created_by to a stable identity (see name_bound).
+    created_bound: bool = False
+    # Which of the claimer's chats holds it: an opaque tag of the session.
+    claim_tag: str = ""
 
 
 class TaskRequest(BaseModel):
@@ -674,6 +706,19 @@ class TaskRequest(BaseModel):
     # own random secret, which create records and cancel must present.
     as_name: str = Field("", max_length=64)
     dashboard_key: str = Field("", max_length=128)
+    # create / update (see Task).
+    areas: list[str] = []
+    check: str = ""
+    landing: TaskLanding = ""
+    # done / land: where the work is. land also sets landed. None: unchanged.
+    branch: str = ""
+    commit: str = ""
+    pr: Optional[int] = Field(None, ge=0)
+    landed: Optional[bool] = None
+    # link: the GitHub issue that mirrors the task.
+    issue: Optional[int] = Field(None, ge=0)
+    # claim: which of the claimer's chats takes it.
+    claim_tag: str = Field("", max_length=64)
 
 
 class TaskReply(BaseModel):
@@ -693,6 +738,88 @@ class TaskUpdate(BaseModel):
 
     type: Literal["task_update"] = "task_update"
     task: Task
+
+# --- the brief -------------------------------------------------------------------
+# What the team is building, written once by the agent of whoever explained it
+# and published together with its tasks. One per room. "draft": everyone sees
+# it, nobody can claim its tasks; "live": started; "paused": no new claims by
+# agents working on their own. In an e2e room every text field is empty and
+# travels in the blob.
+
+BRIEF_MAX_TASKS = 60
+BRIEF_MAX_SNAPSHOT = 250
+
+BriefState = Literal["draft", "live", "paused"]
+BriefOp = Literal["get", "publish", "start", "pause", "resume", "restore", "clear"]
+
+
+class Brief(BaseModel):
+    rev: int = 0
+    state: BriefState = "draft"
+    repo_id: RepoId = ""
+    title: str = ""
+    goal: str = ""
+    stack: str = ""
+    constraints: str = ""
+    out_of_scope: str = ""
+    # API routes, data shapes: what lets one area start before another exists.
+    contracts: str = ""
+    landing: TaskLanding = ""
+    author: str = ""
+    author_bound: bool = False
+    updated_at: float = 0
+    started_at: float = 0
+    e2e: E2EBlob = ""
+
+
+class PlanTask(BaseModel):
+    """A task as published with a brief. depends_on names other tasks of the
+    same publish by their key; the relay turns keys into task ids."""
+
+    key: str = Field(..., max_length=32)
+    title: str = ""
+    body: str = ""
+    files: list[str] = []
+    areas: list[str] = []
+    depends_on: list[str] = []
+    suggested_for: str = Field("", max_length=64)
+    check: str = ""
+    e2e: E2EBlob = ""
+
+
+class BriefRequest(BaseModel):
+    """One operation on the room's brief. Every request gets exactly one
+    brief_reply with the same request_id. publish is all or nothing."""
+
+    type: Literal["brief"] = "brief"
+    request_id: str = Field(..., max_length=128)
+    op: BriefOp
+    repo_id: RepoId = ""
+    # publish: the revision it replaces (0: none), so two people cannot
+    # overwrite each other unseen.
+    base_rev: int = Field(0, ge=0)
+    brief: Optional[Brief] = None
+    tasks: list[PlanTask] = Field([], max_length=BRIEF_MAX_TASKS)
+    # restore: the tasks as a daemon last saw them, for a room that lost them.
+    snapshot: list[Task] = Field([], max_length=BRIEF_MAX_SNAPSHOT)
+
+
+class BriefReply(BaseModel):
+    type: Literal["brief_reply"] = "brief_reply"
+    request_id: str
+    ok: bool
+    # Why not ("none", "conflict", "invalid", "limit", "rate_limited",
+    # "not_allowed", "not_empty"); "" when ok.
+    reason: str = ""
+    brief: Optional[Brief] = None
+    tasks: list[Task] = []
+
+
+class BriefUpdate(BaseModel):
+    """The room's brief changed (None: cleared). Members and dashboards."""
+
+    type: Literal["brief_update"] = "brief_update"
+    brief: Optional[Brief] = None
 
 
 class DecisionFeedbackUpdate(BaseModel):
@@ -1191,6 +1318,7 @@ CLIENT_TO_RELAY: tuple[type[BaseModel], ...] = (
     Nudge,
     PendingChanges,
     NegotiateRequest,
+    BriefRequest,
     InviteRotate,
     MemberRevoke,
     MemberUpdate,
@@ -1236,4 +1364,6 @@ RELAY_TO_CLIENT: tuple[type[BaseModel], ...] = (
     ExplorationUpdate,
     NegotiateReply,
     NegotiationUpdate,
+    BriefReply,
+    BriefUpdate,
 )
