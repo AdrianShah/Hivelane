@@ -32,7 +32,7 @@ export const UPDATES: Update[] = [
       'hivelane github mirror shows the tasks as GitHub issues. It is off by default and refused in encrypted rooms.',
       'Running hivelane up again in a new repo with no remote keeps the same room.',
     ],
-    prs: [],
+    prs: [167, 168, 169, 170, 171],
   },
   {
     slug: 'join-page-and-mac-bee',
@@ -44,7 +44,7 @@ export const UPDATES: Update[] = [
       'A long join command no longer pushes the invite page off centre.',
       'The menu bar bee no longer quits on macOS 27 when it has a label to show, and hivelane bee on says so if it stops right away.',
     ],
-    prs: [],
+    prs: [165, 166],
   },
   {
     slug: 'cheaper-hooks',
