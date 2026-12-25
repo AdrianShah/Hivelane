@@ -27,6 +27,7 @@ from pydantic import BaseModel
 
 try:
     from . import config, suggest
+    from .brief import BriefBoard
     from .file_queue import (
         CLAIM_MAX_SECONDS,
         MAX_QUEUED_PATH_CHARS,
@@ -37,7 +38,7 @@ try:
         QueueNotice,
     )
     from .history import RoomHistory
-    from .tasks import TaskBoard
+    from .plan_board import PlanBoard
     from .exploration import ExplorationStore
     from .negotiation import NegotiationBoard
     from .limits import TokenBucket
@@ -70,6 +71,7 @@ try:
 except ImportError:  # Render rootDir=server
     import config  # type: ignore[no-redef]
     import suggest  # type: ignore[no-redef]
+    from brief import BriefBoard  # type: ignore[no-redef]
     from file_queue import (  # type: ignore[no-redef]
         CLAIM_MAX_SECONDS,
         MAX_QUEUED_PATH_CHARS,
@@ -80,7 +82,7 @@ except ImportError:  # Render rootDir=server
         QueueNotice,
     )
     from history import RoomHistory  # type: ignore[no-redef]
-    from tasks import TaskBoard  # type: ignore[no-redef]
+    from plan_board import PlanBoard  # type: ignore[no-redef]
     from exploration import ExplorationStore  # type: ignore[no-redef]
     from negotiation import NegotiationBoard  # type: ignore[no-redef]
     from limits import TokenBucket  # type: ignore[no-redef]
@@ -857,7 +859,9 @@ class Room:
         self.file_queues = FileQueues()
         self._queue_sweeper: Optional[asyncio.Task] = None
         # The room's task list (server/tasks.py) and its lease sweeper.
-        self.tasks = TaskBoard()
+        self.tasks = PlanBoard()
+        # What the team is building, published with its tasks (server/brief.py).
+        self.brief = BriefBoard()
         # What members' agents read and summarised (server/exploration.py).
         self.exploration = ExplorationStore()
         # (file_path, repo_id, user_id) -> the touch a passed edit_check

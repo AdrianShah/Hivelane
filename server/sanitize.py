@@ -32,19 +32,25 @@ if TYPE_CHECKING:
     try:
         from .models import (
             ActivityMessage,
+            Brief,
             EditCheckRequest,
             IntentMessage,
             PendingChanges,
             PlanMessage,
+            PlanTask,
+            Task,
             TaskRequest,
         )
     except ImportError:  # Render rootDir=server
         from models import (  # type: ignore[no-redef]
             ActivityMessage,
+            Brief,
             EditCheckRequest,
             IntentMessage,
             PendingChanges,
             PlanMessage,
+            PlanTask,
+            Task,
             TaskRequest,
         )
 
@@ -224,6 +230,80 @@ def cap_task(message: TaskRequest) -> None:
         message.areas = clean_areas(message.areas)
     _trim(message.depends_on, MAX_TASK_DEPENDS)
     message.depends_on = [d[:16] for d in message.depends_on]
+
+
+# The brief and the tasks published or restored with it (server/brief.py).
+# All of the brief's text together: every agent in the room reads it, so it
+# has to stay a page, not a document.
+MAX_BRIEF_BYTES = 8 * 1024
+MAX_PLAN_CHECK_BYTES = 500
+MAX_PLAN_REF_CHARS = 256
+# A sealed brief or task: its text, padded and encoded, with room to spare.
+MAX_PLAN_BLOB_CHARS = 64 * 1024
+# In the order they are kept when the whole is over the cap.
+BRIEF_TEXT_FIELDS = ("goal", "stack", "constraints", "out_of_scope", "contracts")
+
+
+def _line(text: str, limit: int) -> str:
+    return truncate_utf8(_TASK_LINE_CONTROL.sub(" ", text).strip(), limit)
+
+
+def _block(text: str, limit: int) -> str:
+    return truncate_utf8(_TASK_BODY_CONTROL.sub(" ", text.replace("\r\n", "\n")).strip(), limit)
+
+
+def _paths(paths: list[str], limit: int) -> list[str]:
+    kept = [
+        p for p in paths
+        if p and len(p) <= MAX_TASK_PATH_CHARS and not _TASK_LINE_CONTROL.search(p)
+    ]
+    return list(dict.fromkeys(kept))[:limit]
+
+
+def _command(text: str) -> str:
+    """A check command, or "" when it is too long or holds control
+    characters: a command cut short or patched is a different command."""
+    text = text.strip()
+    if len(text.encode("utf-8")) > MAX_PLAN_CHECK_BYTES or _TASK_LINE_CONTROL.search(text):
+        return ""
+    return text
+
+
+def _git_ref(ref: str) -> str:
+    """A branch or commit, or "": with control characters or a leading dash
+    it is none, and a teammate's git would read the dash as an option."""
+    bad = ref.startswith("-") or _TASK_LINE_CONTROL.search(ref)
+    return "" if bad else ref[:MAX_PLAN_REF_CHARS]
+
+
+def cap_brief(brief: Brief) -> None:
+    """Clean a brief in place and cut its text to MAX_BRIEF_BYTES in all."""
+    brief.title = _line(brief.title, MAX_TASK_TITLE_BYTES)
+    left = MAX_BRIEF_BYTES - len(brief.title.encode("utf-8"))
+    smallest = len(TRUNCATION_MARKER.encode("utf-8"))
+    for name in BRIEF_TEXT_FIELDS:
+        # truncate_utf8 reads a limit of 0 as "no limit".
+        text = _block(getattr(brief, name), left) if left > smallest else ""
+        setattr(brief, name, text)
+        left -= len(text.encode("utf-8"))
+
+
+def cap_plan_task(task: PlanTask | Task) -> None:
+    """Clean the text and paths of a published or restored task in place."""
+    task.title = _line(task.title, MAX_TASK_TITLE_BYTES)
+    task.body = _block(task.body, MAX_TASK_BODY_BYTES)
+    task.files = _paths(task.files, MAX_TASK_FILES)
+    task.areas = clean_areas(task.areas)
+    task.check = _command(task.check)
+
+
+def cap_restored_task(task: Task) -> None:
+    """cap_plan_task, and the parts of a task that collect as it is worked on."""
+    cap_plan_task(task)
+    for note in task.notes:
+        note.text = _line(note.text, MAX_TASK_TEXT_BYTES)
+    task.branch = _git_ref(task.branch)
+    task.commit = _git_ref(task.commit)
 
 
 # Pending (unpushed) work reports (Room.record_pending). One report per member
