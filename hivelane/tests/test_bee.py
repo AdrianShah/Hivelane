@@ -87,8 +87,10 @@ def test_start_is_detached_and_silent(monkeypatch: pytest.MonkeyPatch, tmp_path:
     monkeypatch.setattr(subprocess, "Popen", fake_popen)
     assert bee.start(4601).startswith("on, ")
     assert seen["argv"] == ["fake-bee", "4601"]
-    for stream in ("stdin", "stdout", "stderr"):
+    for stream in ("stdin", "stdout"):
         assert seen[stream] is subprocess.DEVNULL
+    # Errors go to a file of its own, never to the caller.
+    assert seen["stderr"].name == str(bee.log_path())
     assert (tmp_path / "bee.pid").read_text() == "4242"
 
 
@@ -102,11 +104,31 @@ def test_hide_survives_up_until_bee_on(monkeypatch: pytest.MonkeyPatch, tmp_path
     class FakeProc:
         pid = 4243
 
+        def wait(self, timeout: float) -> None:
+            raise subprocess.TimeoutExpired("fake-bee", timeout)
+
     monkeypatch.setattr(subprocess, "Popen", lambda argv, **kwargs: FakeProc())
     bee.stop(hide=True)
     assert bee.start(4600).startswith("off (you hid it")
     assert bee.start(4600, force=True).startswith("on, ")
     assert not bee.hidden_path().exists()
+
+
+def test_bee_on_says_so_when_the_bee_dies_at_once(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
+    """It used to say "on" for a bee that had crashed, with the reason lost."""
+    import sys
+
+    monkeypatch.setenv("HIVELANE_HOME", str(tmp_path))
+    for var in ("CI", "SSH_CONNECTION", "SSH_TTY", "HIVELANE_BEE"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setattr(bee, "START_WATCH_SECONDS", 30.0)
+    monkeypatch.setattr(bee, "command", lambda port: [sys.executable, "-c", "raise SystemExit('no menu bar')"])
+    said = bee.start(4600, force=True)
+    assert said.startswith("off (it stopped right after starting")
+    assert str(bee.log_path()) in said
+    assert "no menu bar" in bee.log_path().read_text()
+    assert not bee.pid_path().exists()
 
 
 def test_running_pid_sees_a_live_process_and_not_a_dead_one(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
@@ -449,6 +471,29 @@ JSON.stringify(said);
     out = subprocess.run(["osascript", "-l", "JavaScript", str(harness)], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == '["ana wants to join R2345678","sam wants to join R2345678"]'
+
+
+def test_mac_bee_can_draw_its_label(tmp_path: Any) -> None:
+    """The label ("overlap", "2 held") is an attributed string, and building
+    one with alloc.init... throws on macOS 27, which ended the bee."""
+    import shutil
+
+    if shutil.which("osascript") is None:
+        pytest.skip("macOS only")
+    harness = tmp_path / "label.js"
+    harness.write_text(
+        "ObjC.import('Cocoa');\n"
+        + bee.MAC_SCRIPT.split("function run(argv)")[0]
+        + """
+const attrs = $.NSDictionary.dictionaryWithObjectForKey($.NSColor.redColor, $.NSForegroundColorAttributeName);
+const text = styled(' 2 held', attrs);
+JSON.stringify([ObjC.unwrap(text.string), Number(text.length)]);
+""",
+        encoding="utf-8",
+    )
+    out = subprocess.run(["osascript", "-l", "JavaScript", str(harness)], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == '[" 2 held",7]'
 
 
 def test_held_teammate_messages_show_as_a_count_on_the_bee() -> None:
