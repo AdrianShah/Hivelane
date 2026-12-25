@@ -930,6 +930,16 @@ def remove_hooks(settings: dict[str, Any]) -> list[str]:
     return base.remove_hooks(settings)
 
 
+CODEX_REVIEW = "Codex asks you to review and trust new hooks (`/hooks`) before they run."
+
+
+def turn_end_line(change: Any) -> str:
+    """One hivelane.turn_end_hooks.Change, for the user."""
+    if change.error:
+        return f"{change.label}'s end-of-turn hook for autopilot was not changed: {change.error}"
+    return f"set {change.label}'s end-of-turn hook for autopilot in {change.path} ({', '.join(change.events)})"
+
+
 def cmd_hook_install(args: argparse.Namespace) -> int:
     from hivelane import adapters
 
@@ -943,9 +953,20 @@ def cmd_hook_install(args: argparse.Namespace) -> int:
         changes = adapter.install(scope, root)
     except base.SettingsError as exc:
         raise ConfigError(str(exc)) from None
+    from hivelane import turn_end_hooks
+
+    if args.autopilot and not adapter.turn_end_settings():
+        print(f"hivelane: there is no separate autopilot hook to add for {adapter.label}")
+    turn_end = (turn_end_hooks.install if args.autopilot else turn_end_hooks.sync)([args.target])
+    for change in turn_end:
+        print(f"hivelane: {turn_end_line(change)}")
+    code = 1 if any(change.error for change in turn_end) else 0
     if not changes:
-        print(f"hivelane: hooks already installed in {path}, nothing to do")
-        return 0
+        if not turn_end:
+            print(f"hivelane: hooks already installed in {path}, nothing to do")
+        elif args.target == "codex" and not code:
+            print(f"  {CODEX_REVIEW}")
+        return code
     command = adapter.hook_command
     print(f"hivelane: added hooks to {path}")
     for event in changes:
@@ -954,8 +975,8 @@ def cmd_hook_install(args: argparse.Namespace) -> int:
     if warning:
         print(f"  ! {warning}")
     if args.target == "codex":
-        print("  Codex asks you to review and trust new hooks (`/hooks`) before they run.")
-    return 0
+        print(f"  {CODEX_REVIEW}")
+    return code
 
 
 def cmd_hook_uninstall(args: argparse.Namespace) -> int:
@@ -968,6 +989,12 @@ def cmd_hook_uninstall(args: argparse.Namespace) -> int:
         changes = adapters.load(args.target).uninstall(scope, root)
     except base.SettingsError as exc:
         raise ConfigError(str(exc)) from None
+    if not args.global_scope and adapters.load(args.target).turn_end_state():
+        # It serves every repo, so it goes with the user-level hooks.
+        print(
+            "hivelane: the end-of-turn hook for autopilot is in your user-level settings and stays; "
+            f"`hivelane hook uninstall {args.target} --global` removes it"
+        )
     if not changes:
         print(f"hivelane: no hivelane hooks found in {path}")
         return 0
@@ -1023,6 +1050,14 @@ def setup_hooks(root: Path, *, skip: bool, assume_yes: bool) -> None:
             say(f"  {mark('ok')} {spec.label} ({evidence}): added hooks to {where} ({', '.join(result.added)})")
         else:
             say(f"  {mark('ok')} {spec.label} ({evidence}): hooks already in {where}")
+    if not skip:
+        from hivelane import turn_end_hooks
+
+        for change in turn_end_hooks.sync([spec.id for spec, _ in targets]):
+            wrote_any = wrote_any or not change.error
+            say(f"  {mark('warn' if change.error else 'ok')} {turn_end_line(change)}")
+            if change.agent == "codex" and not change.error:
+                say(f"      {CODEX_REVIEW}")
     if not skip and primary_error is None and any(spec.id == detect.PRIMARY_AGENT for spec, _ in targets):
         wrote_any = cover_worktrees(root, assume_yes=assume_yes) or wrote_any
     if wrote_any:
@@ -2393,6 +2428,10 @@ def run_doctor_checks(root_arg: Optional[str], port: int) -> list[Check]:
             )
         )
 
+    turn_end = _turn_end_check()
+    if turn_end is not None:
+        checks.append(turn_end)
+
     checks.append(_token_check())
 
     svc = load_service()
@@ -2425,6 +2464,24 @@ def run_doctor_checks(root_arg: Optional[str], port: int) -> list[Check]:
     checks.append(_transport_check(relay, bool(config is not None and config.insecure)))
     checks.extend(_relay_checks(relay))
     return checks
+
+
+def _turn_end_check() -> Optional[Check]:
+    """The end-of-turn hook autopilot needs. None without it: most people never
+    turn autopilot on, and a line about it would read as something missing."""
+    from hivelane import adapters, turn_end_hooks
+    from hivelane.adapters import base
+
+    found = turn_end_hooks.states()
+    if not found:
+        return None
+    label = "Autopilot hook installed"
+    old = [adapters.load(agent).label for agent, state in found.items() if state == "old"]
+    if old:
+        # Its timeout may be shorter than its wait: the agent would kill the
+        # hook and never hear of the task it was given.
+        return Check(label, "fail", f"out of date for {', '.join(old)}", "run `hivelane up`")
+    return Check(label, "ok", ", ".join(str(adapters.load(agent).settings_path(base.USER_SCOPE)) for agent in found))
 
 
 def _token_check() -> Check:
@@ -3311,7 +3368,8 @@ def build_parser() -> argparse.ArgumentParser:
         hook_cmd.add_argument("--port", type=int, default=None)
         hook_cmd.add_argument(
             "--hold", type=int, default=0, metavar="SECONDS",
-            help="let a blocked edit wait this long for its turn (keep it well under the hook's timeout; 0: never)",
+            help="let a blocked edit wait this long for its turn, or a finished agent for its next task "
+            "(keep it well under the hook's timeout; 0: never)",
         )
         hook_cmd.set_defaults(func=cmd_hook_agent)
 
@@ -3322,6 +3380,11 @@ def build_parser() -> argparse.ArgumentParser:
         dest="global_scope",
         action="store_true",
         help="use the user-level config (~/.claude, ~/.codex, ~/.cursor, ~/.gemini)",
+    )
+    install.add_argument(
+        "--autopilot",
+        action="store_true",
+        help="also add the end-of-turn hook autopilot needs, to your user-level config",
     )
     install.set_defaults(func=cmd_hook_install)
 

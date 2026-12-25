@@ -73,18 +73,19 @@ The authoritative statement is the docstring at the top of
 | `executables`, `config_dirs` | How `hivelane.detect` spots the agent: commands on PATH, directories under the home directory. |
 | `capabilities` | `{"can_block", "has_intent", "has_post_edit"}`, each a bool. `can_block` means a pre-edit hook can stop the edit. |
 | `normalize(payload) -> list[dict]` | Native payload to event dicts with every key in `base.EVENT_FIELDS`. `[]` for anything Hivelane does not care about or cannot parse. **Never raises.** |
-| `render(event, ack) -> HookOutput` | The ack as stdout text and an exit code. Only a `pre_edit` may decide anything. Anything that is not a well-formed warn or block reads as allow. A block is never rendered as an allow, and a warn never auto-approves. **Never raises.** |
+| `render(event, ack) -> HookOutput` | The ack as stdout text and an exit code. Only a `pre_edit` or `pre_shell` may decide anything. A `turn_end` ack may carry work: render `base.continue_prompt(ack)` in the agent's own "carry on" form, print nothing when it is empty, and never make it a permission decision. Anything that is not a well-formed warn or block reads as allow. A block is never rendered as an allow, and a warn never auto-approves. **Never raises.** |
 | `render_notice(event, message) -> HookOutput` | A user-visible notice that decides nothing (the daemon is offline). Defaults to printing nothing. |
 | `passthrough(payload) -> str` | What to print when nothing else was. Defaults to `""`. |
 | `context_events` | The event kinds whose output can carry model-visible context (an ack's `context`: a teammate's [negotiation](negotiation.md) request, or the answer to one). The daemon only attaches context to these kinds. Render it with the agent's own mechanism (`additionalContext`, `agent_message`, ...) and `base.ack_context(ack)`, and never as an approval. Defaults to `()`: the agent sees requests only in `hivelane status`. |
 | `settings_path(scope, root)` | The hook config file for `"user"` scope (`root` ignored) or `"project"` scope under `root`. |
+| `turn_end_settings()` | The end-of-turn hook in the agent's config format, when the agent has one that autopilot can use. Defaults to `{}`. It is kept apart from the hooks `install` writes: `install_turn_end`, `uninstall_turn_end` and `turn_end_state` handle it, in the user's own settings only, because an agent with it in two files would ask for work twice and could be given two tasks. |
 | `install` / `uninstall` / `is_installed` | Idempotent and marker-based: Hivelane's entries are found by `hivelane hook` in their command, everything else in the file is left alone, and a file that does not parse raises `SettingsError` and is never overwritten. |
 
 The event dict fields:
 
 | Field | Meaning |
 |-------|---------|
-| `kind` | `intent` (a prompt), `pre_edit`, `post_edit`, `plan`, or `pre_shell` / `post_shell` around a shell command. |
+| `kind` | `intent` (a prompt), `pre_edit`, `post_edit`, `plan`, `pre_shell` / `post_shell` around a shell command, or `turn_end` when the agent has finished and is about to go idle (`base.turn_end_event`). |
 | `agent` | Your adapter's id. |
 | `session_id`, `cwd` | The agent's session and working directory. Paths are keyed on the repo root found from `cwd`. |
 | `prompt` | For `intent`: the user's prompt. |
@@ -92,6 +93,8 @@ The event dict fields:
 | `old_content` / `new_content` | The file before a `pre_edit` / after a `post_edit`, read from disk (`base.read_text`), so the daemon can work out which lines and functions change. |
 | `tool` | The agent's tool name, for display. |
 | `command`, `call_id` | For `pre_shell` / `post_shell`: the command line (capped) and the agent's id for the tool call, which pairs the two (`files` holds the likely write targets). |
+| `stop_active` | For `turn_end`: the agent only ran on because a hook told it to. On an `intent`: the prompt is such a continuation, not something the person typed. |
+| `hold` | Seconds the hook can wait for an answer, from the installed command's `--hold`. `hook_fast` sets it; leave it out. |
 | `edit_hints` | Optional, for string-replacement edits: `[{"old", "new"}]` (`base.string_hints`), so the daemon can predict the touched lines before the edit happens. |
 | `summary`, `files`, `symbols` | For `plan`: the plan text and the candidate files and symbols in it (`base.plan_event` fills these in). |
 | `steps`, `plan_partial` | For `plan`: the plan's steps as `[{"content", "status"[, "id"]}]` (status `pending`, `in_progress`, `completed`, `removed`; build them with `base.plan_steps` / `base.plan_step`), which the daemon mirrors as [room tasks](tasks.md#agent-plans). `plan_partial: true` when they update single steps rather than list the whole plan. |
@@ -116,6 +119,25 @@ and `hivelane.adapters.base`. No pydantic, no `json`, `re`, `typing` or
 Install-time code can import whatever it needs inside the function.
 `hivelane/tests/test_adapter_hook_path.py` runs every registered adapter in a
 subprocess and fails if anything heavier shows up in `sys.modules`.
+
+### Claude Code and Codex at the end of a turn
+
+Both run `Stop` and take `{"decision": "block", "reason": "..."}` as "carry on
+with this". The daemon being down, slow or answering nonsense lets the agent
+stop, without a notice, and a stop never starts a daemon. Not asked for work:
+
+- subagents (`SubagentStop` only closes their lane, as before);
+- an interrupted turn: Claude Code documents that `Stop` does not run for one,
+  Codex has a separate `Interrupt` event. When the agent ends the hook while it
+  waits, the daemon notices and stops looking for work;
+- a session in plan mode, or a Claude Code session whose own subagents or
+  workflows are still running;
+- a payload with `cursor_version` or `status` in the Claude Code adapter.
+  Cursor also runs the hooks in `.claude/settings.json`, and has its own
+  adapter. This is based on Cursor's documentation, not on a captured payload.
+
+Claude Code ends the turn anyway after 8 continuations in a row without a tool
+call.
 
 ### Reads and searches (optional)
 
@@ -448,6 +470,7 @@ Seven fixtures are required, and you can add more (Codex has
 | `malformed.json` | A payload with a broken field (a numeric path, a missing tool input): `[]`. |
 | `pre_shell.json` | A shell command about to run that writes files: one `pre_shell` event, its likely write targets in `files` (absolute). |
 | `post_shell.json` | The same command after it ran: one `post_shell` event. |
+| `turn_end.json` | Optional, for agents with an end-of-turn hook: a finished turn, one `turn_end` event. |
 
 Use real payloads captured from the agent whenever you can (run the agent
 with a hook that copies stdin to a file), with anything private removed. The
@@ -500,7 +523,7 @@ hivelane hook install example          # writes .example/hooks.json in this repo
 ```
 
 `scripts/bench_hook.py` times one hook invocation from a cold start
-(`--shell` times a shell command's pre-hook, with the daemon's snapshot when
+(`--stop` times the end of a turn, `--shell` a shell command's pre-hook, with the daemon's snapshot when
 combined with `--relay`). It builds Claude Code and Codex edit payloads today; add your agent's pre-edit
 payload to its `payload()` function and run it with `--agent example` to
 confirm the new module costs no more than the others.

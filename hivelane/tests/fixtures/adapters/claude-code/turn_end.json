@@ -1,0 +1,3 @@
+{"payload": {"session_id": "s1", "transcript_path": "{tmp}/t.jsonl", "cwd": "{tmp}", "permission_mode": "default", "hook_event_name": "Stop", "stop_hook_active": false, "last_assistant_message": "Done.",
+  "background_tasks": [{"id": "task-001", "type": "shell", "status": "running", "description": "dev server", "command": "npm run dev"}], "session_crons": []},
+ "expect": [{"kind": "turn_end", "cwd": "{tmp}", "stop_active": false, "hold": null, "prompt": null}]}

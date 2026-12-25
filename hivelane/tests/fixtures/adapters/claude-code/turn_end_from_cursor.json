@@ -1,0 +1,3 @@
+{"unverified": "Assembled from Cursor's documented stop payload; what Cursor really sends to a Claude Code hook was never captured.",
+ "payload": {"session_id": "s1", "conversation_id": "s1", "cwd": "{tmp}", "cursor_version": "2.0", "hook_event_name": "Stop", "status": "aborted", "loop_count": 0},
+ "expect": []}
