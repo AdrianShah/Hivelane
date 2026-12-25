@@ -111,7 +111,8 @@ before it runs. `off` removes the hook again once autopilot is on in no room.
 ### What an approval covers
 
 - **The text you were shown, nothing else.** Hivelane stores a SHA-256 digest
-  of the brief and of each task (title, body, files, areas and check). Task
+  of the brief and of each task (title, body, files, areas, check and how it
+  lands). Task
   ids and revision numbers come from the relay and are not relied on. If a
   task is edited, even while you are reading it, it has a different digest and
   waits for you again. If the brief changes, nothing runs until you run

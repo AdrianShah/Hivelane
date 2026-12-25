@@ -588,6 +588,11 @@ class Autopilot:
         instructions = getattr(self.daemon.landing, "instructions", None)
         if instructions is None:
             return fallback
+        # The instructions quote the titles of the work this builds on. Whoever
+        # held such a task could reword it before finishing it, so a title
+        # nobody approved is left out, like results and notes.
+        conn = binding.connection
+        tasks = [t if self._allowed(conn, t)[0] else {**t, "title": ""} for t in tasks]
         try:
             root = binding.root or repo_root(event.cwd)
             text = await asyncio.wait_for(instructions(task, tasks, root), LANDING_SECONDS)
