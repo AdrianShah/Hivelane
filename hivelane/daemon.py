@@ -68,7 +68,7 @@ from hivelane.events import EventAck, NormalizedEvent
 from hivelane import merge_order as merge_order_view
 from hivelane.outcome_book import OutcomeBook
 from hivelane.autopilot import Autopilot
-from hivelane.brief import BriefDesk
+from hivelane.brief import BriefDesk, open_brief, seal_request
 from hivelane.github_mirror import GithubMirror
 from hivelane.landing import LandingWatch
 from hivelane.plan_tasks import PlanTasks
@@ -1230,6 +1230,9 @@ class RoomConnection:
         # The room's brief as last heard, opened; None when there is none
         # (hivelane/brief.py).
         self.brief: Optional[Brief] = None
+        # Keeps the room's copy of it; set by the Daemon on the connections it
+        # starts, not on lanes (one copy per room is enough).
+        self.brief_desk: Optional[BriefDesk] = None
         self._brief_waiters: dict[str, asyncio.Future[BriefReply]] = {}
 
     @property
@@ -1334,7 +1337,8 @@ class RoomConnection:
         | FileRequest
         | TaskRequest
         | PendingChanges
-        | NegotiateRequest,
+        | NegotiateRequest
+        | BriefRequest,
     ) -> Any:
         """The e2e form of message: names hashed, content emptied, the real
         values in its blob. The relay still matches overlaps (equal names hash
@@ -1343,6 +1347,8 @@ class RoomConnection:
         assert key is not None
         if isinstance(message, NegotiateRequest):
             return self.negotiation.seal(key, message)
+        if isinstance(message, BriefRequest):
+            return seal_request(self, key, message)
         if isinstance(message, PendingChanges):
             # Paths and symbols hashed like an edit_check's, so the relay can
             # match them; the real ones (for dashboards) only in the blob.
@@ -2018,13 +2024,10 @@ class RoomConnection:
         brief_reply. The answer as plain JSON, with e2e blobs opened."""
         if not self.live:
             return {"ok": False, "reason": "offline"}
-        if self.e2e_key is not None and (brief is not None or tasks or snapshot):
-            # Not sealed yet: nothing readable may reach an e2e room's relay.
-            return {"ok": False, "reason": "not_sent"}
         request_id = uuid.uuid4().hex
         try:
             request = BriefRequest(
-                request_id=request_id, op=op, repo_id=self._wire_repo_id(repo_id) if repo_id else "",  # type: ignore[arg-type]
+                request_id=request_id, op=op, repo_id=repo_id,  # type: ignore[arg-type]
                 base_rev=base_rev, brief=brief, tasks=tasks or [], snapshot=snapshot or [],
             )
         except ValueError as exc:
@@ -2052,7 +2055,18 @@ class RoomConnection:
 
     def _open_brief(self, brief: Optional[Brief]) -> Optional[Brief]:
         """brief readable: in an e2e room its text comes out of the blob."""
-        return brief
+        return open_brief(self, brief)
+
+    def _on_brief_update(self, data: dict[str, Any]) -> None:
+        """The brief as it is now (None: cleared). A pause arrives this way, so
+        one that cannot be read must not take the rest of its batch along."""
+        try:
+            self.brief = self._open_brief(BriefUpdate.model_validate(data).brief)
+        except ValidationError as exc:
+            print(f"hivelane: ignoring a malformed brief update ({exc.error_count()} problem(s))", file=sys.stderr)
+            return
+        if self.brief_desk is not None:
+            self.brief_desk.heard(self)
 
     # --- merge order advice (server/merge_order.py) ---------------------------------
 
@@ -2314,14 +2328,15 @@ class RoomConnection:
         | TaskRequest
         | PendingChanges
         | MemberUpdate
-        | NegotiateRequest,
+        | NegotiateRequest
+        | BriefRequest,
     ) -> bool:
         """Queue message for the relay; False when it cannot go (an e2e room
         without a key, or a message that cannot be encoded or made to fit a
         frame). Never raises: a caller's batch must not die with one message."""
         sealable = (
             ActivityMessage, IntentMessage, EditCheckRequest, PlanMessage, FileRequest, TaskRequest, PendingChanges,
-            NegotiateRequest,
+            NegotiateRequest, BriefRequest,
         )
         if self.e2e_required and self.e2e_key is None and isinstance(message, sealable):
             # An e2e room without a key: never fall back to cleartext.
@@ -2345,7 +2360,8 @@ class RoomConnection:
         # owner's decision has a teammate waiting at the door; a file_request
         # has `hivelane wait` (and so an agent) waiting on it.
         if isinstance(
-            message, (EditCheckRequest, PlanMessage, FileRequest, JoinDecision, RoomPolicy, TaskRequest, NegotiateRequest)
+            message,
+            (EditCheckRequest, PlanMessage, FileRequest, JoinDecision, RoomPolicy, TaskRequest, NegotiateRequest, BriefRequest),
         ):
             self._priority_outbox.put_nowait(payload)
         else:
@@ -2360,7 +2376,7 @@ class RoomConnection:
         when even its slimmest form is over MAX_FRAME_BYTES."""
         sealable = (
             ActivityMessage, IntentMessage, EditCheckRequest, PlanMessage, FileRequest, TaskRequest, PendingChanges,
-            NegotiateRequest,
+            NegotiateRequest, BriefRequest,
         )
         if isinstance(message, PendingChanges):
             return self._encode_pending(message)
@@ -2737,6 +2753,10 @@ class RoomConnection:
             return
         self.connected = True
         self.connected_since = time.time()
+        # Known again from this link's catch-up, if the room still has one.
+        self.brief = None
+        if self.brief_desk is not None:
+            self.brief_desk.joined(self)
         print(f"hivelane: connected to room {self.room} as {self.name}")
 
     def _not_before(self, payload: str) -> float:
@@ -3130,7 +3150,7 @@ class RoomConnection:
             return
 
         if kind == "brief_update":
-            self.brief = self._open_brief(BriefUpdate.model_validate(data).brief)
+            self._on_brief_update(data)
             return
 
         if kind == "merge_order":
@@ -3150,6 +3170,10 @@ class RoomConnection:
         if kind == "hivelane_feed":
             for event in data.get("events") or []:
                 if not isinstance(event, dict):
+                    continue
+                if event.get("type") == "brief_update":
+                    # Live changes come batched, only a joiner's catch-up bare.
+                    self._on_brief_update(event)
                     continue
                 self._note_peers(event)
                 self._note_room_settings(event)
@@ -4095,6 +4119,8 @@ class Daemon:
             answer["ignored_files"] = ignored
         if ignored_areas:
             answer["ignored_areas"] = ignored_areas
+        if body.op != "list" and answer.get("ok"):
+            self.briefs.touch(conn)
         return answer
 
     async def merge_order(self, body: OrderQuery) -> dict[str, Any]:
@@ -4679,6 +4705,7 @@ class Daemon:
     def _start_connection(self, conn: RoomConnection) -> None:
         conn.ghost_sink = self.ghost.record
         conn.outcomes = self.outcomes
+        conn.brief_desk = self.briefs
         task = conn.start()
         if self._default is None or conn is not self._default.connection:
             task.add_done_callback(lambda _t, conn=conn: self._report_fatal(conn))
@@ -4753,6 +4780,8 @@ class Daemon:
         ack = await conn.handle_event(event, binding, own_names=own_names)
         if event.kind == "intent":
             ack = self._with_status(event, binding.connection, ack)
+            ack = await self._with_negotiation(event, binding, conn, ack)
+            return await self.briefs.with_context(event, binding, ack)
         if event.kind == "post_edit":
             self._pending_soon()
             self.ghost.local_edit()
@@ -5403,6 +5432,7 @@ class Daemon:
             self._ghost_task.cancel()
             self._ghost_task = None
         await self.landing.aclose()
+        self.briefs.close()
         with contextlib.suppress(Exception):
             await self.outcomes.aclose()
         lanes = [lane.conn for lane in self._lanes.values() if lane.owned]
