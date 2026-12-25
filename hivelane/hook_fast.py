@@ -63,6 +63,10 @@ HOOK_TOTAL_BUDGET = 3.0
 # The longest a blocked edit waits for its turn inside the hook, however long
 # `--hold` asks for: a person watching the agent should not think it hung.
 MAX_HOLD_SECONDS = 60.0
+# On top of `hold`, for the answer to a turn_end: the claim it may end with is
+# itself a round trip to the relay. Giving up between the claim and its answer
+# would leave a task claimed by an agent that never heard of it.
+TURN_END_GRACE = 5.0
 # Below this much budget a further post is not worth starting.
 MIN_POST_BUDGET = 0.05
 # Loopback connects complete in the kernel even when the daemon's event loop is
@@ -313,7 +317,9 @@ def post_event(
     if token is None:
         token = read_token()
     deadline = time.monotonic() + timeout
-    prove_daemon(port, token, deadline, timeout)
+    # A daemon that is alive proves itself at once, however long the event's
+    # own answer may take: a hung one must not cost the whole of a long wait.
+    prove_daemon(port, token, min(deadline, time.monotonic() + HOOK_POST_TIMEOUT), timeout)
     body = hook_json.dumps(event).encode("utf-8")
     request = (
         f"POST /events HTTP/1.1\r\n"
@@ -688,6 +694,18 @@ def wait_turn(event: dict[str, Any], ack: Any, stamp: Any, port: int, hold: floa
     return final
 
 
+def ask_next(event: dict[str, Any], port: int, hold: float) -> Any:
+    """The daemon's answer to an agent that is about to go idle, or None.
+
+    Every failure is silent and lets the agent stop. No offline notice (the
+    next prompt or edit gives it) and no daemon started: an agent going idle
+    is no reason to, and there would be nobody to hand its answer to."""
+    try:
+        return post_event({**event, "hold": hold}, port, timeout=hold + TURN_END_GRACE)
+    except (DaemonUnreachable, BadResponse, ValueError, OSError):
+        return None
+
+
 def run_agent(agent_id: str, port: int, hold: float = 0.0) -> int:
     """Handle one hook invocation for any registered adapter: stdin payload in,
     response out.
@@ -699,10 +717,10 @@ def run_agent(agent_id: str, port: int, hold: float = 0.0) -> int:
     several agents read exit 2 as "block", so a broken hook must never stall
     the agent.
 
-    hold: seconds a blocked edit may wait here for its turn (wait_turn), from
-    the installed command's --hold. It is only ever as long as the timeout
-    installed next to it allows, because an agent lets an edit through when
-    its hook times out.
+    hold: seconds a blocked edit may wait here for its turn (wait_turn), or an
+    agent that finished its turn for more work (ask_next), from the installed
+    command's --hold. It is only ever as long as the timeout installed next to
+    it allows, because an agent lets an edit through when its hook times out.
     """
     adapter: Any = None
     payload: Any = None
@@ -713,10 +731,16 @@ def run_agent(agent_id: str, port: int, hold: float = 0.0) -> int:
         events = adapter.normalize(payload)
         if not events:
             return 0
+        hold = max(0.0, min(hold, MAX_HOLD_SECONDS))
+        if events[0].get("kind") == "turn_end":
+            output = adapter.render(events[0], ask_next(events[0], port, hold))
+            if output.stdout:
+                sys.stdout.write(output.stdout)
+                wrote = True
+            return output.exit_code if output.exit_code in (0, 2) else 0
         results: list[Any] = []
         failure: Optional[tuple[dict[str, Any], DaemonUnreachable]] = None
         deadline = time.monotonic() + HOOK_TOTAL_BUDGET
-        hold = min(hold, MAX_HOLD_SECONDS)
         # One file at a time: a call over several files is refused as a whole,
         # and waiting for one of them says nothing about the others.
         waits = hold > 0 and len(events) == 1 and events[0].get("kind") == "pre_edit"

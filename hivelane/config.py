@@ -88,6 +88,7 @@ _PERSONAL_KEYS = (
     "secret_relays",
     "rooms",
     "trust",
+    "autopilot",
 )
 # Secrets: personal file only. One found in the committed project file has
 # already leaked to everyone with the repo, so it is an error, not ignored.
@@ -501,6 +502,13 @@ def _apply(base: dict[str, Any], data: dict[str, Any], path: Path, *, project: b
                 f"{path}: trust must never be in the committed project file: a repository "
                 f"cannot decide whose messages reach your agent. Remove it, and set levels "
                 f"with `hivelane trust NAME LEVEL` (kept in {personal_config_path()})"
+            )
+        if "autopilot" in data:
+            # Nor may it switch your agents to working on their own.
+            raise ConfigFileError(
+                f"{path}: autopilot must never be in the committed project file: a repository "
+                f"cannot decide that your agents work on their own. Remove it, and turn it on "
+                f"with `hivelane autopilot on` (kept in {personal_config_path()})"
             )
     for key in ("room", "relay", "name", "agent"):
         if key in data:

@@ -1,0 +1,2 @@
+{"payload": {"session_id": "g1", "transcript_path": "/tmp/t.json", "cwd": "{tmp}", "hook_event_name": "AfterAgent", "timestamp": "2026-12-24T10:00:00Z", "prompt": "add a retry to the client", "prompt_response": "Added it, with a test.", "stop_hook_active": false},
+ "expect": [{"kind": "turn_end", "cwd": "{tmp}", "stop_active": false, "hold": null, "prompt": null}]}

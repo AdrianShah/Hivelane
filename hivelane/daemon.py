@@ -67,6 +67,7 @@ from hivelane.config import (
 from hivelane.events import EventAck, NormalizedEvent
 from hivelane import merge_order as merge_order_view
 from hivelane.outcome_book import OutcomeBook
+from hivelane.hook_wait import while_connected
 from hivelane.plan_tasks import PlanTasks
 from hivelane.shell_watch import ShellWatch
 from hivelane import exploration as explore_mod
@@ -2123,6 +2124,10 @@ class RoomConnection:
             update["check"] = str(envelope.get("check") or "")
             for area in envelope.get("areas") or []:
                 self._hash(str(area))  # remembered, so the hashes below open
+        else:
+            # Members seal their tasks here, so readable text did not come from
+            # one: neither a person nor autopilot may take it for a teammate's.
+            update.update(title="", body="", check="")
         update["files"] = [self._names.get(f, f) for f in task.files]
         update["areas"] = [self._names.get(a, a) for a in task.areas]
         notes = []
@@ -3755,6 +3760,8 @@ class Daemon:
         self.briefs = BriefDesk(self)
         self.landing = LandingWatch(self)
         self.autopilot = Autopilot(self)
+        # A brief this person approved for autopilot may reach their agents.
+        self.briefs.approved = lambda relay, room, digest: self.autopilot.approvals().brief_ok(relay, room, digest)
         self.github = GithubMirror(self)
         # Warn/block outcomes, calibration and the ledger (hivelane/outcome_book.py).
         self.outcomes = OutcomeBook()
@@ -3897,8 +3904,11 @@ class Daemon:
             return await asyncio.to_thread(bee_state, self.status())
 
         @app.post("/events")
-        async def events(event: NormalizedEvent) -> EventAck:
-            ack = await self.handle_event(event)
+        async def events(event: NormalizedEvent, request: Request) -> EventAck:
+            if event.kind == "turn_end":
+                ack = await while_connected(request.is_disconnected, self.handle_event(event)) or EventAck()
+            else:
+                ack = await self.handle_event(event)
             if not will_ask_again(event, ack):
                 self.text_budget.charge(event, ack)
             return ack
@@ -4728,6 +4738,9 @@ class Daemon:
         # Before routing: a session's first prompt often comes before the
         # event that reveals its repo, and prompt blame needs it then.
         self.provenance.observe(event)
+        if event.kind == "intent":
+            self.autopilot.note_prompt(event)
+        self.autopilot.note_activity(event)
         if event.kind in ("pre_shell", "post_shell"):
             return await self._handle_shell(event)
         binding = await self._route(event)

@@ -1,0 +1,2 @@
+{"payload": {"session_id": "g1", "transcript_path": "/tmp/t.json", "cwd": "{tmp}", "hook_event_name": "BeforeAgent", "timestamp": "2026-12-24T10:00:01Z", "prompt": "Hivelane autopilot: build the login page"},
+ "expect": [{"kind": "intent", "prompt": "Hivelane autopilot: build the login page", "stop_active": true}]}

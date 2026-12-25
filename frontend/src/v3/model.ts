@@ -10,6 +10,7 @@ import type { LaneDerived } from '../dashboard/laneFacts';
 import type { LaneState } from '../dashboard/laneState';
 import type { PreventionSummary } from '../dashboard/prevented';
 import type { SessionLog } from '../dashboard/sessionLog';
+import type { PlanControl } from '../dashboard/usePlanControl';
 import type { RoomStats } from '../dashboard/stats';
 import type {
   AgentKind,
@@ -156,5 +157,7 @@ export interface V3Model {
   /** Agent-to-agent negotiation threads (negotiation_update frames). */
   negotiations: Record<string, NegotiationThread>;
   highlightFile: string | null;
+  /** The team's plan state and its pause / start / resume (v3/PlanControls.tsx). */
+  plan: PlanControl;
   actions: V3Actions;
 }

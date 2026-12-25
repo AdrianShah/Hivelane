@@ -66,6 +66,7 @@ export const SIDEBAR = [
       { slug: 'kickoff', file: 'docs/kickoff.md', label: 'Shared plans' },
       { slug: 'tasks', file: 'docs/tasks.md', label: 'Room tasks' },
       { slug: 'briefs', file: 'docs/briefs.md', label: 'Team briefs' },
+      { slug: 'autopilot', file: 'docs/autopilot.md', label: 'Autopilot' },
       { slug: 'prompt-blame', file: 'docs/prompt-blame.md', label: 'Prompt blame' },
       { slug: 'merge-order', file: 'docs/merge-order.md', label: 'Merge order' },
       { slug: 'landing', file: 'docs/landing.md', label: 'How work lands' },
