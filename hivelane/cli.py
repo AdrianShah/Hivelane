@@ -3019,6 +3019,18 @@ def cmd_negotiate(args: argparse.Namespace) -> int:
     )
 
 
+def cmd_autopilot(args: argparse.Namespace) -> int:
+    """`hivelane autopilot on | off | status | approve` (hivelane/autopilot_cli.py)."""
+    from hivelane import autopilot_cli
+
+    port = resolve_port(args.port)
+    return autopilot_cli.cmd_autopilot(
+        args,
+        call=lambda path, body: _daemon_call(port, path, body, timeout=autopilot_cli.REQUEST_TIMEOUT),
+        say=say,
+    )
+
+
 def cmd_wait(args: argparse.Namespace) -> int:
     """Block until FILE is free for this repo's room: 0 when it is (or nothing
     coordinates it), 1 on timeout. Polls the daemon, which asks the relay for
@@ -3280,6 +3292,11 @@ def build_parser() -> argparse.ArgumentParser:
     from hivelane import negotiate_cli
 
     negotiate_cli.register(sub, port_help, cmd_negotiate)
+
+    # `hivelane autopilot` (hivelane/autopilot_cli.py): stdlib imports only.
+    from hivelane import autopilot_cli
+
+    autopilot_cli.register(sub, port_help, cmd_autopilot)
 
     doctor = sub.add_parser("doctor", help="check the setup and say how to fix what is wrong")
     doctor.add_argument("--root", default=None, metavar="PATH", help=root_help)

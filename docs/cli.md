@@ -31,6 +31,7 @@ managing the daemon, or for advanced and scripted use.
 | [`ghost-merge`](#hivelane-ghost-merge) | Approve the check command a ghost merge runs. |
 | [`kickoff`](#hivelane-kickoff) | Turn a conversation into a [shared plan](kickoff.md): a brief and tasks the team's agents split. |
 | [`task`](#hivelane-task) | The room's shared task list: add, claim, finish (a claimed task reserves its files). |
+| [`autopilot`](#hivelane-autopilot) | Let your agents work through the room's plan on their own (off by default). |
 
 Global options: `--version` prints `hivelane X.Y.Z`; `-h`/`--help` works on
 every command.
@@ -504,6 +505,30 @@ a person at a terminal (stdin and stdout a TTY), so an agent's shell tool
 cannot do it. Lowering trust and denying always work. See
 [Trust and approval](negotiation.md#trust-and-approval).
 
+## hivelane autopilot
+
+```text
+hivelane autopilot on [--tasks N] [--minutes N] [--port PORT]
+hivelane autopilot approve [ID] [--port PORT]
+hivelane autopilot off [--all] [--port PORT]
+hivelane autopilot status [--port PORT]
+```
+
+`on` prints the room's brief and open tasks in full, asks how many tasks (1 to
+100, default 10) and minutes (1 to 1440, default 120) a run may take unless
+`--tasks` and `--minutes` say so, and turns autopilot on once you type back a
+code. `approve` does the same for tasks added since, or for the one named by
+`ID`, which is the only way to approve a task that came from a dashboard or a
+GitHub issue. `on` also adds the agents' end-of-turn hook to your user-level
+agent settings, after naming the files, and `off` removes it once autopilot is
+on in no room. `on` and `approve` refuse to run without a person at a terminal, or in a shell
+that belongs to an agent. `off` (with `--all`, in every room and without the
+daemon) and `status` always work. Exit 1 when nothing was approved because you
+did not confirm, the plan cannot be read or the relay refused, and when a hook
+could not be added (autopilot is then on, but that agent does not carry on by
+itself). See
+[Autopilot](autopilot.md#approving-what-your-agents-may-do-on-their-own).
+
 ## hivelane relay
 
 ```text
@@ -623,7 +648,9 @@ is not coordinated until it is fixed.
 holds `name`, `relay`, `agent`, per-repo remembered rooms (`rooms`), and the
 per-room secrets that must never be committed: `room_keys`, `owner_tokens`,
 `invite_secrets` (from invite links) and `member_tokens` (issued by the relay
-once you were let in; the daemon writes these). The last three are bound to
+once you were let in; the daemon writes these). It also holds your `trust`
+levels and `autopilot` approvals, which are refused in `.hivelane.toml`.
+`owner_tokens`, `invite_secrets` and `member_tokens` are bound to
 the relay that issued them (`secret_relays`) and only ever sent to that relay:
 a link or a cloned repo's `.hivelane.toml` that names the same room on another
 relay gets none of them. It can't override `.hivelane.toml`'s room or conflict
