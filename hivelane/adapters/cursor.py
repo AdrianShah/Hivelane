@@ -51,6 +51,27 @@ observational) follows it. They become `pre_shell` / `post_shell`
 `beforeShellExecution` is not used: its documented `"ask"` may prompt, so
 hivelane's no-decision answer would interrupt every command.
 
+End of a turn: `stop` (`status`: "completed" | "aborted" | "error",
+`loop_count`) becomes `turn_end`, for a completed turn only. Its one output
+field, `followup_message`, is submitted "as the next user message" when it is
+not empty. `loop_count` is how often a stop hook has already continued this
+conversation; `loop_limit` in the hook's entry caps that (default 5, null for
+no cap). `stop` is not a permission hook, so empty output is a safe answer.
+Checked 2026-12-24. That day cursor.com/docs/hooks (and /docs/agent/hooks)
+redirected to https://docs.grok.com/build/agents-window/hooks, which describes
+the same `.cursor/hooks.json`, `cursor_version` and events under the product
+name Grok Build. Not stated there, so not relied on:
+- whether `loop_count` starts over when the person types a new prompt;
+- whether a follow-up fires `beforeSubmitPrompt` (base.CONTINUE_PREFIX marks
+  it in case it does);
+- the default hook timeout (ours is always written), and whether the person
+  can interrupt while a stop hook runs.
+When several stop hooks answer, only one follow-up is used: "the last response
+wins". Continuing is meant for the desktop app. The terminal agent
+(cursor-agent) probably ignores what a stop hook prints; nobody has tried it.
+Then the agent just stops, but a task the daemon claimed for it stays claimed
+until its lease ends.
+
 Can Cursor block an edit before it happens? Yes, via `preToolUse` on the
 agent's Write/Delete tools (there is no dedicated beforeFileEdit event, and
 `afterFileEdit` is observational only). Tab completions and the user's own
@@ -89,6 +110,14 @@ SEARCH_PATH_KEYS: tuple[str, ...] = ("path", "directory", "target_directory")
 PRE_TOOL_TIMEOUT = 5
 OTHER_TIMEOUT = 10
 
+# Whether an install adds the stop entry for everyone. Only when asked: see
+# hivelane/turn_end_hooks.py.
+TURN_END_HOOK = False
+# Cursor's own cap on continuations in one conversation (5 unless set). The
+# real limits are autopilot's; this one only has to stop a loop if those fail,
+# so it is generous but never null, which would mean no cap.
+LOOP_LIMIT = 50
+
 # Never "allow": see the module docstring.
 NO_DECISION = "ask"
 ASK = '{"permission": "ask"}'
@@ -109,6 +138,20 @@ def hook_settings(command: str = HOOK_COMMAND) -> dict[str, list[dict[str, Any]]
             {"command": command, "type": "command", "timeout": PRE_TOOL_TIMEOUT, "matcher": EXPLORE_MATCHER},
         ],
         "afterFileEdit": [{"command": command, "type": "command", "timeout": OTHER_TIMEOUT}],
+    }
+
+
+def turn_end_settings(command: str = HOOK_COMMAND) -> dict[str, list[dict[str, Any]]]:
+    """The end-of-turn entry: base.turn_end_hook in Cursor's flat shape."""
+    return {
+        "stop": [
+            {
+                "command": f"{command}{base.HOLD_FLAG}{base.TURN_END_HOLD}",
+                "type": "command",
+                "timeout": base.TURN_END_TIMEOUT,
+                "loop_limit": LOOP_LIMIT,
+            }
+        ]
     }
 
 
@@ -155,6 +198,19 @@ def _undo_edits(current: Optional[str], edits: Any) -> Optional[str]:
     return text
 
 
+def _turn_end(payload: dict[str, Any], session_id: str) -> list[dict[str, Any]]:
+    """The turn_end event, or [] unless the turn plainly completed: `stop`
+    also fires for a turn the person interrupted or that failed, and neither
+    may be started again."""
+    loops = payload.get("loop_count")
+    if payload.get("status") != "completed":
+        return []
+    if isinstance(loops, bool) or not isinstance(loops, int) or loops < 0:
+        return []
+    event = base.turn_end_event(AGENT, session_id, _cwd(payload), loops > 0)
+    return [event] if event is not None else []
+
+
 def normalize_payload(payload: Any) -> list[dict[str, Any]]:
     """Cursor hook stdin payload -> NormalizedEvent-shaped dicts ([] = ignore)."""
     if not isinstance(payload, dict):
@@ -166,7 +222,11 @@ def normalize_payload(payload: Any) -> list[dict[str, Any]]:
         prompt = payload.get("prompt")
         if not isinstance(prompt, str) or not prompt.strip():
             return []
-        return [base.make_event(AGENT, "intent", session_id, _cwd(payload), prompt=prompt)]
+        ours = True if prompt.startswith(base.CONTINUE_PREFIX) else None
+        return [base.make_event(AGENT, "intent", session_id, _cwd(payload), prompt=prompt, stop_active=ours)]
+
+    if event_name == "stop":
+        return _turn_end(payload, session_id)
 
     if event_name in ("preToolUse", "postToolUse") and payload.get("tool_name") in SHELL_TOOLS:
         tool_input = payload.get("tool_input")
@@ -263,8 +323,16 @@ def _deny(message: str) -> str:
     )
 
 
+def render_continue(ack: Any) -> str:
+    """A turn_end answer: the next message, or "" to let the agent stop."""
+    text = base.continue_prompt(ack)
+    return hook_json.dumps({"followup_message": text}) if text else ""
+
+
 def render_ack(event: dict[str, Any], ack: Any) -> str:
     """Stdout for Cursor; "" means "print the passthrough answer"."""
+    if event.get("kind") == "turn_end":
+        return render_continue(ack)
     if event.get("kind") == "explore":
         note = base.context_note(ack)
         return hook_json.dumps({"additional_context": f"Hivelane shared notes: {note}"}) if note else ""
@@ -301,8 +369,8 @@ def render_ack(event: dict[str, Any], ack: Any) -> str:
 # --- install: Cursor's flat {"version": 1, "hooks": {event: [entry, ...]}} -------
 
 
-def install_hooks(path: Path, desired: dict[str, list[dict[str, Any]]]) -> list[str]:
-    settings, fmt = base.read_settings(path)
+def merge_hooks(path: Path, settings: dict[str, Any], desired: dict[str, list[dict[str, Any]]]) -> list[str]:
+    """Add or upgrade hivelane's entries in `settings`; the events changed."""
     hooks = settings.get("hooks")
     if not isinstance(hooks, dict):
         if hooks is not None:
@@ -322,6 +390,10 @@ def install_hooks(path: Path, desired: dict[str, list[dict[str, Any]]]) -> list[
                 {**e, "command": base.keep_user_command(current, e["command"])} if base._is_hivelane(e) else e
                 for e in entries
             ]
+            # A loop limit is a brake the person may have set: a reinstall
+            # must not quietly loosen it.
+            limit = next((e["loop_limit"] for e in existing if base._is_hivelane(e) and "loop_limit" in e), LOOP_LIMIT)
+            wanted = [{**e, "loop_limit": limit} if "loop_limit" in e else e for e in wanted]
             if all(e in existing for e in wanted):
                 continue
             existing = [e for e in existing if not base._is_hivelane(e)]
@@ -329,15 +401,23 @@ def install_hooks(path: Path, desired: dict[str, list[dict[str, Any]]]) -> list[
         hooks[event] = existing + entries
         changes.append(event)
     if changes:
-        if fmt.commented:
-            base._refuse_commented(path, desired)
         settings.setdefault("version", CONFIG_VERSION)
         settings["hooks"] = hooks
+    return changes
+
+
+def install_hooks(path: Path, desired: dict[str, list[dict[str, Any]]]) -> list[str]:
+    settings, fmt = base.read_settings(path)
+    changes = merge_hooks(path, settings, desired)
+    if changes:
+        if fmt.commented:
+            base._refuse_commented(path, desired)
         base.save_settings(path, settings, fmt)
     return changes
 
 
-def uninstall_hooks(path: Path) -> list[str]:
+def uninstall_hooks(path: Path, events: Any = None) -> list[str]:
+    """Take hivelane's entries out (of these events, or of all)."""
     if not path.exists():
         return []
     settings, fmt = base.read_settings(path)
@@ -345,7 +425,7 @@ def uninstall_hooks(path: Path) -> list[str]:
     if not isinstance(hooks, dict):
         return []
     changes: list[str] = []
-    for event in list(hooks):
+    for event in list(hooks) if events is None else [e for e in events if e in hooks]:
         entries = hooks[event]
         if not isinstance(entries, list):
             continue
@@ -384,9 +464,13 @@ class CursorAdapter(base.JsonHooksAdapter):
     capabilities = {"can_block": True, "has_intent": True, "has_post_edit": True}
     context_events = ("pre_edit",)
     config_subpath = (".cursor", "hooks.json")
+    turn_end_always = TURN_END_HOOK
 
     def hook_settings(self) -> dict[str, list[dict[str, Any]]]:
         return hook_settings(self.hook_command)
+
+    def turn_end_settings(self) -> dict[str, list[dict[str, Any]]]:
+        return turn_end_settings(self.hook_command)
 
     def normalize(self, payload: Any) -> list[dict[str, Any]]:
         try:
@@ -424,6 +508,21 @@ class CursorAdapter(base.JsonHooksAdapter):
 
     def is_installed(self, scope: str, root: Any = None) -> bool:
         return hooks_installed(self.settings_path(scope, root), tuple(self.hook_settings()))
+
+    def turn_end_state(self) -> str:
+        path, wanted = self.settings_path(base.USER_SCOPE), self.turn_end_settings()
+        try:
+            if not hooks_installed(path, tuple(wanted)):
+                return ""
+            return "old" if merge_hooks(path, base.load_settings(path), wanted) else "ok"
+        except (base.SettingsError, OSError):
+            return ""
+
+    def install_turn_end(self) -> list[str]:
+        return install_hooks(self.settings_path(base.USER_SCOPE), self.turn_end_settings())
+
+    def uninstall_turn_end(self) -> list[str]:
+        return uninstall_hooks(self.settings_path(base.USER_SCOPE), tuple(self.turn_end_settings()))
 
 
 ADAPTER = CursorAdapter()
