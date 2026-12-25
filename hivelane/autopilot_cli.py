@@ -154,7 +154,7 @@ def _show_line(text: str, encoding: str) -> tuple[str, bool]:
                 out.append(char)
                 continue
             except (UnicodeError, LookupError):
-                pass
+                pass  # shown by its number below
         out.append(f"<U+{code:04X}>")
     return "".join(out), hidden
 
