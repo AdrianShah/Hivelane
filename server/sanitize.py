@@ -182,6 +182,10 @@ MAX_TASK_AREAS = 20
 MAX_AREA_HASH_CHARS = 64
 MAX_TASK_DEPENDS = 10
 MAX_TASK_PATH_CHARS = 1024
+MAX_TASK_CHECK_BYTES = 500
+# Issue and pull request numbers: far above any real one, and safely below
+# where a dashboard's JavaScript loses digits.
+MAX_TASK_NUMBER = 2**31 - 1
 
 
 # C0 controls (ESC among them), DEL, C1 controls and bidi overrides/isolates:
@@ -230,6 +234,27 @@ def cap_task(message: TaskRequest) -> None:
         message.areas = clean_areas(message.areas)
     _trim(message.depends_on, MAX_TASK_DEPENDS)
     message.depends_on = [d[:16] for d in message.depends_on]
+    message.check = truncate_utf8(_TASK_LINE_CONTROL.sub(" ", message.check), MAX_TASK_CHECK_BYTES).strip()
+    message.branch = _task_ref(message.branch)
+    message.commit = _task_ref(message.commit)
+    if message.pr is not None and message.pr > MAX_TASK_NUMBER:
+        message.pr = None
+    if message.issue is not None and message.issue > MAX_TASK_NUMBER:
+        message.issue = None
+    if not _CLAIM_TAG.fullmatch(message.claim_tag):
+        message.claim_tag = ""
+
+
+# Opaque to the relay (a prefix of a hash), so only its alphabet is checked.
+_CLAIM_TAG = re.compile(r"[A-Za-z0-9_-]{0,64}")
+
+
+def _task_ref(ref: str) -> str:
+    """A finished task's branch or commit, cleaned like a pending report's.
+    Also "" for bidi characters, and for a leading dash: git refuses such a
+    branch name, and a teammate's git would read it as an option."""
+    ref = _pending_ref(ref)
+    return "" if ref.startswith("-") or _TASK_LINE_CONTROL.search(ref) else ref
 
 
 # The brief and the tasks published or restored with it (server/brief.py).
