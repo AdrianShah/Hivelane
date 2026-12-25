@@ -270,6 +270,22 @@ def test_a_task_finished_in_a_worktree_that_is_gone_still_lands(tmp_path: Path, 
     asyncio.run(scenario())
 
 
+def test_without_a_root_the_repos_where_tasks_were_finished_are_watched(clone: Path, rules: Rules) -> None:
+    commit(clone, "api/a.py")
+    conn = Conn(task(status="claimed"))
+    watch, bindings = watching(conn, clone)
+    bindings[0].root = None  # `hivelane run` in no particular repo
+
+    async def scenario() -> None:
+        assert await watch.check(bindings[0]) == 0 and conn.lists == 0
+        found, _ = await watch.where(bindings[0], REPO, str(clone), "T1", {})
+        conn.tasks[0].update(status="done", **found)
+        git(clone, "push", "-q", "origin", "main")
+        assert await watch.check(bindings[0]) == 1
+
+    asyncio.run(scenario())
+
+
 def test_a_named_pull_request_wins_and_nothing_can_stop_done(
     clone: Path, rules: Rules, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -11,7 +11,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hivelane import landing
+from hivelane import crypto, landing
+from hivelane.protocol import RoomSettings
 from server.tasks import TaskBoard
 
 from .conftest import wait_until
@@ -34,9 +35,12 @@ def _task(client: Any, repo: Path, op: str, **fields: Any) -> dict[str, Any]:
     return client.call("/tasks", {"cwd": str(repo), "op": op, **fields})
 
 
+@pytest.mark.parametrize("encrypted", [False, True])
 def test_the_next_task_opens_when_the_push_arrives(
-    cluster: Cluster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    cluster: Cluster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, encrypted: bool
 ) -> None:
+    if encrypted and not crypto.available():
+        pytest.skip("needs the e2e extra (cryptography)")
     monkeypatch.setattr(landing, "TICK_SECONDS", 0.05)
     monkeypatch.setattr(landing, "FIRST_CHECK_SECONDS", 0.0)
     monkeypatch.setattr(landing.LandingWatch, "start", _start_anyway)
@@ -51,9 +55,10 @@ def test_the_next_task_opens_when_the_push_arrives(
     _git(repo, "push", "-q", "origin", "main")
 
     room = cluster.create_room()
-    adrian, sam = cluster.start_daemons(
-        room, [{"name": "adrian", "batch_seconds": 0.05}, {"name": "sam", "batch_seconds": 0.05}]
-    )
+    common: dict[str, Any] = {"batch_seconds": 0.05}
+    if encrypted:
+        common.update(settings=RoomSettings(e2e=True), room_key="correct horse battery")
+    adrian, sam = cluster.start_daemons(room, [{"name": "adrian", **common}, {"name": "sam", **common}])
     first = _task(sam, repo, "create", title="API", areas=["api"], landing="push")["task"]["task_id"]
     second = _task(sam, repo, "create", title="Page", depends_on=[first])["task"]["task_id"]
     assert _task(adrian, repo, "claim", task_id=first)["ok"]

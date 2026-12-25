@@ -308,26 +308,21 @@ class LandingWatch:
             conn = binding.connection
             if not conn.live:
                 continue
-            # Several worktrees of one repo are one repo: the first that is
-            # still on disk answers for all of them.
-            root = await asyncio.to_thread(self._root, binding)
-            if root is None:
-                continue
-            key = await self._key(conn, root, binding)
-            if key in seen:
-                continue
-            seen.add(key)
-            book = self._books.setdefault(key, _Book())
-            now = time.monotonic()
-            if book.connected_since != conn.connected_since:
-                book.connected_since = conn.connected_since
-                book.due, book.wait = now + FIRST_CHECK_SECONDS, MIN_WAIT_SECONDS
-            elif book.due is None and conn.brief is not None and conn.brief.landing:
-                book.due = now + IDLE_SECONDS
-            if book.waiting and book.ref and landing_git.refs_stamp(root, book.ref) != book.stamp:
-                book.due, book.wait = now, MIN_WAIT_SECONDS
-            if book.due is not None and now >= book.due:
-                landed += await self.check(binding)
+            for key, root in (await self._repos(binding)).items():
+                if key in seen:
+                    continue
+                seen.add(key)
+                book = self._books.setdefault(key, _Book())
+                now = time.monotonic()
+                if book.connected_since != conn.connected_since:
+                    book.connected_since = conn.connected_since
+                    book.due, book.wait = now + FIRST_CHECK_SECONDS, MIN_WAIT_SECONDS
+                elif book.due is None and conn.brief is not None and conn.brief.landing:
+                    book.due = now + IDLE_SECONDS
+                if book.waiting and book.ref and landing_git.refs_stamp(root, book.ref) != book.stamp:
+                    book.due, book.wait = now, MIN_WAIT_SECONDS
+                if book.due is not None and now >= book.due:
+                    landed += await self._check_repo(conn, root, key)
         for key in [key for key in self._books if key not in seen]:
             del self._books[key]  # disconnected: asked afresh once it is back
         return landed
@@ -340,6 +335,21 @@ class LandingWatch:
             if root is not None and root.is_dir():
                 return root
         return None
+
+    async def _repos(self, binding: "RepoBinding") -> dict[tuple[str, str, str], Path]:
+        """The repos to watch for binding, each with a directory to ask git in.
+        Several worktrees of one repo are one repo: the first that is still on
+        disk answers for all. A daemon started without --root learns its repos
+        only from where tasks are finished, so those directories count too."""
+        conn = binding.connection
+        roots = [await asyncio.to_thread(self._root, binding)]
+        if binding.root is None:
+            roots += [home for (server, room, _), home in self._homes.items() if (server, room) == (conn.server, conn.room)]
+        found: dict[tuple[str, str, str], Path] = {}
+        for root in dict.fromkeys(root for root in roots if root is not None):
+            if root.is_dir():
+                found.setdefault(await self._key(conn, root, binding), root)
+        return found
 
     @staticmethod
     async def _key(conn: "RoomConnection", root: Path, binding: "RepoBinding") -> tuple[str, str, str]:
@@ -360,14 +370,15 @@ class LandingWatch:
         """Look at our finished tasks that have not landed, tell the relay
         about those that have, and return how many."""
         conn = binding.connection
-        root = await asyncio.to_thread(self._root, binding)
-        if root is None or not conn.live:
+        if not conn.live:
             return 0
-        key = await self._key(conn, root, binding)
-        async with self._locks.setdefault(key, asyncio.Lock()):
-            return await self._check(binding, conn, root, key)
+        return sum([await self._check_repo(conn, root, key) for key, root in (await self._repos(binding)).items()])
 
-    async def _check(self, binding: "RepoBinding", conn: "RoomConnection", root: Path, key: tuple[str, str, str]) -> int:
+    async def _check_repo(self, conn: "RoomConnection", root: Path, key: tuple[str, str, str]) -> int:
+        async with self._locks.setdefault(key, asyncio.Lock()):
+            return await self._check(conn, root, key)
+
+    async def _check(self, conn: "RoomConnection", root: Path, key: tuple[str, str, str]) -> int:
         book = self._books.setdefault(key, _Book(connected_since=conn.connected_since))
         now = time.monotonic()
         book.again = False
