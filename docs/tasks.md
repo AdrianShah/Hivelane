@@ -33,7 +33,7 @@ hivelane task done T1 "PR #42"
 | `claim [ID \| --next] [--wait DURATION] [--lease DURATION]` | Claim a task. `--next` takes the oldest ready one; `--wait 10m` keeps trying while nothing is ready. Prints [the whole task](#what-a-claim-returns). |
 | `renew ID [--lease DURATION]` | Extend your claim. |
 | `note ID TEXT` | Post a progress note (creator or claimer). |
-| `done ID [RESULT]` | Finish your claimed task; its files are free again. |
+| `done ID [RESULT] [--pr N]` | Finish your claimed task; its files are free again. Its branch and commit are [recorded by themselves](#knowing-it-landed). |
 | `release ID` | Give up your claim; the task is open again. |
 | `cancel ID [REASON]` | Cancel a task you created or claimed. |
 
@@ -206,6 +206,48 @@ outside the repo or an ignored one cannot be an area, and other patterns
 - **What a blocked agent sees**: `api/users.py is in api/, reserved by
   adrian's task T1 "Build the backend" (18 min left on its lease)`, and a
   hint to pick other work outside `api/`.
+
+## Knowing it landed
+
+When a task tracks its landing, the tasks after it open once its code is on
+the shared branch. Nobody has to report that. Your daemon does it.
+
+**When a task is finished**, the daemon records the branch and commit that hold
+the work. It looks in the directory the task was finished from, then in the
+repo's other recent branches and worktrees. If changes are still uncommitted,
+or it cannot tell which branch has the work, it records no commit and says so,
+because a wrong one could open the next task too early. Commit the work and it
+is picked up at the next check. `hivelane task done T1 --pr 12` names the pull
+request yourself.
+
+**Until it lands**, the daemon checks in the background:
+
+- A commit has landed when `origin`'s shared branch contains it, as your clone
+  last saw that branch. A push from your clone updates that at once. If the
+  commit was rebased before the push, the same change under a new id counts.
+- A pull request has landed when GitHub says it was merged into the shared
+  branch. A squash merge makes a new commit, so the commit alone cannot tell.
+  This needs the [GitHub CLI](https://cli.github.com), signed in.
+
+The daemon of whoever finished the task checks, and so does the one of whoever
+created it, so a merge is noticed after the finisher has gone home. It checks
+every 20 seconds at first and slows down to every 10 minutes, and does nothing
+when no task is waiting. `HIVELANE_PENDING=0` turns the background check off.
+
+```bash
+hivelane landing             # how this repo lands work, and what each finished task waits for
+hivelane landing mark T1     # say by hand that T1 landed
+```
+
+`hivelane landing` names one thing per task: a commit, a push, a pull request,
+checks, a review or the merge. Use `mark` when GitHub cannot be reached, or
+when a rebase changed the work so much that git no longer recognises it. Only
+whoever finished or created the task may mark it, and it is refused while
+GitHub says the pull request is still open, unless you add `--force`.
+`mark T1 --undo` takes it back.
+
+Hivelane never fetches, pushes or merges. Agents run the git commands
+themselves, under their own permission rules.
 
 ## On the dashboard
 

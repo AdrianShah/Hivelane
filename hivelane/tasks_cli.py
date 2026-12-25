@@ -38,6 +38,7 @@ _REASONS = {
     "not_claimer": "only the agent that claimed {id} can do that",
     "not_owner": "only whoever created or claimed {id} can do that",
     "closed": "{id} is already done or cancelled",
+    "not_done": "{id} is not done yet, so it cannot have landed",
     "none_ready": "no task is ready to claim in this repo",
     "limit": "the room's task list is full; finish or cancel some tasks first",
     "rate_limited": "too many task changes at once; try again in a moment",
@@ -145,6 +146,7 @@ def register(sub: Any, port_help: str, run: Callable[[argparse.Namespace], int])
     done = actions.add_parser("done", parents=[common], help="mark your claimed task done (frees its files)")
     done.add_argument("task_id", metavar="ID")
     done.add_argument("result", nargs="?", default="", help="what came of it, e.g. a PR link")
+    done.add_argument("--pr", type=int, default=None, metavar="N", help="its pull request (found by itself when `gh` can read the repo)")
 
     release = actions.add_parser("release", parents=[common], help="give up your claim (the task is open again)")
     release.add_argument("task_id", metavar="ID")
@@ -347,6 +349,8 @@ def cmd_task(
         body.update(text=args.text)
     elif action == "done":
         body.update(text=args.result)
+        if args.pr is not None:
+            body.update(pr=args.pr)
     elif action == "cancel":
         body.update(text=args.reason)
 
@@ -395,6 +399,8 @@ def cmd_task(
         say(f"hivelane: noted on {tid}")
     elif action == "done":
         say(f"hivelane: {tid} is done; its files are free")
+        if reply.get("landing_note"):
+            say(_printable(f"hivelane: {reply['landing_note']}"))
     elif action == "release":
         say(f"hivelane: released {tid}; it is open again")
     elif action == "cancel":

@@ -356,7 +356,7 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "task_done",
-        "description": "Marks your claimed task done (with a result, e.g. a PR link) and frees its files.",
+        "description": "Marks your claimed task done (with a result, e.g. a PR link) and frees its files. Commit first: Hivelane notes the branch and commit, and tasks that depend on this one may wait until they land.",
         "inputSchema": {
             "type": "object",
             "properties": {"task_id": {"type": "string"}, "result": {"type": "string"}},
@@ -881,7 +881,9 @@ class McpServer:
     def task_done(self, args: dict[str, Any]) -> str:
         task_id = str(args["task_id"])
         reply = self._task("done", task_id=task_id, text=str(args.get("result") or ""))
-        return f"{task_id.upper()} is done; its files are free." if reply.get("ok") else self._task_refusal(reply, task_id)
+        if not reply.get("ok"):
+            return self._task_refusal(reply, task_id)
+        return f"{task_id.upper()} is done; its files are free. {reply.get('landing_note') or ''}".strip()
 
     def task_release(self, args: dict[str, Any]) -> str:
         task_id = str(args["task_id"])
