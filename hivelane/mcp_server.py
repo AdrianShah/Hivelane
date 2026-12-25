@@ -302,13 +302,16 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "task_add",
-        "description": "Adds a task to the room's shared list. Files listed are reserved for whoever claims it.",
+        "description": "Adds a task to the room's shared list. Files and areas are reserved for whoever claims it.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "title": {"type": "string", "description": "what needs doing, in one line"},
                 "body": {"type": "string"},
                 "files": {"type": "array", "items": {"type": "string"}},
+                "areas": {"type": "array", "items": {"type": "string"}, "description": "directories, for files that do not exist yet"},
+                "check": {"type": "string", "description": "command to run before done"},
+                "landing": {"type": "string", "enum": ["pr", "push"], "description": "dependent tasks wait until it lands this way"},
                 "after": {"type": "array", "items": {"type": "string"}, "description": "task ids that must be done first"},
                 "for": {"type": "string", "description": "a teammate's name to suggest it for (optional)"},
             },
@@ -317,7 +320,7 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "task_claim",
-        "description": "Claims a task (task_id, or next=true for the oldest ready one: use next=true when asked to grab or pick up the next task). Its files are reserved for you until you finish or the lease (default 30 min, renewed by your edits) runs out.",
+        "description": "Claims a task and returns all of it (task_id, or next=true for the oldest ready one: use next=true when asked to grab or pick up the next task). Its files are reserved for you until you finish or the lease (default 30 min, renewed by your edits) runs out.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -326,6 +329,11 @@ TOOLS: list[dict[str, Any]] = [
                 "lease_minutes": {"type": "number"},
             },
         },
+    },
+    {
+        "name": "task_show",
+        "description": "Shows one task in full, without claiming it.",
+        "inputSchema": {"type": "object", "properties": {"task_id": {"type": "string"}}, "required": ["task_id"]},
     },
     {
         "name": "task_note",
@@ -481,6 +489,7 @@ class McpServer:
             "explored_here": self.explored_here,
             "task_add": self.task_add,
             "task_claim": self.task_claim,
+            "task_show": self.task_show,
             "task_note": self.task_note,
             "task_done": self.task_done,
             "task_release": self.task_release,
@@ -731,7 +740,11 @@ class McpServer:
     def _task_refusal(reply: dict[str, Any], task_id: str = "") -> str:
         from hivelane import tasks_cli
 
-        text = tasks_cli.refusal(reply, task_id).removeprefix("hivelane: ")
+        return McpServer._sentence(tasks_cli.refusal(reply, task_id))
+
+    @staticmethod
+    def _sentence(refusal: str) -> str:
+        text = refusal.removeprefix("hivelane: ")
         return text[:1].upper() + text[1:] + "."
 
     def task_list(self, args: dict[str, Any]) -> str:
@@ -745,7 +758,34 @@ class McpServer:
             return "No tasks in this room's list."
         return "\n".join(tasks_cli.task_line(t).strip() for t in tasks)
 
+    def task_show(self, args: dict[str, Any]) -> str:
+        from hivelane import task_text, tasks_cli
+
+        task_id = str(args["task_id"])
+        reply = self._task("list", include_closed=True)
+        if not reply.get("ok"):
+            return self._task_refusal(reply, task_id)
+        tasks = reply.get("tasks") or []
+        task = tasks_cli.find(tasks, task_id)
+        if task is None:
+            return self._task_refusal({"reason": "not_found"}, task_id)
+        left = tasks_cli.time_left(task)
+        head = f"{task['task_id']} is {task_text.state(task)}{f' ({left})' if left else ''}."
+        return f"{head}\n{task_text.describe(task, tasks, str(reply.get('me') or ''))}"
+
     def task_add(self, args: dict[str, Any]) -> str:
+        from hivelane import tasks_cli
+
+        landing = str(args.get("landing") or "").lower()
+        try:
+            areas = tasks_cli.areas(args.get("areas"))
+        except ValueError as exc:
+            return f"Not created: {exc}."
+        fields: dict[str, Any] = {
+            "areas": areas,
+            "check": str(args.get("check") or ""),
+            "landing": landing if landing in ("pr", "push") else "",
+        }
         reply = self._task(
             "create",
             title=str(args.get("title") or ""),
@@ -753,24 +793,29 @@ class McpServer:
             files=[str(f) for f in (args.get("files") or [])],
             depends_on=[str(t) for t in (args.get("after") or [])],
             suggested_for=str(args.get("for") or "")[:64],
+            **fields,
         )
         if not reply.get("ok"):
             return self._task_refusal(reply)
-        return f"Created {reply['task']['task_id']}."
+        lost = tasks_cli.not_kept(fields, reply["task"])
+        old = f" The daemon or relay is too old for {', '.join(lost)}: created without." if lost else ""
+        return f"Created {reply['task']['task_id']}.{old}"
 
     def task_claim(self, args: dict[str, Any]) -> str:
-        from hivelane import tasks_cli
+        from hivelane import task_text, tasks_cli
 
         task_id = str(args.get("task_id") or "")
         minutes = args.get("lease_minutes")
         lease = 1800.0 if not isinstance(minutes, (int, float)) else min(28800.0, max(60.0, float(minutes) * 60))
         reply = self._task("claim", task_id=task_id, next=bool(args.get("next")) and not task_id, lease_seconds=lease)
+        ask = tasks_cli.listing(self.client.tasks, self.cwd)
         if not reply.get("ok"):
-            return self._task_refusal(reply, task_id)
+            return self._sentence(tasks_cli.claim_refusal(reply, task_id, ask))
         task = reply["task"]
-        files = task.get("files") or []
-        reserved = f" Reserved for you: {', '.join(files)}." if files else ""
-        return f"Claimed {tasks_cli.task_line(task).strip()}.{reserved} Finish with task_done."
+        reserved = task_text.reserved(task)
+        reserved = f" Reserved for you: {reserved}." if reserved else ""
+        text = tasks_cli.full_text(task, str(reply.get("me") or ""), ask)
+        return f"Claimed {task['task_id']} ({tasks_cli.time_left(task)}).{reserved} Finish with task_done.\n{text}"
 
     def task_note(self, args: dict[str, Any]) -> str:
         task_id = str(args["task_id"])
