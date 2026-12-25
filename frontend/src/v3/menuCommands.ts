@@ -1,6 +1,8 @@
 import type { IconName } from '../components/Icon';
 import type { AppView } from '../components/Sidebar';
 import type { Command } from '../dashboard/commands';
+import { PLAN_OP_LABEL, planOp } from '../dashboard/planControl';
+import type { PlanControl } from '../dashboard/usePlanControl';
 import { NAV_ITEMS } from './nav';
 import type { V3Actions } from './model';
 
@@ -9,7 +11,7 @@ export interface MenuCommand extends Command {
   run: () => void;
 }
 
-export function buildCommands(actions: V3Actions, extra: { toggleTheme: () => void; isOwner: boolean }): MenuCommand[] {
+export function buildCommands(actions: V3Actions, extra: { toggleTheme: () => void; isOwner: boolean; plan: PlanControl }): MenuCommand[] {
   const views: MenuCommand[] = NAV_ITEMS.map((item) => ({
     id: `view:${item.id}`,
     label: item.label,
@@ -27,6 +29,19 @@ export function buildCommands(actions: V3Actions, extra: { toggleTheme: () => vo
     { id: 'new', label: 'New room', group: 'Actions', icon: 'plus', keywords: ['create'], run: actions.newRoom },
     { id: 'leave', label: 'Leave room', group: 'Actions', icon: 'logout', keywords: ['exit', 'start'], run: actions.leaveRoom },
   ];
+  const op = extra.plan.brief ? planOp(extra.plan.brief.state, extra.plan.isOwner) : null;
+  if (op) {
+    acts.unshift({
+      id: 'plan',
+      label: op === 'start' ? 'Start the plan' : op === 'resume' ? 'Resume the plan' : 'Pause new work on the plan',
+      group: 'Actions',
+      icon: op === 'pause' ? 'pause' : 'play',
+      keywords: ['plan', 'autopilot', 'stop', 'agents'],
+      // The strip with the button may not be on the open view: say how it went.
+      run: () =>
+        void extra.plan.run(op).then((failed) => actions.toast(failed ?? PLAN_OP_LABEL[op].done)),
+    });
+  }
   return [...views, ...acts];
 }
 
