@@ -252,7 +252,7 @@ def _remove(path: Path) -> None:
     try:
         path.unlink()
     except OSError:
-        pass
+        pass  # already gone, or not removable now: the next clean-up tries again
 
 
 def read_copy(relay: str, room: str, now: float) -> Optional[dict[str, Any]]:
@@ -615,7 +615,7 @@ class BriefDesk:
                 try:
                     await asyncio.wait_for(changed.wait(), timeout=REFRESH_SECONDS)
                 except asyncio.TimeoutError:
-                    pass
+                    pass  # nothing was heard for a while: refresh the copy anyway
         except Exception as exc:  # noqa: BLE001 - a copy is a convenience, never worth the connection
             print(f"hivelane: room {conn.room}: cannot keep a copy of the brief ({exc!r})", file=sys.stderr)
 
