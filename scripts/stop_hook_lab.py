@@ -19,12 +19,14 @@ does. Things worth trying:
     --wait 300               may the hook wait that long?
     --wait 60 --timeout 10   what happens when the hook runs out of time?
     --wait 120, then interrupt the agent while it waits
+    setup cursor --claude-style   Cursor also runs Claude Code's hooks: can they continue it?
 
 Everything is written inside one new folder under the system's temporary
 directory: the project, its hook settings and the log. No settings outside it
 are read or changed by this script. An agent may itself remember that you
 trusted the folder or its hooks. The log holds the payloads as the agent sent
-them (your email address is removed), so read it before sharing it. Delete the
+them (your email address is removed) and the names, not the values, of the
+environment variables they set, so read it before sharing it. Delete the
 folder when you are done.
 """
 
@@ -70,6 +72,11 @@ AGENTS: dict[str, dict[str, Any]] = {
         "events": {"stop": "stop", "session": "sessionStart", "prompt": "beforeSubmitPrompt"},
     },
 }
+# Cursor also loads Claude Code's hook settings, so its lab carries a Claude-style
+# Stop hook too: what it receives there is what a Claude Code adapter has to
+# recognise as not being Claude Code.
+CLAUDE_STOP = "claude-stop"
+HOST_ENV = ("CLAUDE", "CODEX", "CURSOR", "GEMINI", "GROK")
 # What the dry run's pretend agent does; the agents' documented limits.
 PRETEND_CAP = {"claude-code": 8, "cursor": 5}
 
@@ -110,7 +117,8 @@ def hook_config(agent: str, lab: Path, timeout: float, cap: Optional[int] = None
 
 
 def create_lab(agent: str, times: int, wait: float, timeout: Optional[float] = None, cap: Optional[int] = None,
-               with_tool: bool = False, interrupt: bool = False, dry_run: bool = False) -> Path:
+               with_tool: bool = False, interrupt: bool = False, claude_style: bool = False,
+               dry_run: bool = False) -> Path:
     if agent not in AGENTS:
         raise LabError(f"Unknown agent {agent!r}. Choose one of: {', '.join(AGENTS)}.")
     if times < 0 or wait < 0 or (timeout is not None and timeout < 1) or (cap is not None and cap < 0):
@@ -119,6 +127,8 @@ def create_lab(agent: str, times: int, wait: float, timeout: Optional[float] = N
         raise LabError(f"--cap: {agent} documents no setting for how often a stop hook may continue it.")
     if interrupt and "interrupt" not in AGENTS[agent]:
         raise LabError(f"--interrupt-hook: {agent} documents no interrupt event.")
+    if claude_style and agent != "cursor":
+        raise LabError("--claude-style only means something for cursor.")
     if timeout is None:
         # Room for the wait plus starting Python, so only --timeout makes it run out.
         timeout = max(60.0, wait + 30)
@@ -128,8 +138,14 @@ def create_lab(agent: str, times: int, wait: float, timeout: Optional[float] = N
     config.parent.mkdir(parents=True)
     (project / "README.md").write_text(README, encoding="utf-8")
     config.write_text(json.dumps(hook_config(agent, lab, timeout, cap, interrupt), indent=2) + "\n", encoding="utf-8")
+    if agent == "cursor":
+        entry = {"type": "command", "command": hook_command(lab, CLAUDE_STOP), "timeout": int(timeout)}
+        (project / ".claude").mkdir()
+        (project / ".claude" / "settings.json").write_text(
+            json.dumps({"hooks": {"Stop": [{"hooks": [entry]}]}}, indent=2) + "\n", encoding="utf-8")
     state = {"mark": MARK, "agent": agent, "times": times, "wait": wait, "timeout": timeout, "cap": cap,
-             "with_tool": with_tool, "interrupt_hook": interrupt, "dry_run": dry_run}
+             "with_tool": with_tool, "interrupt_hook": interrupt, "answers": CLAUDE_STOP if claude_style else "stop",
+             "env_before": host_env(), "dry_run": dry_run}
     (lab / "lab.json").write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
     git_init(project)
     return lab
@@ -146,6 +162,10 @@ def git_init(project: Path) -> None:
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     subprocess.run([git, "init", "-q", "--template=", str(project)], env=env, check=False,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def host_env() -> list[str]:
+    return sorted(k for k in os.environ if k.startswith(HOST_ENV))
 
 
 def load_lab(path: Path) -> dict[str, Any]:
@@ -235,6 +255,10 @@ def step_prompt(step: int, times: int, with_tool: bool) -> str:
 
 def render(agent: str, event: str, text: str) -> str:
     """The hook's answer in the agent's own format; `text` "" decides nothing."""
+    if event == CLAUDE_STOP:
+        # Print nothing when only watching: the native hook next to it answers,
+        # and an empty answer from this one must not be merged over that.
+        return json.dumps({"decision": "block", "reason": text}) if text else ""
     if event == "prompt" and agent == "cursor":
         return json.dumps({"continue": True})
     if event != "stop" or not text:
@@ -255,12 +279,16 @@ def run_hook(lab: Path, event: str, raw: str) -> str:
     if payload.get("user_email"):
         payload["user_email"] = "[removed]"
     session, call = session_of(payload), f"{os.getpid()}-{time.time_ns()}"
-    log(lab, kind="fired", id=call, event=event, session=session, payload=payload)
-    if event != "stop":
+    log(lab, kind="fired", id=call, event=event, session=session, payload=payload,
+        env=[k for k in host_env() if k not in state["env_before"]])
+    if event != state["answers"]:
         return render(state["agent"], event, "")
 
     asked = sum(1 for r in read_log(lab) if r.get("kind") == "answered" and r.get("step") and r["session"] == session)
-    step = asked + 1 if asked < state["times"] else 0
+    # Cursor also reports a turn the person aborted here. Going on then would
+    # override them.
+    finished = payload.get("status", "completed") == "completed"
+    step = asked + 1 if finished and asked < state["times"] else 0
     started = time.monotonic()
     try:
         # Written down every second: a hook that is killed cannot say how long it lasted.
@@ -311,18 +339,20 @@ def summarize(state: dict[str, Any], records: list[dict[str, Any]], now: Optiona
     for r in records:
         by_id.setdefault(str(r.get("id")), []).append(r)
 
+    answers = state["answers"]
     calls = []
-    for stop in (r for r in fired if r["event"] == "stop"):
+    for stop in (r for r in fired if r["event"] == answers):
         own = by_id[stop["id"]]
         answered = next((r for r in own if r["kind"] == "answered"), None)
         killed = next((r for r in own if r["kind"] == "signal"), None)
         waited = max((r["waited"] for r in own if "waited" in r), default=0.0)
         call = {"waited": round(waited, 1), "step": answered["step"] if answered else 0, "came_back": False,
                 "reply_seen": False, "signal": killed["signal"] if killed else "",
-                "stop_active": stop["payload"].get("stop_hook_active"), "loop_count": stop["payload"].get("loop_count")}
+                "stop_active": stop["payload"].get("stop_hook_active"), "loop_count": stop["payload"].get("loop_count"),
+                "status": stop["payload"].get("status")}
         if answered and answered["step"]:
             later = [r for r in fired if r["session"] == stop["session"] and r["t"] > answered["t"]]
-            following = next((r for r in later if r["event"] == "stop"), None)
+            following = next((r for r in later if r["event"] == answers), None)
             between = [r for r in later if r["event"] == "prompt" and (following is None or r["t"] < following["t"])]
             ours = [r for r in between if step_done(answered["step"]) in text_in(r["payload"], "prompt")]
             call["sent_as_prompt"] = bool(ours)
@@ -338,21 +368,29 @@ def summarize(state: dict[str, Any], records: list[dict[str, Any]], now: Optiona
             call["outcome"] = "still waiting"
         else:
             # The last line may be up to a second older than the end.
-            call["outcome"] = "timed out" if waited >= state["timeout"] - 2 else "cut short"
+            call["outcome"] = "timed out" if waited >= state["timeout"] - 1.5 else "cut short"
         calls.append(call)
 
     asked = [c for c in calls if c["step"]]
     back = [c for c in asked if c["came_back"]]
     counts = {event: sum(1 for r in fired if r["event"] == event) for event in ("session", "prompt", "interrupt")}
+    # Per stop hook, what the agent handed it.
+    shapes = {}
+    for event in ("stop", CLAUDE_STOP):
+        own = [r for r in fired if r["event"] == event]
+        if own:
+            shapes[event] = {"ran": len(own), "event_names": sorted({str(r["payload"].get(
+                "hook_event_name", r["payload"].get("hookEventName"))) for r in own}),
+                "fields": sorted({k for r in own for k in r["payload"]}),
+                "env": sorted({k for r in own for k in r.get("env", [])})}
     return {
-        "agent": state["agent"], "dry_run": state["dry_run"], "settings": {
+        "agent": state["agent"], "answers": answers, "dry_run": state["dry_run"], "settings": {
             k: state[k] for k in ("times", "wait", "timeout", "cap", "with_tool")},
         "stops": len(calls), "asked": len(asked), "continued": len(back),
         "confirmed_by_reply": sum(1 for c in back if c["reply_seen"]),
         "sent_as_prompt": sum(1 for c in asked if c.get("sent_as_prompt")),
         "longest_wait_then_continued": max((c["waited"] for c in back), default=None),
-        "sessions": len({r["session"] for r in fired}), "events": counts, "calls": calls,
-        "stop_fields": sorted({k for r in fired if r["event"] == "stop" for k in r["payload"]}),
+        "sessions": len({r["session"] for r in fired}), "events": counts, "calls": calls, "shapes": shapes,
     }
 
 
@@ -361,11 +399,13 @@ def format_report(s: dict[str, Any]) -> str:
     if s["dry_run"]:
         lines += ["DRY RUN with sample payloads: this says nothing about the real agent.", ""]
     settings = s["settings"]
+    names = {"stop": "native stop hook", CLAUDE_STOP: "Claude-style Stop hook"}
     lines.append(f"{s['agent']}: continue {settings['times']}x, wait {settings['wait']:g}s, "
-                 f"hook timeout {settings['timeout']:g}s")
+                 f"hook timeout {settings['timeout']:g}s, answered by the {names[s['answers']]}")
     if not s["stops"]:
         lines.append("The stop hook never ran.")
-        lines.append("The agent did load the lab's hooks: its other events are in the log." if any(s["events"].values())
+        lines += shape_lines(s["shapes"], names)
+        lines.append("The agent did load the lab's hooks: its other events are in the log." if any(s["events"].values()) or s["shapes"]
                      else "None of the lab's hooks ran. Did you trust the folder and its hooks, and let a turn finish?")
         return "\n".join(lines)
     if s["asked"]:
@@ -389,12 +429,19 @@ def format_report(s: dict[str, Any]) -> str:
         elif call["outcome"] in ("timed out", "cut short"):
             line += " (killed without warning)"
         flags = [f"{name}={call[key]}" for name, key in (("stop_hook_active", "stop_active"),
-                                                         ("loop_count", "loop_count")) if call[key] is not None]
+                                                         ("loop_count", "loop_count"), ("status", "status")) if call[key] is not None]
         lines.append(line + (f"  [{', '.join(flags)}]" if flags else ""))
     if any(c["outcome"] == "cut short" for c in s["calls"]):
         lines.append("Cut short = the hook ended before its timeout: an interrupt, or the agent was closed.")
-    lines += ["", f"Fields in the stop payload: {', '.join(s['stop_fields'])}"]
-    return "\n".join(lines)
+    return "\n".join([*lines, "", *shape_lines(s["shapes"], names)])
+
+
+def shape_lines(shapes: dict[str, Any], names: dict[str, str]) -> list[str]:
+    lines = []
+    for event, shape in shapes.items():
+        lines += [f"The {names[event]} ran {shape['ran']}x as {', '.join(shape['event_names'])}, and received:",
+                  f"  fields: {', '.join(shape['fields'])}", f"  environment the agent added: {', '.join(shape['env']) or 'nothing'}"]
+    return lines
 
 
 # ---- the dry run ------------------------------------------------------------
@@ -418,17 +465,25 @@ def sample_payload(agent: str, event: str, project: Path, loop: int, reply: str,
     return {**payload, "stop_hook_active": loop > 0, **replied}
 
 
-def call_hook(agent: str, event: str, project: Path, payload: dict[str, Any]) -> str:
-    """Run the hook the way an agent does: the configured command, through a
-    shell, killed at the configured timeout."""
+def configured(agent: str, event: str, project: Path) -> tuple[str, float]:
+    """The hook command and its timeout in seconds, read back from the settings."""
+    if event == CLAUDE_STOP:
+        agent, event = "claude-code", "stop"
     spec = AGENTS[agent]
     config = json.loads((project / spec["config"]).read_text(encoding="utf-8"))
     entry = config["hooks"][spec["events"][event]][0]
     entry = entry if agent == "cursor" else entry["hooks"][0]
-    process = subprocess.Popen(entry["command"], shell=True, cwd=project, text=True, encoding="utf-8",
+    return entry["command"], entry["timeout"] / spec["unit"]
+
+
+def call_hook(agent: str, event: str, project: Path, payload: dict[str, Any]) -> str:
+    """Run the hook the way an agent does: the configured command, through a
+    shell, killed at the configured timeout."""
+    command, timeout = configured(agent, event, project)
+    process = subprocess.Popen(command, shell=True, cwd=project, text=True, encoding="utf-8",
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=os.name != "nt")
     try:
-        return process.communicate(json.dumps(payload), timeout=entry["timeout"] / spec["unit"])[0]
+        return process.communicate(json.dumps(payload), timeout=timeout)[0]
     except subprocess.TimeoutExpired:
         if os.name == "nt":
             process.kill()
@@ -443,8 +498,8 @@ def continuation(agent: str, answer: str) -> str:
         parsed = json.loads(answer or "{}")
     except ValueError:
         return ""
-    if agent == "cursor":
-        return parsed.get("followup_message") or ""
+    if agent == "cursor" and parsed.get("followup_message"):
+        return parsed["followup_message"]
     wanted = "deny" if agent == "gemini-cli" else "block"
     return parsed.get("reason") or "" if parsed.get("decision") == wanted else ""
 
@@ -457,8 +512,10 @@ def dry_run(lab: Path) -> None:
         call_hook(agent, event, project, sample_payload(agent, event, project, 0, "", FIRST_PROMPT))
     reply = "lab start"
     for loop in range(state["times"] + 1):
-        answer = call_hook(agent, "stop", project, sample_payload(agent, "stop", project, loop, reply, ""))
-        text = continuation(agent, answer)
+        payload = sample_payload(agent, "stop", project, loop, reply, "")
+        text = continuation(agent, call_hook(agent, "stop", project, payload))
+        if agent == "cursor":
+            text = continuation(agent, call_hook(agent, CLAUDE_STOP, project, payload)) or text
         if not text or (cap is not None and loop >= cap):
             break
         reply = step_done(loop + 1)
@@ -482,6 +539,8 @@ def parse_args(argv: Optional[list[str]]) -> argparse.Namespace:
         sub.add_argument("--with-tool", action="store_true", help="ask it to read a file in every step")
         sub.add_argument("--interrupt-hook", action="store_true",
                          help="also log the interrupt event (claude-code, codex; recent versions only)")
+        sub.add_argument("--claude-style", action="store_true",
+                         help="cursor only: answer from the Claude Code style hook, and only watch the native one")
     sub = commands.add_parser("report", help="say what happened in a lab")
     sub.add_argument("lab", type=Path)
     sub.add_argument("--json", action="store_true")
@@ -501,7 +560,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(json.dumps(summary, indent=2) if args.json else format_report(summary))
             return 0
         lab = create_lab(args.agent, args.times, args.wait, args.timeout, args.cap, args.with_tool,
-                         args.interrupt_hook, dry_run=args.action == "dry-run")
+                         args.interrupt_hook, args.claude_style, dry_run=args.action == "dry-run")
         print(f"Lab folder: {lab}\n")
         if args.action == "setup":
             print(instructions(lab, load_lab(lab)))
