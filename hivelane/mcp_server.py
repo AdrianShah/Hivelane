@@ -797,9 +797,11 @@ class McpServer:
         )
         if not reply.get("ok"):
             return self._task_refusal(reply)
-        lost = tasks_cli.not_kept(fields, reply["task"])
+        refused = ", ".join(reply.get("ignored_areas") or [])
+        note = f" Not reserved (not a directory inside the repo, or ignored): {refused}." if refused else ""
+        lost = tasks_cli.not_kept(fields, reply)
         old = f" The daemon or relay is too old for {', '.join(lost)}: created without." if lost else ""
-        return f"Created {reply['task']['task_id']}.{old}"
+        return f"Created {reply['task']['task_id']}.{note}{old}"
 
     def task_claim(self, args: dict[str, Any]) -> str:
         from hivelane import task_text, tasks_cli

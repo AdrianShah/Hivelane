@@ -279,6 +279,7 @@ with `warn` and a reason saying it was not checked.
 | `e2e` | string (at most 262,144 chars) | `""` | End-to-end encrypted payload (base64url), copied through untouched; `""` outside [encrypted rooms](#end-to-end-encrypted-rooms). |
 | `base_version` | string (at most 64 chars) | `""` | Fingerprint of the file version `line_ranges` count lines in (the sender's current content). Line ranges are compared only between equal versions; see [Conflict detection](conflict-detection.md#inputs). |
 | `own_names` | string[] (at most 32) | `[]` | Every name the sender's daemon speaks under in the room (its main name and agent lanes). Files reserved by a [task](#task) claimed under any of them do not block the sender. Advisory only: it never renews a task's lease. |
+| `area_hashes` | string[] (at most 32) | `[]` | Encrypted rooms: hashes of the directories the file is in, nearest first (`api/v1/x.py` sends the hashes of `api/v1` and `api`), matched against a [task](#task)'s `areas`. Not used for a clear `file_path`. Without them no area blocks the sender. The relay remembers them per file for the lookups that come without them (wait queues, negotiation). |
 | `same_chat` | string[] (at most 32) | `[]` | Members that are agents of the sender's own chat (a parent and its subagents, see [several agents per person](conflict-detection.md#several-agents-per-person)). Their touches, plans and intents are left out of the decision: a hand-off is not a conflict. |
 | `siblings` | string[] (at most 32) | `[]` | Sibling subagents of the sender's chat. Their touches warn at most, never block. |
 
@@ -576,12 +577,13 @@ to one every 0.2 s per member.
 | `next` | boolean | `false` | `claim`: the oldest ready task of `repo_id` instead of `task_id`: one suggested for the sender first, then one suggested for nobody, then any. Never an `agent_plan` task. |
 | `title` / `body` | string | `""` | `create` / `update`. At most 200 / 2,000 bytes. Required (title or `e2e`). |
 | `files` | string[] | `[]` | `create` / `update`: repo-relative paths (hashes in e2e rooms) reserved while claimed. At most 50. |
+| `areas` | string[] | `[]` | `create` / `update`: directories reserved while claimed (hashes in e2e rooms): `"api"` covers everything under `api/`. The relay trims slashes and a trailing `/**`, and drops empty ones, any with `..` and other patterns. At most 20. An `update` without the field leaves them as they are. See [Areas](tasks.md#areas). |
 | `depends_on` | string[] | `[]` | `create`: tasks that must be done or cancelled first. At most 10. |
 | `repo_id` | string | `""` | The repository (as on `edit_check`). A task created with `""` belongs to every repo in the room. |
 | `lease_seconds` | number (60 to 28,800) | `1800` | `claim` / `renew`, `create` with `claim`, and the claimer's `update`. |
 | `text` | string | `""` | `note` / `done` / `cancel`: the note, result or reason. At most 500 bytes. |
 | `include_closed` | boolean | `false` | `list`: also done and cancelled tasks. |
-| `e2e` | string | `""` | In an e2e room: a `"task"` envelope with `title`, `body`, `text` and `files`. |
+| `e2e` | string | `""` | In an e2e room: a `"task"` envelope with `title`, `body`, `text`, `files` and `areas`. |
 | `claim` | boolean | `false` | `create`: claim the new task for the sender at once. |
 | `source` | `"manual"`, `"agent_plan"` | `"manual"` | `create`: `agent_plan` for a step of an agent's own plan (its daemon keeps it in step, see [Room tasks](tasks.md#agent-plans)). |
 | `lane` | string (at most 64 chars) | `""` | `create`: the agent lane whose plan it is. |
@@ -598,8 +600,9 @@ may send it; the claimer's update also renews its lease to `lease_seconds`.
 A **dashboard** (spectator socket) admitted to the room may send `create`
 and `cancel` only; anything else is answered `not_allowed`. Its `create`
 needs `as_name` and a `dashboard_key`, takes `title`, `body`, `files`,
-`depends_on`, `repo_id` and `suggested_for`, and in an e2e room must carry the
-text sealed (a clear `title` or `body`, or no `e2e`, is `invalid`). Its
+`areas`, `depends_on`, `repo_id` and `suggested_for`, and in an e2e room must
+carry the text sealed (a clear `title`, `body` or area, or no `e2e`, is
+`invalid`). Its
 `cancel` succeeds only with the key the task was created with. Dashboards are
 limited to one task change a second per socket, and to 50 of a room's open
 tasks. A task a dashboard created can be noted, updated or cancelled by a
@@ -631,7 +634,8 @@ in their catch-up.
 
 A member **holds** a file for the asker when it has edited the file within
 the warn window (or passed an edit check on it not yet reported), holds a
-claim in the file's wait queue, has claimed a task that reserves the file,
+claim in the file's wait queue, has claimed a task that reserves the file or
+a directory it is in,
 or has unpushed changes to it. Only the thread's `to_user` may `reply` or
 `yield`, and only its `from_user` may `cancel`. `yield` lets the asker's edits
 of the file pass the yielder's touches (they still warn) for 60 s, or the
@@ -677,7 +681,7 @@ The answer to an `edit_check`, sent only to the member who asked.
 | `file_path` | string | required | The checked path, as sent. |
 | `others` | [PeerTouch](#peertouch)[] | `[]` | The peers that drove the decision, most relevant first. |
 | `reason` | string | `""` | One sentence about the peer that drove the decision; `""` for allow. |
-| `scope` | `"symbol"`, `"lines"`, `"file"`, `"intent"`, `"plan"`, `"branch"`, `"task"`, `"pending"` | `"file"` | Granularity of the decision: `symbol`, `lines`, `file`, `intent`, `plan`, `branch`, `task` (the file is reserved by a claimed [room task](#task)) or `pending` (someone else has [unpushed changes](#pending_changes) to it; warn only). |
+| `scope` | `"symbol"`, `"lines"`, `"file"`, `"intent"`, `"plan"`, `"branch"`, `"task"`, `"pending"` | `"file"` | Granularity of the decision: `symbol`, `lines`, `file`, `intent`, `plan`, `branch`, `task` (the file, or a directory it is in, is reserved by a claimed [room task](#task)) or `pending` (someone else has [unpushed changes](#pending_changes) to it; warn only). |
 | `decision_id` | string | `""` | Id of a warn/block decision, for `decision_feedback`; `""` for allow. |
 | `queue_position` | integer | `0` | The sender's place in the file's [wait queue](#wait-queues) after this check, `1` being next; `0` when not queued (allowed, or the queue was full). |
 | `suggestion` | string | `""` | For warn/block, one short thing to do instead, built from room state: another file nobody active is in (this module's tests, the sender's own plan, a neighbour in the same directory) and, for a block, how long to wait. `""` when there is nothing to offer. Paths are never suggested in encrypted rooms. |
@@ -767,7 +771,7 @@ after its catch-up.
 | `task.task_id` | string | `"T1"`, `"T2"`, … per room. |
 | `task.status` | `"open"`, `"claimed"`, `"done"`, `"cancelled"` | |
 | `task.title`, `task.body` | string | Empty in e2e rooms (read `task.e2e`). |
-| `task.files`, `task.depends_on` | string[] | |
+| `task.files`, `task.areas`, `task.depends_on` | string[] | |
 | `task.created_by`, `task.claimer` | string, string or `null` | Member names. |
 | `task.created_at`, `task.updated_at`, `task.claimed_at`, `task.lease_until` | number (or `null`) | Unix seconds. |
 | `task.notes` | `{user_id, text, timestamp, kind, e2e}`[] | `kind` is `note`, `done` (the result) or `cancel`. At most 20. |
@@ -901,7 +905,7 @@ show it. Allowed edits are not broadcast.
 | `reason` | string | `""` | Human-readable explanation, safe to show verbatim. |
 | `timestamp` | number | now | Unix time in seconds. |
 | `repo_id` | string (at most 64 chars) | `""` | Opaque repository id; the relay only compares overlaps between equal ids. `""` means unknown and matches only other `""`. |
-| `scope` | `"symbol"`, `"lines"`, `"file"`, `"intent"`, `"plan"`, `"branch"`, `"task"`, `"pending"` | `"file"` | Granularity of the decision: `symbol`, `lines`, `file`, `intent`, `plan`, `branch`, `task` (the file is reserved by a claimed [room task](#task)) or `pending` (someone else has [unpushed changes](#pending_changes) to it; warn only). |
+| `scope` | `"symbol"`, `"lines"`, `"file"`, `"intent"`, `"plan"`, `"branch"`, `"task"`, `"pending"` | `"file"` | Granularity of the decision: `symbol`, `lines`, `file`, `intent`, `plan`, `branch`, `task` (the file, or a directory it is in, is reserved by a claimed [room task](#task)) or `pending` (someone else has [unpushed changes](#pending_changes) to it; warn only). |
 | `decision_id` | string | `""` | Id of a warn/block decision, for `decision_feedback`; `""` for allow. |
 | `queue_position` | integer | `0` | As in `edit_check_response`: the member's place in the file's wait queue. |
 | `suggestion` | string | `""` | As in `edit_check_response`. |

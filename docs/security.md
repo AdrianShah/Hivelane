@@ -800,7 +800,9 @@ room without being able to read it.
   id and a boolean).
 
 It still sees: who is in the room and when, display names and agent kinds,
-which hashed files and symbols each person touches and how often, line-range
+which hashed files and symbols each person touches and how often, which
+hashed directories each checked file is in (so the shape of the folder tree,
+not its names; this is how [reserved areas](tasks.md#areas) work), line-range
 numbers, timing and message sizes (blobs are padded to size buckets, so
 sizes are coarse: 256 B, powers of two to 16 KiB, then 16 KiB steps). The
 repo id is a keyed hash in e2e rooms (`hash("repo:" + repo_id)`): the plain

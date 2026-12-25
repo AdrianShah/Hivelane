@@ -36,7 +36,7 @@ import uuid
 from collections import OrderedDict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Literal, Optional, Sequence
 from urllib.parse import urlsplit
 
@@ -46,7 +46,7 @@ from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field, ValidationError
 from websockets.asyncio.client import connect as ws_connect
 
-from hivelane import __version__, auth, crypto, desktop, gitinfo, redact, symbols
+from hivelane import __version__, areas, auth, crypto, desktop, gitinfo, redact, symbols
 from hivelane import ghost_merge
 from hivelane import pending as pending_work
 from hivelane import provenance
@@ -1305,6 +1305,7 @@ class RoomConnection:
                 names.extend(listed(change.get("symbols")))
         names.append(envelope.get("file_path"))
         names.extend(listed(envelope.get("files")))
+        names.extend(listed(envelope.get("areas")))
         names.extend(listed(envelope.get("symbols")))
         names.append(envelope.get("branch"))
         for name in names:
@@ -1447,6 +1448,7 @@ class RoomConnection:
                     "symbol": None,
                     "symbols": [self._hash(s) for s in names],
                     "line_ranges": ranges,
+                    "area_hashes": [self._hash(area) for area in areas.parent_dirs(rel)],
                     "branch": self._hash(message.branch),
                     "e2e": blob,
                     "repo_id": self._wire_repo_id(message.repo_id),
@@ -1807,6 +1809,12 @@ class RoomConnection:
             self._abandon(request_id)
             return EventAck(file_path=rel)
         key = (repo_id, rel)
+        area = areas.deciding_area(response.reason, rel) if response.scope == "task" else ""
+        if area and response.decision == "block" and self.e2e_key is not None and is_always_warn_file(rel):
+            # A manifest or lockfile in someone's area only warns. The relay
+            # of an encrypted room cannot see that this is one, so it is
+            # decided here rather than telling the relay which hashes are.
+            response = response.model_copy(update={"decision": "warn"})
         if response.decision == "block":
             if response.queue_position > 0:
                 queued = self._queued.get(key) or {"sessions": set(), "since": time.time()}
@@ -1820,9 +1828,10 @@ class RoomConnection:
             self._resolve_file_waiters(key, "allowed")
         suggestion = response.suggestion
         if response.scope == "task" and response.decision == "block":
-            # Reserved by a claimed task: no line to wait in.
+            # Reserved by a claimed task: no line to wait in. In an area, the
+            # files next to this one are taken as well.
             suggestion = (
-                "pick other work: `hivelane task list` shows open tasks, "
+                f"pick other work{f' outside {area}/' if area else ''}: `hivelane task list` shows open tasks, "
                 "`hivelane task claim --next` takes the oldest ready one"
             )
         ack = EventAck(
@@ -4018,6 +4027,20 @@ class Daemon:
                 candidate = root / candidate
         return repo_relative_path(str(candidate), cwd, binding.root)
 
+    def _area_path(self, raw: str, cwd: str, binding: RepoBinding) -> str:
+        """A directory typed for a task's areas as its path key, or "" when it
+        cannot be reserved: the whole repo, outside it, or ignored."""
+        typed = raw.strip().replace("\\", "/")
+        while typed.endswith(("/*", "/**")):
+            typed = typed.rpartition("/")[0]
+        if not typed:
+            return ""
+        rel = self._wait_path(typed, cwd, binding)
+        if PurePosixPath(rel).is_absolute() or PureWindowsPath(rel).is_absolute():
+            return ""
+        area = areas.clean_area(rel)
+        return "" if area and binding.ignore.matches(area) else area
+
     async def task_op(self, body: TaskOp) -> dict[str, Any]:
         """A task operation for the repo body.cwd is in, sent on that repo's
         main connection (tasks are claimed under the person's main name)."""
@@ -4034,6 +4057,11 @@ class Daemon:
         # Free text is redacted here, before framing and E2E sealing, like
         # every other outbound path (intents, plans, exploration summaries).
         red = binding.redactor
+        reserved: list[str] = []
+        ignored_areas: list[str] = []
+        for raw in body.areas:
+            area = self._area_path(raw, body.cwd, binding)
+            (reserved if area else ignored_areas).append(area or raw)
         answer = await conn.task_request(
             body.op,
             repo_id,
@@ -4047,7 +4075,7 @@ class Daemon:
             text=red.text(body.text) or "",
             include_closed=body.include_closed,
             suggested_for=body.suggested_for,
-            areas=[area for area in (self._wait_path(raw, body.cwd, binding).strip("/") for raw in body.areas) if area],
+            areas=list(dict.fromkeys(reserved)),
             check=red.text(body.check) or "",
             landing=body.landing,
             branch=body.branch,
@@ -4059,6 +4087,8 @@ class Daemon:
         )
         if ignored:
             answer["ignored_files"] = ignored
+        if ignored_areas:
+            answer["ignored_areas"] = ignored_areas
         return answer
 
     async def merge_order(self, body: OrderQuery) -> dict[str, Any]:

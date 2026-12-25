@@ -1633,6 +1633,7 @@ async def handle_task(room: Room, socket: WebSocket, user_id: str, raw: dict) ->
                     title=message.title,
                     body=message.body,
                     files=message.files,
+                    areas=message.areas,
                     depends_on=message.depends_on,
                     e2e=message.e2e,
                     claim=message.claim,
@@ -1650,6 +1651,7 @@ async def handle_task(room: Room, socket: WebSocket, user_id: str, raw: dict) ->
                     title=message.title,
                     body=message.body,
                     files=message.files,
+                    areas=message.areas if "areas" in message.model_fields_set else None,
                     e2e=message.e2e,
                     active=message.active,
                     lease_seconds=message.lease_seconds,
@@ -1727,6 +1729,8 @@ async def handle_dashboard_task(room: Room, socket: WebSocket, raw: dict) -> Non
             name = _task_name(message.as_name)
             if not name or (room.settings.e2e and (message.title or message.body or not message.e2e)):
                 raise TaskError("invalid")
+            if room.settings.e2e and not all(a.startswith("h:") for a in message.areas):
+                raise TaskError("invalid")  # a readable directory name, in a sealed room
             task = board.create(
                 name,
                 now,
@@ -1734,6 +1738,7 @@ async def handle_dashboard_task(room: Room, socket: WebSocket, raw: dict) -> Non
                 title=message.title,
                 body=message.body,
                 files=message.files,
+                areas=message.areas,
                 depends_on=message.depends_on,
                 e2e=message.e2e,
                 suggested_for=_task_name(message.suggested_for),
@@ -1843,6 +1848,9 @@ async def handle_edit_check(
     # Capped after the merge, so the legacy `symbol` cannot add one more.
     cap_edit_check(request)
     symbols = list(request.symbols)
+    room.note_requester(
+        user_id, request.repo_id, request.file_path, request.own_names, request.area_hashes
+    )
     verdict = room.evaluate_edit(
         user_id,
         request.file_path,
@@ -1855,6 +1863,7 @@ async def handle_edit_check(
         siblings=request.siblings,
         own_names=request.own_names,
         base_version=request.base_version,
+        area_hashes=request.area_hashes,
     )
     # The file's wait queue (server/file_queue.py) has the last word: it can
     # hold back an edit no touch blocks (the file is promised to whoever is
@@ -1890,7 +1899,7 @@ async def handle_edit_check(
         # this socket's own name counts: own_names is the sender's unverified
         # claim and must never extend a lease held by someone else.
         for renewed in room.tasks.renew_on_edit(
-            [user_id], request.repo_id, request.file_path, now
+            [user_id], request.repo_id, request.file_path, now, request.area_hashes
         ):
             await room.broadcast(TaskUpdate(task=renewed), spectators_only=True)
     reason = outcome.reason or verdict.reason or _edit_check_reason(
