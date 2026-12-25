@@ -486,6 +486,8 @@ def call_hook(agent: str, event: str, project: Path, payload: dict[str, Any]) ->
         return process.communicate(json.dumps(payload), timeout=timeout)[0]
     except subprocess.TimeoutExpired:
         if os.name == "nt":
+            # The shell's children too: killing only it leaves the hook running.
+            subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True, check=False)
             process.kill()
         else:
             os.killpg(process.pid, signal.SIGTERM)
