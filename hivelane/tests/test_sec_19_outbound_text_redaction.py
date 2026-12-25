@@ -45,6 +45,9 @@ def test_task_text_is_redacted_before_the_request(repo: Path) -> None:
         return calls
 
     calls = asyncio.run(scenario())
+    assert SECRET not in repr(calls)
+    # `done` first reads the list, to say where the work is.
+    calls = [c for c in calls if c["op"] != "list"]
     assert [c["op"] for c in calls] == ["create", "note", "done", "cancel"]
     for call in calls:
         for field in ("title", "body", "text"):
