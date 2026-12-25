@@ -467,6 +467,35 @@ relay can approve, and the CLI demands a person at a terminal. An agent that
 can run arbitrary code as you is outside what Hivelane can stop
 ([details](negotiation.md#why-your-agent-cant-approve-for-you)).
 
+### Autopilot approvals
+
+With [autopilot](autopilot.md) on, text written by teammates directs your
+agent without you reading each task first. What keeps that in your hands:
+
+- **Off by default and personal.** It is stored per relay and room in your
+  personal config (mode 0600, replaced atomically). `.hivelane.toml` is
+  refused if it contains `autopilot`.
+- **Approval is of content.** You approve SHA-256 digests of the brief and
+  tasks as they were printed to you. The relay and teammates are not trusted
+  to say what was approved: reusing a task id or revision for other text, or
+  editing a task afterwards, leaves it unapproved. A malformed, unreadable or
+  90-day-old entry approves nothing.
+- **What you read is what the agent gets.** Hidden, control and bidi
+  characters are shown by code point and make a task unapprovable, as does
+  ciphertext this machine cannot open. Teammates' text is wrapped behind a
+  margin, so it cannot imitate the prompt.
+- **Outside tasks stand apart.** Tasks from dashboards (unverified names) and
+  imported GitHub issues are approved only one at a time, by ID.
+- **Human-only.** `hivelane autopilot on` and `approve` need a terminal, a
+  typed random code and a shell no agent has marked as its own. No MCP tool or
+  daemon endpoint approves. As with trust, an agent that can run arbitrary
+  code as you is outside what Hivelane can stop
+  ([details](autopilot.md#why-your-agent-cant-approve-for-you)).
+
+A relay that lies about name bindings could pass off a task as written by a
+teammate you trust at `full`. If you do not trust the relay that far, leave
+everyone below `full`, and every later task waits for you.
+
 ### Tasks from dashboards
 
 A dashboard is a spectator, not a member, but it may add tasks to the room's
