@@ -127,8 +127,9 @@ with this". The daemon being down, slow or answering nonsense lets the agent
 stop, without a notice, and a stop never starts a daemon. Not asked for work:
 
 - subagents (`SubagentStop` only closes their lane, as before);
-- an interrupted turn: neither agent runs `Stop` for one, and pressing Esc
-  while the hook waits ends the hook, which the daemon notices;
+- an interrupted turn: Claude Code documents that `Stop` does not run for one,
+  Codex has a separate `Interrupt` event. When the agent ends the hook while it
+  waits, the daemon notices and stops looking for work;
 - a session in plan mode, or a Claude Code session whose own subagents or
   workflows are still running;
 - a payload with `cursor_version` or `status` in the Claude Code adapter.

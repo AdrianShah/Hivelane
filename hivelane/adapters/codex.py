@@ -33,7 +33,8 @@ fetched 2026-10-04. What the docs say, and what this module relies on:
   2026-12-24) runs when a turn ends. Its stdout must be JSON or empty, and
   `{"decision": "block", "reason": ...}` does not refuse anything: Codex goes
   on with `reason` as a new prompt. Subagents have SubagentStop, which is not
-  used, and an interrupted turn has Interrupt. Hook text over about 2,500
+  used, and an interrupted turn has Interrupt (that Stop then does not run is
+  implied by that, not stated). Hook text over about 2,500
   tokens is replaced by a preview (base.MAX_CONTINUE_CHARS).
 
 Hence: can_block True, has_intent True, has_post_edit True, and the JSON
