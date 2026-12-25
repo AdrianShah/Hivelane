@@ -51,7 +51,9 @@ class BriefRelay(StubRelay):
     async def tell(self) -> None:
         for ws in list(self.sockets):
             try:
-                await ws.send(json.dumps({"type": "brief_update", "brief": self.brief}))
+                # Like the real relay: live changes are batched.
+                update = {"type": "brief_update", "brief": self.brief}
+                await ws.send(json.dumps({"type": "hivelane_feed", "events": [update]}))
             except Exception:  # noqa: BLE001 - gone
                 pass
 
@@ -393,6 +395,32 @@ def test_a_restored_snapshot_is_sealed_down_to_its_notes() -> None:
 def test_an_encrypted_room_without_its_key_sends_nothing() -> None:
     conn = RoomConnection("ROOM", "ada", settings=RoomSettings(e2e=True))
     assert conn._send(BriefRequest(request_id="r", op="publish", brief=Brief(goal="g"))) is False
+
+
+@pytest.mark.parametrize("encrypted", [False, pytest.param(True, marks=needs_crypto)])
+def test_live_changes_are_heard_inside_a_feed_batch(encrypted: bool) -> None:
+    if encrypted:
+        conn, key = e2e_conn()
+        words: dict[str, Any] = {"e2e": key.seal("brief", {"v": 1, **WORDS})}
+    else:
+        conn, words = RoomConnection("ROOM", "ada"), dict(WORDS)
+
+    def feed(brief: dict[str, Any] | None) -> None:
+        conn._dispatch_frame({"type": "hivelane_feed", "events": [
+            {"type": "user_joined", "user_id": "zoe"},
+            {"type": "brief_update", "brief": brief},
+            {"type": "user_joined", "user_id": "sam"},
+        ]})
+
+    for rev, state in ((1, "draft"), (1, "live"), (1, "paused"), (2, "draft")):
+        feed({**words, "rev": rev, "state": state, "author": "sam"})
+        assert conn.brief is not None and (conn.brief.rev, conn.brief.state) == (rev, state)
+        assert conn.brief.goal == WORDS["goal"]
+    conn._peers.clear()
+    feed({"rev": "?"})  # unreadable: the brief stays, and so does the rest of the batch
+    assert conn.brief is not None and "sam" in conn._peers
+    feed(None)
+    assert conn.brief is None
 
 
 # --- the copy --------------------------------------------------------------------------------

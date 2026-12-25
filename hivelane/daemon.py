@@ -2048,6 +2048,17 @@ class RoomConnection:
         """brief readable: in an e2e room its text comes out of the blob."""
         return open_brief(self, brief)
 
+    def _on_brief_update(self, data: dict[str, Any]) -> None:
+        """The brief as it is now (None: cleared). A pause arrives this way, so
+        one that cannot be read must not take the rest of its batch along."""
+        try:
+            self.brief = self._open_brief(BriefUpdate.model_validate(data).brief)
+        except ValidationError as exc:
+            print(f"hivelane: ignoring a malformed brief update ({exc.error_count()} problem(s))", file=sys.stderr)
+            return
+        if self.brief_desk is not None:
+            self.brief_desk.heard(self)
+
     # --- merge order advice (server/merge_order.py) ---------------------------------
 
     async def merge_order_request(self, repo_id: str) -> dict[str, Any]:
@@ -3130,9 +3141,7 @@ class RoomConnection:
             return
 
         if kind == "brief_update":
-            self.brief = self._open_brief(BriefUpdate.model_validate(data).brief)
-            if self.brief_desk is not None:
-                self.brief_desk.heard(self)
+            self._on_brief_update(data)
             return
 
         if kind == "merge_order":
@@ -3152,6 +3161,10 @@ class RoomConnection:
         if kind == "hivelane_feed":
             for event in data.get("events") or []:
                 if not isinstance(event, dict):
+                    continue
+                if event.get("type") == "brief_update":
+                    # Live changes come batched, only a joiner's catch-up bare.
+                    self._on_brief_update(event)
                     continue
                 self._note_peers(event)
                 self._note_room_settings(event)
