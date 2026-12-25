@@ -148,10 +148,14 @@ Both follow the same rules as Claude Code and Codex above, in their own words:
   nothing. The payload does not say how the turn ended, so a turn without an
   answer (empty, or `[no response text]`) is not asked for work. A turn that
   failed after some text cannot be told from a finished one. Its timeout is in
-  milliseconds.
+  milliseconds. `stop_hook_active` goes back to false once a continued turn has
+  used a tool, so it is no brake on its own; autopilot's limits are. Esc does
+  not end a running hook, so this one waits 10 s, not 25.
 - Cursor runs `stop` and submits `{"followup_message": "..."}` as the next
   message. `stop` also fires for turns the person interrupted and turns that
-  failed, so only `status: "completed"` is asked for work.
+  failed, so only `status: "completed"` is asked for work. This is for the
+  desktop app. The terminal agent probably ignores the output of `stop`; that
+  is unverified.
 - Gemini CLI runs its prompt hook for a continuation as well, and Cursor may.
   Such an `intent` starts with `base.CONTINUE_PREFIX` and gets `stop_active`,
   so it does not pass for something the person typed.

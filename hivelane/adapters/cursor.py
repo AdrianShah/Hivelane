@@ -67,7 +67,10 @@ name Grok Build. Not stated there, so not relied on:
 - the default hook timeout (ours is always written), and whether the person
   can interrupt while a stop hook runs.
 When several stop hooks answer, only one follow-up is used: "the last response
-wins".
+wins". Continuing is meant for the desktop app. The terminal agent
+(cursor-agent) probably ignores what a stop hook prints; nobody has tried it.
+Then the agent just stops, but a task the daemon claimed for it stays claimed
+until its lease ends.
 
 Can Cursor block an edit before it happens? Yes, via `preToolUse` on the
 agent's Write/Delete tools (there is no dedicated beforeFileEdit event, and

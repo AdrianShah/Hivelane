@@ -41,6 +41,11 @@ say, and what this module relies on:
   one that failed does, with "[no response text]" when the model said nothing.
   And a continued turn fires BeforeAgent again with our reason as its
   `prompt`, which is why base.CONTINUE_PREFIX exists.
+- From the same source: `stop_hook_active` is true only until the continued
+  turn uses a tool, since the tool's result starts a call without it. It says
+  "just continued", never "not continued before", so it cannot be what ends a
+  loop: autopilot's own limits are. And a command hook is killed by its
+  timeout alone, not by the person pressing Esc, hence the short wait.
 
 Hence: can_block True, has_intent True, has_post_edit True.
 """
@@ -77,6 +82,11 @@ OTHER_TIMEOUT_MS = 10000
 # Whether an install adds the AfterAgent entry for everyone. Only when asked:
 # see hivelane/turn_end_hooks.py.
 TURN_END_HOOK = False
+# Shorter than base.TURN_END_HOLD: Esc does not end a hook here, so a person
+# may have to sit the wait out, and work claimed meanwhile would go to an agent
+# they already stopped. The timeout leaves the usual room on top.
+TURN_END_HOLD = 10
+TURN_END_TIMEOUT_MS = (TURN_END_HOLD + base.TURN_END_TIMEOUT - base.TURN_END_HOLD) * 1000
 # What Gemini CLI reports for a turn in which the model said nothing.
 NO_RESPONSE = "[no response text]"
 
@@ -103,13 +113,13 @@ def hook_settings(command: str = HOOK_COMMAND) -> dict[str, list[dict[str, Any]]
 
 def turn_end_settings(command: str = HOOK_COMMAND) -> dict[str, list[dict[str, Any]]]:
     """The end-of-turn entry. Not base.turn_end_hook: Gemini CLI counts the
-    timeout in milliseconds, where 35 would kill the hook at once."""
+    timeout in milliseconds, where base's 35 would kill the hook at once."""
     return {
         "AfterAgent": [{"hooks": [{
             "type": "command",
             "name": "hivelane",
-            "command": f"{command}{base.HOLD_FLAG}{base.TURN_END_HOLD}",
-            "timeout": base.TURN_END_TIMEOUT * 1000,
+            "command": f"{command}{base.HOLD_FLAG}{TURN_END_HOLD}",
+            "timeout": TURN_END_TIMEOUT_MS,
         }]}]
     }
 

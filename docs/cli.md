@@ -529,8 +529,10 @@ hivelane hook uninstall claude-code [--global]
   scope of the other hooks, and covers all your repos. Once one agent has it,
   `hivelane up` and `hook install` keep it current and add it for your other
   agents. The hook waits up to 25 s for work (`--hold 25`, with a 35 s timeout;
-  `--hold 0` never waits, and later installs keep that). Press Esc to stop
-  waiting. `hook uninstall --global` removes it with the rest.
+  `--hold 0` never waits, and later installs keep that). Gemini CLI waits 10 s
+  at most, with a 20 s timeout, because Esc does not end its hooks. In
+  Claude Code and Codex, press Esc to stop waiting; in Cursor that is
+  unverified. `hook uninstall --global` removes it with the rest.
 - `gemini-cli` works the same way: `hivelane hook install gemini-cli` adds
   BeforeAgent/BeforeTool/AfterTool hooks (matching `write_file` and `replace`)
   to `.gemini/settings.json` (`--global`: `~/.gemini/settings.json`). A block
@@ -538,7 +540,9 @@ hivelane hook uninstall claude-code [--global]
 - With `--autopilot`, the end-of-turn hook is `AfterAgent` in
   `~/.gemini/settings.json` and `stop` in `~/.cursor/hooks.json`. Cursor stops
   continuing a conversation after 50 follow-ups; set a lower `loop_limit` on
-  the `stop` entry if you want one, and later installs keep it.
+  the `stop` entry if you want one, and later installs keep it. Continuing is
+  meant for the Cursor desktop app: in the terminal agent (`cursor-agent`) it is
+  unverified and probably does nothing.
 - Every adapter also hooks the agent's shell tool (Claude Code and Codex
   `Bash`, Gemini CLI `run_shell_command`, Cursor `Shell`), so edits made by
   shell commands are coordinated too; see

@@ -148,10 +148,28 @@ def test_cursor_stop_without_its_fields_is_left_alone(missing: str, run: Any, tm
     assert run("cursor", payload, GO) == ("", [])
 
 
+@pytest.mark.parametrize("active", [False, True])
+def test_gemini_retry_flag_decides_nothing_by_itself(active: bool, run: Any, tmp_path: Path) -> None:
+    """It is false again once a continued turn used a tool, so whether to go
+    on is the daemon's answer every time, whatever the flag says."""
+    payload, _ = load_fixture("gemini-cli", "turn_end", tmp_path)
+    payload["stop_hook_active"] = active
+    out, posted = run("gemini-cli", payload, GO)
+    assert json.loads(out) == CONTINUED["gemini-cli"] and len(posted) == 1
+    out, posted = run("gemini-cli", payload, EventAck().model_dump())
+    assert out == "" and len(posted) == 1
+
+
+def test_gemini_waits_less_since_esc_does_not_end_its_hook() -> None:
+    assert 0 < gemini_cli.TURN_END_HOLD <= 10 < base.TURN_END_HOLD
+
+
 # --- installing it: only when asked, only in the user's own settings -----------------
 
 
 FILES = {"gemini-cli": ".gemini/settings.json", "cursor": ".cursor/hooks.json"}
+HOLD = {"gemini-cli": gemini_cli.TURN_END_HOLD, "cursor": base.TURN_END_HOLD}
+TIMEOUT = {"gemini-cli": gemini_cli.TURN_END_TIMEOUT_MS, "cursor": base.TURN_END_TIMEOUT}
 
 
 def stop_entries(agent: str, path: Path) -> list[dict[str, Any]]:
@@ -200,7 +218,7 @@ def test_asked_for_it_goes_in_the_users_settings_once(
     assert cli.main(["hook", "install", agent, "--autopilot"]) == 0
     # One stop asking twice could claim two tasks, and a team may commit that file.
     assert not stop_entries(agent, machine.repo / FILES[agent])
-    assert [e["command"] for e in stop_entries(agent, path)] == ["./audit.sh", f"hivelane hook {agent} --hold 25"]
+    assert [e["command"] for e in stop_entries(agent, path)] == ["./audit.sh", f"hivelane hook {agent} --hold {HOLD[agent]}"]
     before = path.read_text(encoding="utf-8")
     capsys.readouterr()
     assert cli.main(["hook", "install", agent, "--autopilot"]) == 0
@@ -233,8 +251,9 @@ def test_remove_takes_only_the_end_of_turn_entry(agent: str, machine: Machine) -
 
 @pytest.mark.parametrize("agent", AGENTS)
 @pytest.mark.parametrize("before, after", [
-    ("hivelane hook {}", "hivelane hook {} --hold 25"),
-    ("hivelane hook {} --port 4700", "hivelane hook {} --port 4700 --hold 25"),
+    ("hivelane hook {}", "hivelane hook {} --hold {}"),
+    ("hivelane hook {} --hold 90", "hivelane hook {} --hold {}"),
+    ("hivelane hook {} --port 4700", "hivelane hook {} --port 4700 --hold {}"),
     ("hivelane hook {} --hold 0", "hivelane hook {} --hold 0"),
 ])
 def test_up_upgrades_an_older_entry_in_place(
@@ -252,8 +271,8 @@ def test_up_upgrades_an_older_entry_in_place(
     assert turn_end_hooks.states()[agent] == "ok"
     mine, ours = stop_entries(agent, path)
     assert mine["command"] == "./audit.sh"
-    assert ours["command"] == after.format(agent)
-    assert ours["timeout"] == base.TURN_END_TIMEOUT * (1000 if agent == "gemini-cli" else 1)
+    assert ours["command"] == after.format(agent, HOLD[agent])
+    assert ours["timeout"] == TIMEOUT[agent]
     text = path.read_text(encoding="utf-8")
     cli.setup_hooks(machine.repo, skip=False, assume_yes=False)
     assert path.read_text(encoding="utf-8") == text
