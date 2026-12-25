@@ -1618,8 +1618,13 @@ async def handle_task(room: Room, socket: WebSocket, user_id: str, raw: dict) ->
         await _answer_task(room, socket, raw, reason="rate_limited")
         return
 
+    if room.settings.e2e and _task_readable(message):
+        await _answer_task(room, socket, raw, reason="invalid")
+        return
+
     now = time.time()
     board = room.tasks
+    bound = room.is_name_bound(user_id)
     reply = TaskReply(request_id=message.request_id, ok=True)
     try:
         if message.op == "list":
@@ -1641,6 +1646,10 @@ async def handle_task(room: Room, socket: WebSocket, user_id: str, raw: dict) ->
                     lane=_task_name(message.lane),
                     active=bool(message.active),
                     suggested_for=_task_name(message.suggested_for),
+                    check=message.check,
+                    landing=message.landing,
+                    claim_tag=message.claim_tag,
+                    created_bound=bound,
                 )
             elif message.op == "update":
                 task = board.update(
@@ -1653,6 +1662,9 @@ async def handle_task(room: Room, socket: WebSocket, user_id: str, raw: dict) ->
                     e2e=message.e2e,
                     active=message.active,
                     lease_seconds=message.lease_seconds,
+                    check=message.check,
+                    landing=message.landing,
+                    author_bound=bound,
                 )
             elif message.op == "claim":
                 task = board.claim(
@@ -1662,6 +1674,7 @@ async def handle_task(room: Room, socket: WebSocket, user_id: str, raw: dict) ->
                     next_ready=message.next,
                     repo_id=message.repo_id,
                     lease_seconds=message.lease_seconds,
+                    claim_tag=message.claim_tag,
                 )
             elif message.op == "renew":
                 task = board.renew(
@@ -1669,8 +1682,35 @@ async def handle_task(room: Room, socket: WebSocket, user_id: str, raw: dict) ->
                 )
             elif message.op == "release":
                 task = board.release(user_id, now, task_id=message.task_id)
-            else:  # note, done, cancel
-                op = {"note": board.note, "done": board.done, "cancel": board.cancel}[message.op]
+            elif message.op == "done":
+                task = board.done(
+                    user_id,
+                    now,
+                    task_id=message.task_id,
+                    text=message.text,
+                    e2e=message.e2e,
+                    branch=message.branch,
+                    commit=message.commit,
+                    pr=message.pr,
+                )
+            elif message.op == "land":
+                task = board.land(
+                    user_id,
+                    now,
+                    task_id=message.task_id,
+                    text=message.text,
+                    e2e=message.e2e,
+                    branch=message.branch,
+                    commit=message.commit,
+                    pr=message.pr,
+                    landed=message.landed,
+                )
+            elif message.op == "link":
+                task = board.link(
+                    user_id, now, task_id=message.task_id, issue=message.issue, pr=message.pr
+                )
+            else:  # note, cancel
+                op = {"note": board.note, "cancel": board.cancel}[message.op]
                 task = op(user_id, now, task_id=message.task_id, text=message.text, e2e=message.e2e)
             reply.task = task
     except TaskError as exc:
@@ -1680,6 +1720,14 @@ async def handle_task(room: Room, socket: WebSocket, user_id: str, raw: dict) ->
         log.debug("task %s %s by %s", message.op, reply.task.task_id, user_id)
         await room.broadcast(TaskUpdate(task=reply.task), spectators_only=True)
         room.ensure_task_sweeper()
+
+
+def _task_readable(message: TaskRequest) -> bool:
+    """Whether a check, branch or commit came in the clear. An encrypted
+    room's daemon seals the check and hashes the other two."""
+    return bool(message.check) or any(
+        ref and not ref.startswith("h:") for ref in (message.branch, message.commit)
+    )
 
 
 def _task_name(raw: str) -> str:
@@ -1701,7 +1749,8 @@ async def handle_dashboard_task(room: Room, socket: WebSocket, raw: dict) -> Non
     everyone can see where it came from, and only the dashboard holding the
     key it was created with (or a member who claims it) may cancel it. In an
     e2e room the text must come sealed: a dashboard without the room key
-    cannot add tasks there."""
+    cannot add tasks there. A check is left out: agents are told to run it,
+    and nobody knows who the viewer is."""
     try:
         message = TaskRequest.model_validate(raw)
     except ValidationError as exc:
@@ -1725,7 +1774,7 @@ async def handle_dashboard_task(room: Room, socket: WebSocket, raw: dict) -> Non
     try:
         if message.op == "create":
             name = _task_name(message.as_name)
-            if not name or (room.settings.e2e and (message.title or message.body or not message.e2e)):
+            if not name or (room.settings.e2e and (message.title or message.body or message.check or not message.e2e)):
                 raise TaskError("invalid")
             task = board.create(
                 name,
@@ -1738,6 +1787,7 @@ async def handle_dashboard_task(room: Room, socket: WebSocket, raw: dict) -> Non
                 e2e=message.e2e,
                 suggested_for=_task_name(message.suggested_for),
                 dashboard_key=message.dashboard_key,
+                landing=message.landing,
             )
         else:
             task = board.cancel_from_dashboard(message.dashboard_key, now, task_id=message.task_id)
