@@ -65,6 +65,7 @@ export const SIDEBAR = [
       { slug: 'outcomes', file: 'docs/outcomes.md', label: 'Outcomes and calibration' },
       { slug: 'kickoff', file: 'docs/kickoff.md', label: 'Shared plans' },
       { slug: 'tasks', file: 'docs/tasks.md', label: 'Room tasks' },
+      { slug: 'briefs', file: 'docs/briefs.md', label: 'Team briefs' },
       { slug: 'prompt-blame', file: 'docs/prompt-blame.md', label: 'Prompt blame' },
       { slug: 'merge-order', file: 'docs/merge-order.md', label: 'Merge order' },
       { slug: 'exploration', file: 'docs/exploration.md', label: 'Shared exploration memory' },

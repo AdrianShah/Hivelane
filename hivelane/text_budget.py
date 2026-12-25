@@ -4,8 +4,9 @@ Text a hook adds stays in the agent's context: it is written to the prompt
 cache once and read again on every later step. A refused edit costs more, a
 step of its own. This keeps an estimate per session, and shared notes
 (hivelane/exploration.py), the one kind of text that is a convenience, get
-shorter and then stop as it nears the budget. Blocks and warnings only count
-towards it: they are never cut or held back for cost.
+shorter and then stop as it nears the budget. Blocks, warnings and the team's
+brief (hivelane/brief.py, once per session and capped at BRIEF_CHARS) only
+count towards it: they are never cut or held back for cost.
 
 The daemon cannot see which model an agent runs or what it is charged, so the
 prices are a frontier model's list prices and the estimate is meant to be high
@@ -38,6 +39,11 @@ BUDGET_PER_EVENT = SESSION_BUDGET / 100
 SHORT_FROM = 0.5
 FULL_NOTE_CHARS = 700
 SHORT_NOTE_CHARS = 260
+# The team's brief, given to a session once, and the note that it changed. Both
+# leave room in the one line of context a hook may add
+# (adapters.base.MAX_CONTEXT_CHARS): past that limit the line is cut.
+BRIEF_CHARS = 1300
+BRIEF_CHANGE_CHARS = 320
 
 MAX_SESSIONS = 512
 
