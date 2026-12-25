@@ -158,6 +158,10 @@ def cap_edit_check(message: EditCheckRequest) -> None:
     _trim(message.same_chat, MAX_SAME_CHAT)
     _trim(message.siblings, MAX_SAME_CHAT)
     _trim(message.own_names, MAX_SAME_CHAT)
+    # Only ever hashes: a clear path speaks for itself.
+    message.area_hashes = [
+        a for a in message.area_hashes if a.startswith("h:") and len(a) <= MAX_AREA_HASH_CHARS
+    ]
 
 
 # Room tasks (server/tasks.py).
@@ -165,6 +169,11 @@ MAX_TASK_TITLE_BYTES = 200
 MAX_TASK_BODY_BYTES = 2000
 MAX_TASK_TEXT_BYTES = 500
 MAX_TASK_FILES = 50
+# Directories a task reserves. Fewer than files: each covers a whole tree, and
+# every edit in the room is checked against all of them.
+MAX_TASK_AREAS = 20
+# An e2e area hash is "h:" and 32 hex digits.
+MAX_AREA_HASH_CHARS = 64
 MAX_TASK_DEPENDS = 10
 MAX_TASK_PATH_CHARS = 1024
 
@@ -175,6 +184,28 @@ MAX_TASK_PATH_CHARS = 1024
 _BIDI = r"\u200e\u200f\u202a-\u202e\u2066-\u2069"
 _TASK_LINE_CONTROL = re.compile(rf"[\x00-\x1f\x7f-\x9f{_BIDI}]")
 _TASK_BODY_CONTROL = re.compile(rf"[\x00-\x08\x0b-\x1f\x7f-\x9f{_BIDI}]")
+
+
+def clean_area(raw: str) -> str:
+    """raw as a directory prefix ("api", "web/src"), or "" when it cannot be
+    one. "api/", "./api" and "api/**" all mean "api"; an e2e hash stays as it
+    is. "" would be the whole repo and ".." could be anywhere, so neither is
+    an area, and nor is a pattern: areas are compared, never expanded.
+    hivelane/areas.py has the client's copy (it hashes the result)."""
+    if len(raw) > MAX_TASK_PATH_CHARS or _TASK_LINE_CONTROL.search(raw):
+        return ""
+    parts = [p for p in raw.strip().replace("\\", "/").split("/") if p not in ("", ".")]
+    while parts and parts[-1] in ("*", "**"):
+        parts.pop()
+    if any(part == ".." or "*" in part for part in parts):
+        return ""
+    return "/".join(parts)
+
+
+def clean_areas(areas: list[str]) -> list[str]:
+    """The usable areas of a task, normalised, each once, capped."""
+    cleaned = dict.fromkeys(area for area in map(clean_area, areas) if area)
+    return list(cleaned)[:MAX_TASK_AREAS]
 
 
 def cap_task(message: TaskRequest) -> None:
@@ -189,6 +220,8 @@ def cap_task(message: TaskRequest) -> None:
         if f and len(f) <= MAX_TASK_PATH_CHARS and not _TASK_LINE_CONTROL.search(f)
     ]
     _trim(message.files, MAX_TASK_FILES)
+    if message.areas:  # untouched when absent: an update without areas keeps them
+        message.areas = clean_areas(message.areas)
     _trim(message.depends_on, MAX_TASK_DEPENDS)
     message.depends_on = [d[:16] for d in message.depends_on]
 
