@@ -9,6 +9,14 @@ claimed its files are *reserved*: another member's edit_check on one of them
 is blocked (scope "task", Room.evaluate_edit), unless the claimer is one of
 the requester's own names (its daemon's main name or agent lanes).
 
+A task may also reserve whole directories (`areas`), for work whose files do
+not exist yet: "api" covers everything under api/. The most specific
+reservation of a file decides alone: a task naming the file beats any area,
+and an area inside another beats the outer one, so somebody can take one
+file or folder out of a teammate's larger area. Of two claims on the very
+same area the earlier one holds it; if each blocked the other, neither
+could work there.
+
 A disconnect does not release a claim (a daemon reconnects under the same
 name); only done, release, cancel or the lease ending does.
 
@@ -35,8 +43,8 @@ from __future__ import annotations
 import builtins
 import hashlib
 import hmac
-from collections.abc import Iterable
-from typing import Optional
+from collections.abc import Iterable, Mapping, Sequence
+from typing import NamedTuple, Optional
 
 try:
     from .models import Task, TaskNote
@@ -92,6 +100,44 @@ def _digest(key: str) -> str:
 def _same_repo(task: Task, repo_id: str) -> bool:
     """task belongs to repo_id (a task without a repo belongs to every one)."""
     return not task.repo_id or task.repo_id == repo_id
+
+
+class Reservation(NamedTuple):
+    """A claimed task reserving a file, and the area it does so through
+    ("" when the task names the file itself)."""
+
+    task: Task
+    area: str = ""
+
+
+def _covering_area(
+    task: Task, path: str, parents: Mapping[str, int]
+) -> Optional[tuple[int, str]]:
+    """(rank, area) of the task's area nearest to path, or None; a lower rank
+    is more specific. parents: the hashes of path's directories by distance
+    (an e2e room, where the path itself says nothing). A clear path is matched
+    by prefix instead of being split, so that a very deep one costs nothing."""
+    best: Optional[tuple[int, str]] = None
+    for area in task.areas:
+        if parents:
+            if area not in parents:
+                continue
+            rank = parents[area]
+        elif area and path.startswith(area) and path[len(area) : len(area) + 1] == "/":
+            rank = -len(area)
+        else:
+            continue
+        if best is None or rank < best[0]:
+            best = (rank, area)
+    return best
+
+
+def _by_distance(path: str, area_hashes: Sequence[str]) -> dict[str, int]:
+    """area_hashes ranked by distance; empty for a clear path, which is
+    matched by what it says and not by what its sender claims about it."""
+    if not path.startswith("h:"):
+        return {}
+    return {token: index for index, token in enumerate(area_hashes)}
 
 
 def _may_change(task: Task, user_id: str) -> bool:
@@ -155,23 +201,46 @@ class TaskBoard:
         return any(task.status == "claimed" for task in self._tasks.values())
 
     def reservation_for(
-        self, repo_id: str, path: str, requester: str, exempt: Iterable[str], now: float
-    ) -> Optional[Task]:
+        self,
+        repo_id: str,
+        path: str,
+        requester: str,
+        exempt: Iterable[str],
+        now: float,
+        area_hashes: Sequence[str] = (),
+    ) -> Optional[Reservation]:
         """The live claimed task reserving path for someone other than the
         requester (or anyone in exempt), or None. An agent's plan step
-        reserves only while it is the active one."""
+        reserves only while it is the active one. area_hashes: the hashes of
+        path's directories, nearest first, when path is a hash itself."""
         mine = {requester.lower(), *(name.lower() for name in exempt)}
+        parents = _by_distance(path, area_hashes)
+        best: Optional[Reservation] = None
+        best_rank = (0, 0.0)
+        own_file = False
         for task in self._tasks.values():
             if (
-                task.status == "claimed"
-                and _same_repo(task, repo_id)
-                and (task.source != "agent_plan" or task.active)
-                and path in task.files
-                and (task.lease_until or 0) > now
-                and (task.claimer or "").lower() not in mine
+                task.status != "claimed"
+                or not (task.files or task.areas)
+                or not _same_repo(task, repo_id)
+                or (task.source == "agent_plan" and not task.active)
+                or (task.lease_until or 0) <= now
             ):
-                return task
-        return None
+                continue
+            if path in task.files or path in task.areas:
+                if (task.claimer or "").lower() not in mine:
+                    return Reservation(task)
+                own_file = True
+            elif task.areas and not own_file:
+                covering = _covering_area(task, path, parents)
+                if covering is None:
+                    continue
+                rank = (covering[0], task.claimed_at or 0.0)
+                if best is None or rank < best_rank:
+                    best, best_rank = Reservation(task, covering[1]), rank
+        if own_file or best is None or (best.task.claimer or "").lower() in mine:
+            return None
+        return best
 
     # --- writing -------------------------------------------------------------
 
@@ -184,6 +253,7 @@ class TaskBoard:
         title: str = "",
         body: str = "",
         files: Iterable[str] = (),
+        areas: Iterable[str] = (),
         depends_on: Iterable[str] = (),
         e2e: str = "",
         claim: bool = False,
@@ -216,6 +286,7 @@ class TaskBoard:
             title=title.strip(),
             body=body,
             files=list(dict.fromkeys(f for f in files if f)),
+            areas=list(dict.fromkeys(a for a in areas if a)),
             depends_on=deps,
             created_by=user_id,
             created_at=now,
@@ -244,14 +315,16 @@ class TaskBoard:
         title: str = "",
         body: str = "",
         files: Iterable[str] = (),
+        areas: Optional[Iterable[str]] = None,
         e2e: str = "",
         active: Optional[bool] = None,
         lease_seconds: float = DEFAULT_LEASE_SECONDS,
     ) -> Task:
         """Replace what an open or claimed task says (title, body and files
         together, as one e2e blob carries them) and, when active is given,
-        whether it is the step its claimer is on. The claimer's update also
-        renews its lease to lease_seconds."""
+        whether it is the step its claimer is on. areas None leaves them: a
+        client older than areas must not drop a reservation it cannot see.
+        The claimer's update also renews its lease to lease_seconds."""
         task = self.get(task_id)
         if task.status in _CLOSED:
             raise TaskError("closed")
@@ -262,6 +335,8 @@ class TaskBoard:
         task.title = title.strip()
         task.body = body
         task.files = list(dict.fromkeys(f for f in files if f))
+        if areas is not None:
+            task.areas = list(dict.fromkeys(a for a in areas if a))
         task.e2e = e2e
         if active is not None:
             task.active = bool(active) and task.status == "claimed"
@@ -344,18 +419,31 @@ class TaskBoard:
         task.updated_at = now
         return task
 
-    def renew_on_edit(self, names: Iterable[str], repo_id: str, path: str, now: float) -> builtins.list[Task]:
-        """The claimer edited one of its task's files: extend the lease.
-        Returns the tasks whose new lease is worth announcing."""
+    def renew_on_edit(
+        self,
+        names: Iterable[str],
+        repo_id: str,
+        path: str,
+        now: float,
+        area_hashes: Sequence[str] = (),
+    ) -> builtins.list[Task]:
+        """The claimer edited one of its task's files, or a file in one of
+        its areas: extend the lease. Returns the tasks whose new lease is
+        worth announcing."""
         mine = {name.lower() for name in names}
+        parents = _by_distance(path, area_hashes)
         announce: list[Task] = []
         for task in self._tasks.values():
             if (
                 task.status == "claimed"
-                and _same_repo(task, repo_id)
-                and path in task.files
                 and (task.claimer or "").lower() in mine
+                and _same_repo(task, repo_id)
                 and (task.lease_until or 0) > now
+                and (
+                    path in task.files
+                    or path in task.areas
+                    or _covering_area(task, path, parents) is not None
+                )
             ):
                 lease = self._lease_seconds.get(task.task_id, DEFAULT_LEASE_SECONDS)
                 task.lease_until = max(task.lease_until or 0, now + lease)

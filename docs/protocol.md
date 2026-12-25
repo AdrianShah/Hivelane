@@ -165,6 +165,7 @@ arrived on its own.
 | [`history_request`](#history_request) | members and spectators | `history_chunk` frames to the sender |
 | [`merge_order_request`](#merge_order_request) | members and spectators | one `merge_order` to the sender |
 | [`task`](#task) | members; spectators (`create` and `cancel` only) | `task_reply` to the sender; a `task_update` to dashboards when a task changes |
+| [`brief`](#brief) | members; spectators (`get` and `pause`; owners also `start` and `resume`) | `brief_reply` to the sender; a `brief_update` broadcast when the brief changes, and a `task_update` to dashboards per task it changed |
 | [`negotiate`](#negotiate) | members | `negotiate_reply` to the sender; a `negotiation_update` to the thread's other party and the dashboards when a thread changes |
 
 The relay ignores fields it does not know, frames that are not JSON objects,
@@ -279,6 +280,7 @@ with `warn` and a reason saying it was not checked.
 | `e2e` | string (at most 262,144 chars) | `""` | End-to-end encrypted payload (base64url), copied through untouched; `""` outside [encrypted rooms](#end-to-end-encrypted-rooms). |
 | `base_version` | string (at most 64 chars) | `""` | Fingerprint of the file version `line_ranges` count lines in (the sender's current content). Line ranges are compared only between equal versions; see [Conflict detection](conflict-detection.md#inputs). |
 | `own_names` | string[] (at most 32) | `[]` | Every name the sender's daemon speaks under in the room (its main name and agent lanes). Files reserved by a [task](#task) claimed under any of them do not block the sender. Advisory only: it never renews a task's lease. |
+| `area_hashes` | string[] (at most 32) | `[]` | Encrypted rooms: hashes of the directories the file is in, nearest first (`api/v1/x.py` sends the hashes of `api/v1` and `api`), matched against a [task](#task)'s `areas`. Not used for a clear `file_path`. Without them no area blocks the sender. The relay remembers them per file for the lookups that come without them (wait queues, negotiation). |
 | `same_chat` | string[] (at most 32) | `[]` | Members that are agents of the sender's own chat (a parent and its subagents, see [several agents per person](conflict-detection.md#several-agents-per-person)). Their touches, plans and intents are left out of the decision: a hand-off is not a conflict. |
 | `siblings` | string[] (at most 32) | `[]` | Sibling subagents of the sender's chat. Their touches warn at most, never block. |
 
@@ -576,12 +578,13 @@ to one every 0.2 s per member.
 | `next` | boolean | `false` | `claim`: the oldest ready task of `repo_id` instead of `task_id`: one suggested for the sender first, then one suggested for nobody, then any. Never an `agent_plan` task. |
 | `title` / `body` | string | `""` | `create` / `update`. At most 200 / 2,000 bytes. Required (title or `e2e`). |
 | `files` | string[] | `[]` | `create` / `update`: repo-relative paths (hashes in e2e rooms) reserved while claimed. At most 50. |
+| `areas` | string[] | `[]` | `create` / `update`: directories reserved while claimed (hashes in e2e rooms): `"api"` covers everything under `api/`. The relay trims slashes and a trailing `/**`, and drops empty ones, any with `..` and other patterns. At most 20. An `update` without the field leaves them as they are. See [Areas](tasks.md#areas). |
 | `depends_on` | string[] | `[]` | `create`: tasks that must be done or cancelled first. At most 10. |
 | `repo_id` | string | `""` | The repository (as on `edit_check`). A task created with `""` belongs to every repo in the room. |
 | `lease_seconds` | number (60 to 28,800) | `1800` | `claim` / `renew`, `create` with `claim`, and the claimer's `update`. |
 | `text` | string | `""` | `note` / `done` / `cancel`: the note, result or reason. At most 500 bytes. |
 | `include_closed` | boolean | `false` | `list`: also done and cancelled tasks. |
-| `e2e` | string | `""` | In an e2e room: a `"task"` envelope with `title`, `body`, `text` and `files`. |
+| `e2e` | string | `""` | In an e2e room: a `"task"` envelope with `title`, `body`, `text`, `files` and `areas`. |
 | `claim` | boolean | `false` | `create`: claim the new task for the sender at once. |
 | `source` | `"manual"`, `"agent_plan"` | `"manual"` | `create`: `agent_plan` for a step of an agent's own plan (its daemon keeps it in step, see [Room tasks](tasks.md#agent-plans)). |
 | `lane` | string (at most 64 chars) | `""` | `create`: the agent lane whose plan it is. |
@@ -598,12 +601,79 @@ may send it; the claimer's update also renews its lease to `lease_seconds`.
 A **dashboard** (spectator socket) admitted to the room may send `create`
 and `cancel` only; anything else is answered `not_allowed`. Its `create`
 needs `as_name` and a `dashboard_key`, takes `title`, `body`, `files`,
-`depends_on`, `repo_id` and `suggested_for`, and in an e2e room must carry the
-text sealed (a clear `title` or `body`, or no `e2e`, is `invalid`). Its
+`areas`, `depends_on`, `repo_id` and `suggested_for`, and in an e2e room must
+carry the text sealed (a clear `title`, `body` or area, or no `e2e`, is
+`invalid`). Its
 `cancel` succeeds only with the key the task was created with. Dashboards are
 limited to one task change a second per socket, and to 50 of a room's open
 tasks. A task a dashboard created can be noted, updated or cancelled by a
 member only once that member has claimed it.
+
+### brief
+
+One operation on the room's **brief**: what the team is building, published
+together with its tasks. A room has at most one. Every request gets exactly
+one [`brief_reply`](#brief_reply) with its `request_id`, also when it is
+refused or invalid.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `request_id` | string (at most 128 chars) | required | Echoed on the reply. |
+| `op` | `"get"`, `"publish"`, `"start"`, `"pause"`, `"resume"`, `"restore"`, `"clear"` | required | The operation. |
+| `repo_id` | string (at most 64 chars) | `""` | `publish` / `restore`: the repository of the brief and, for `publish`, its tasks. `""` is every repo in the room. |
+| `base_rev` | integer | `0` | `publish`: the revision this replaces, `0` when the room has no brief. Any other value than the current one is refused with `conflict`. `start`, `pause`, `resume` and `clear`: optional; when not `0` it must be the current revision. |
+| `brief` | [Brief](#brief-1) or `null` | `null` | `publish` / `restore`: the brief. `publish` reads only its text, `landing`, `e2e` and `repo_id`. |
+| `tasks` | PlanTask[] (at most 60) | `[]` | `publish`: the tasks. |
+| `snapshot` | [Task](#task_update)[] (at most 250) | `[]` | `restore`: the room's tasks as the sender last saw them. |
+
+**PlanTask**: `key` (string, at most 32 chars, unique in the publish),
+`title`, `body`, `files`, `areas` (directories without outer slashes),
+`depends_on` (at most 10), `suggested_for`, `check` (a command to run before
+the task is called done; advice, never run by Hivelane) and `e2e`. An entry of
+`depends_on` is the `key` of another task in the same publish, in any order,
+or the id of a task that stays on the board (`"T3"`); a key wins over an id.
+
+A brief is a `draft`, `live` or `paused`:
+
+- **`publish`** is all or nothing. The new brief is a draft with the next
+  revision, and its tasks are drafts with that `plan_rev` and the brief's
+  `landing`. It replaces the tasks of earlier briefs that nobody has claimed;
+  dashboards hear of each as `cancelled`, and it leaves the list. Claimed,
+  finished and hand-made tasks stay. An unknown key, a cycle, a repeated key or
+  a task without a title is `invalid`; a plan the task list has no room for is
+  `limit`.
+- **`start`** makes a draft or paused brief live. The tasks of a draft cannot
+  be claimed (`not_ready`) before that.
+- **`pause`** asks agents that work on their own to take nothing new. The relay
+  does not stop a claim: people can still claim by hand. **`resume`** undoes it.
+  Both are `invalid` on a draft.
+- **`clear`** removes the brief and its unclaimed tasks.
+- **`restore`** gives the brief and tasks back to a room that lost them (the
+  relay stores no room contents on disk). It is refused with `not_empty` when
+  the room has a brief or any task that is not a step of an agent's own plan,
+  and with `conflict` when this room has already had a revision that high and
+  cleared it. A snapshot is one member's word. Restored text is cleaned like
+  new text, `author_bound` and `created_bound` are `false`, claimed tasks are
+  open again, and no task is `landed` until it is reported again. Task ids are
+  kept where they are free. Steps of agents' plans are skipped. The whole
+  message must fit in [one frame](#limits).
+
+Any member may do any of this, with one exception: once a brief was started,
+only its author, a room owner, or any member when the author is not in the
+room may replace or clear it (`not_allowed` otherwise). The author is the
+sender's own name, whatever the message says. A **dashboard** may send `get`
+and `pause`, and `start` and `resume` when it is a room owner; everything else
+is `not_allowed`.
+
+In an [encrypted room](#end-to-end-encrypted-rooms) the brief and every task
+must come sealed. Any readable text field, a missing `e2e`, or a `repo_id`,
+file, area, branch or commit that is not an `h:` hash is `invalid`. A `key`
+must say nothing either: an `h:` hash, or a number with at most one letter
+before it (`"7"`, `"k7"`).
+
+The author's or creator's name, `*_bound` and the revision say who the relay
+thinks wrote something, never that a person agreed to it. Each daemon compares
+the content itself with what its own person approved.
 
 ### negotiate
 
@@ -631,7 +701,8 @@ in their catch-up.
 
 A member **holds** a file for the asker when it has edited the file within
 the warn window (or passed an edit check on it not yet reported), holds a
-claim in the file's wait queue, has claimed a task that reserves the file,
+claim in the file's wait queue, has claimed a task that reserves the file or
+a directory it is in,
 or has unpushed changes to it. Only the thread's `to_user` may `reply` or
 `yield`, and only its `from_user` may `cancel`. `yield` lets the asker's edits
 of the file pass the yielder's touches (they still warn) for 60 s, or the
@@ -677,7 +748,7 @@ The answer to an `edit_check`, sent only to the member who asked.
 | `file_path` | string | required | The checked path, as sent. |
 | `others` | [PeerTouch](#peertouch)[] | `[]` | The peers that drove the decision, most relevant first. |
 | `reason` | string | `""` | One sentence about the peer that drove the decision; `""` for allow. |
-| `scope` | `"symbol"`, `"lines"`, `"file"`, `"intent"`, `"plan"`, `"branch"`, `"task"`, `"pending"` | `"file"` | Granularity of the decision: `symbol`, `lines`, `file`, `intent`, `plan`, `branch`, `task` (the file is reserved by a claimed [room task](#task)) or `pending` (someone else has [unpushed changes](#pending_changes) to it; warn only). |
+| `scope` | `"symbol"`, `"lines"`, `"file"`, `"intent"`, `"plan"`, `"branch"`, `"task"`, `"pending"` | `"file"` | Granularity of the decision: `symbol`, `lines`, `file`, `intent`, `plan`, `branch`, `task` (the file, or a directory it is in, is reserved by a claimed [room task](#task)) or `pending` (someone else has [unpushed changes](#pending_changes) to it; warn only). |
 | `decision_id` | string | `""` | Id of a warn/block decision, for `decision_feedback`; `""` for allow. |
 | `queue_position` | integer | `0` | The sender's place in the file's [wait queue](#wait-queues) after this check, `1` being next; `0` when not queued (allowed, or the queue was full). |
 | `suggestion` | string | `""` | For warn/block, one short thing to do instead, built from room state: another file nobody active is in (this module's tests, the sender's own plan, a neighbour in the same directory) and, for a block, how long to wait. `""` when there is nothing to offer. Paths are never suggested in encrypted rooms. |
@@ -719,6 +790,42 @@ The answer to a `task`, sent only to the member or dashboard that asked.
 | `reason` | string | `""` | Why not: `not_found`, `not_ready`, `claimed`, `not_claimer`, `not_owner`, `closed`, `none_ready`, `limit`, `rate_limited`, `invalid` or `not_allowed` (an operation a dashboard may not send). |
 | `task` | [Task](#task_update) or `null` | `null` | The task after the operation. |
 | `tasks` | Task[] | `[]` | `list`: the tasks of `repo_id`. |
+
+### brief_reply
+
+The answer to a [`brief`](#brief), sent only to the member or dashboard that
+asked.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `request_id` | string | required | The request's id. |
+| `ok` | boolean | required | Whether the operation happened. A `get` in a room without a brief is `ok` with `brief: null`. |
+| `reason` | string | `""` | Why not: `none` (there is no brief), `conflict` (another revision), `not_empty`, `not_allowed`, `invalid`, `limit` or `rate_limited`. |
+| `brief` | [Brief](#brief-1) or `null` | `null` | The room's brief now. Also there on most refusals, so the sender can see what it collided with. |
+| `tasks` | [Task](#task_update)[] | `[]` | When `ok`: the room's tasks, without the steps of agents' own plans. Finished ones are left out, oldest first, when the list is too long for one frame. |
+
+### brief_update
+
+The room's brief changed. Broadcast to members and dashboards, and sent in
+every joiner's catch-up once the room has had a brief.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `brief` | [Brief](#brief-1) or `null` | `null` | The brief now; `null` when it was cleared. |
+
+#### Brief
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `rev` | integer | `0` | Goes up with every publish, also after a `clear`. |
+| `state` | `"draft"`, `"live"`, `"paused"` | `"draft"` | See [`brief`](#brief). |
+| `repo_id` | string | `""` | Its repository; `""` is every repo in the room. |
+| `title`, `goal`, `stack`, `constraints`, `out_of_scope`, `contracts` | string | `""` | The text, 8 KB in all. `contracts` holds API routes and data shapes. Empty in e2e rooms (read `e2e`). A `title` or `goal` is required. |
+| `landing` | `""`, `"push"`, `"pr"` | `""` | How its tasks' finished work reaches the shared branch; `""` is not tracked. |
+| `author` | string | `""` | The member who published it. |
+| `author_bound` | boolean | `false` | The author's name was [bound](#user_joined--user_left) when they published it. |
+| `updated_at`, `started_at` | number | `0` | Unix seconds. `started_at` is `0` for a draft. |
+| `e2e` | string | `""` | The author's `"brief"` envelope with the text fields, in e2e rooms. |
 
 ### merge_order
 
@@ -767,13 +874,14 @@ after its catch-up.
 | `task.task_id` | string | `"T1"`, `"T2"`, … per room. |
 | `task.status` | `"open"`, `"claimed"`, `"done"`, `"cancelled"` | |
 | `task.title`, `task.body` | string | Empty in e2e rooms (read `task.e2e`). |
-| `task.files`, `task.depends_on` | string[] | |
+| `task.files`, `task.areas`, `task.depends_on` | string[] | |
 | `task.created_by`, `task.claimer` | string, string or `null` | Member names. |
 | `task.created_at`, `task.updated_at`, `task.claimed_at`, `task.lease_until` | number (or `null`) | Unix seconds. |
 | `task.notes` | `{user_id, text, timestamp, kind, e2e}`[] | `kind` is `note`, `done` (the result) or `cancel`. At most 20. |
 | `task.e2e` | string | The creator's `"task"` envelope, in e2e rooms. |
 | `task.source`, `task.lane`, `task.active` | string, string, boolean | `agent_plan` steps: the lane whose plan it is and whether it is the step being worked on. |
 | `task.suggested_for` | string | Who the creator suggested it for (`""`: anyone). |
+| `task.plan_rev`, `task.draft` | integer, boolean | The [brief](#brief) revision that published it (`0`: added by hand), and whether that brief is still a draft, so nobody can claim the task yet. |
 | `task.dashboard_tag` | string | Non-empty when a dashboard created the task: the first 16 hex digits of the SHA-256 of its `dashboard_key`, so that dashboard can find its own tasks. `created_by` is then the name its viewer typed. |
 
 ### plan_conflicts
@@ -901,7 +1009,7 @@ show it. Allowed edits are not broadcast.
 | `reason` | string | `""` | Human-readable explanation, safe to show verbatim. |
 | `timestamp` | number | now | Unix time in seconds. |
 | `repo_id` | string (at most 64 chars) | `""` | Opaque repository id; the relay only compares overlaps between equal ids. `""` means unknown and matches only other `""`. |
-| `scope` | `"symbol"`, `"lines"`, `"file"`, `"intent"`, `"plan"`, `"branch"`, `"task"`, `"pending"` | `"file"` | Granularity of the decision: `symbol`, `lines`, `file`, `intent`, `plan`, `branch`, `task` (the file is reserved by a claimed [room task](#task)) or `pending` (someone else has [unpushed changes](#pending_changes) to it; warn only). |
+| `scope` | `"symbol"`, `"lines"`, `"file"`, `"intent"`, `"plan"`, `"branch"`, `"task"`, `"pending"` | `"file"` | Granularity of the decision: `symbol`, `lines`, `file`, `intent`, `plan`, `branch`, `task` (the file, or a directory it is in, is reserved by a claimed [room task](#task)) or `pending` (someone else has [unpushed changes](#pending_changes) to it; warn only). |
 | `decision_id` | string | `""` | Id of a warn/block decision, for `decision_feedback`; `""` for allow. |
 | `queue_position` | integer | `0` | As in `edit_check_response`: the member's place in the file's wait queue. |
 | `suggestion` | string | `""` | As in `edit_check_response`. |
@@ -1258,9 +1366,15 @@ and clients should not depend on the exact numbers.
 | `activity` from one member, per `repo_id` | one broadcast per 0.5 s | Always recorded for conflict checks; the broadcast is coalesced and sent when the 0.5 s are up, within one frame's file and byte caps (least recently changed files dropped) |
 | `intent` from one member, per `repo_id` | one per 0.5 s | Dropped silently |
 | `plan` from one member, per `repo_id` | one per 0.5 s | `plan_conflicts` with `reason: "rate_limited"` |
-| Inbound member frames per room (`ROOM_MESSAGE_LIMIT`), edit checks excluded | 600 per minute | Dropped silently (a `plan` is answered with `reason: "rate_limited"`) |
+| Inbound member frames per room (`ROOM_MESSAGE_LIMIT`), edit checks excluded | 600 per minute | Dropped silently (a `plan`, `task`, `negotiate` or `brief` is answered with `reason: "rate_limited"`) |
+| A brief's text, all fields together | 8 KB | Truncated the same way, in the order of the fields |
+| A brief's tasks | 60 per `publish`, each capped like a [`task`](#task) | `brief_reply` with `reason: "limit"` |
+| A task's `check` in a brief | 500 bytes, no control characters | Dropped: a shortened command is a different command |
+| The `e2e` blob of a brief or of one of its tasks | 65,536 characters | `brief_reply` with `reason: "limit"` |
+| `publish`, `restore` and `clear` of the brief | 6 per minute per member, 20 per room | `brief_reply` with `reason: "rate_limited"` |
+| `start`, `pause` and `resume` | 20 per minute per member or dashboard | The same |
 | `edit_check` per member | `ROOM_MESSAGE_LIMIT` per minute | Answered `warn`, not checked |
-| Inbound frames per dashboard socket | 120 per minute | Dropped silently |
+| Inbound frames per dashboard socket | 120 per minute | Dropped silently (a `brief` is answered with `reason: "rate_limited"`) |
 | Joiners waiting for approval, per address | 2 | `room_rejected`, close 4403 |
 | Tracked file touches per room (`HIVELANE_MAX_TOUCHES_PER_ROOM`, `HIVELANE_MAX_TOUCH_BYTES_PER_ROOM`) | 5,000 touches, 64 MB | Least recently updated touches are forgotten |
 | Plans and intents per member | one per repo, up to 8 repos | Oldest dropped |
@@ -1366,6 +1480,8 @@ relay only ever compares values for equality:
   carries a `"pending"` envelope, copied onto its `pending_update` only (a
   `PeerTouch` of kind `pending` has none: daemons older than it could not
   open one).
+- a [`brief`](#brief) carries a `"brief"` envelope and one `"task"` envelope per
+  task. The relay refuses a brief with readable text in an e2e room.
 - `outcome_ledger` is never sent: the labels come from each member's own
   git history and stay on the machine (`hivelane stats` shows them).
   `decision_feedback` (a random `decision_id` and a boolean) is sent as

@@ -423,6 +423,7 @@ export function SettingsView({
           <div className="v3-actions">
             {(
               [
+                ['plan', 'Plan'],
                 ['tasks', 'Tasks'],
                 ['heatmap', 'Heat map'],
                 ['history', 'History'],

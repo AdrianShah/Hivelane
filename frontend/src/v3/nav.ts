@@ -12,6 +12,7 @@ export const NAV_GROUPS: NavItem[][] = [
   [
     { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
     { id: 'agents', label: 'Feed', icon: 'feed' },
+    { id: 'plan', label: 'Plan', icon: 'plan' },
     { id: 'tasks', label: 'Tasks', icon: 'tasks' },
     { id: 'conflicts', label: 'Conflicts', icon: 'conflicts' },
     { id: 'timeline', label: 'Timeline', icon: 'timeline' },

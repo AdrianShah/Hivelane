@@ -20,13 +20,14 @@ import time
 import uuid
 from collections import OrderedDict
 from dataclasses import dataclass, field
-from typing import Callable, Collection, Optional
+from typing import Callable, Collection, Optional, Sequence
 
 from fastapi import WebSocket
 from pydantic import BaseModel
 
 try:
     from . import config, suggest
+    from .brief import BriefBoard
     from .file_queue import (
         CLAIM_MAX_SECONDS,
         MAX_QUEUED_PATH_CHARS,
@@ -37,7 +38,7 @@ try:
         QueueNotice,
     )
     from .history import RoomHistory
-    from .tasks import TaskBoard
+    from .plan_board import PlanBoard
     from .exploration import ExplorationStore
     from .negotiation import NegotiationBoard
     from .limits import TokenBucket
@@ -70,6 +71,7 @@ try:
 except ImportError:  # Render rootDir=server
     import config  # type: ignore[no-redef]
     import suggest  # type: ignore[no-redef]
+    from brief import BriefBoard  # type: ignore[no-redef]
     from file_queue import (  # type: ignore[no-redef]
         CLAIM_MAX_SECONDS,
         MAX_QUEUED_PATH_CHARS,
@@ -80,7 +82,7 @@ except ImportError:  # Render rootDir=server
         QueueNotice,
     )
     from history import RoomHistory  # type: ignore[no-redef]
-    from tasks import TaskBoard  # type: ignore[no-redef]
+    from plan_board import PlanBoard  # type: ignore[no-redef]
     from exploration import ExplorationStore  # type: ignore[no-redef]
     from negotiation import NegotiationBoard  # type: ignore[no-redef]
     from limits import TokenBucket  # type: ignore[no-redef]
@@ -176,6 +178,8 @@ LINE_PROXIMITY = 10
 # activity never comes (the edit was abandoned, or the client predates this).
 PENDING_CHECK_SECONDS = 30.0
 MAX_PENDING_CHECKS = 2000
+# Hashed files whose directory hashes a room remembers (Room.note_requester).
+MAX_REMEMBERED_AREAS = 1000
 
 # The symbol a client sends for an import-block edit. It intersects only with
 # itself: two agents both adding imports collide, but one agent's import line
@@ -384,6 +388,23 @@ def is_always_warn_file(file_path: str) -> bool:
     return ".github" in parts[:-1] and basename.endswith((".yml", ".yaml"))
 
 
+def _reservation_reason(verdict: EditVerdict, file_path: str, now: float) -> str:
+    """Why a scope "task" verdict: whose task, and for how long. The daemon
+    recognises the "is in AREA/, reserved by" form (hivelane/areas.py)."""
+    claimer = verdict.peers[0].user_id if verdict.peers else "a teammate"
+    minutes = max(1, int((verdict.task_lease_until - now) // 60))
+    # The title, when the relay can read it (an e2e room's is sealed).
+    title = " ".join((verdict.peers[0].prompt or "").split()) if verdict.peers else ""
+    if len(title) > TASK_TITLE_IN_REASON:
+        title = title[: TASK_TITLE_IN_REASON - 1].rstrip() + "…"
+    named = f' "{title}"' if title else ""
+    where = f"is in {verdict.task_area}/, reserved" if verdict.task_area else "is reserved"
+    return (
+        f"{file_path} {where} by {claimer}'s task {verdict.task_id}{named} "
+        f"({minutes} min left on its lease)"
+    )
+
+
 def symbols_intersect(a: list[str], b: list[str]) -> bool:
     """True when two symbol lists share a name. "<imports>" is a name like any
     other: it matches only "<imports>" on the other side."""
@@ -568,9 +589,11 @@ class EditVerdict:
     decision: Decision
     peers: list[FileTouch]
     scope: DecisionScope = "file"
-    # scope "task": the claimed task reserving the file.
+    # scope "task": the claimed task reserving the file, and the directory it
+    # does so through ("" when the task names the file itself).
     task_id: str = ""
     task_lease_until: float = 0.0
+    task_area: str = ""
     # A reason sentence of the verdict's own (else main builds one from peers).
     reason: str = ""
     # A warn about the very code the requester is about to edit (the block
@@ -836,13 +859,20 @@ class Room:
         self.file_queues = FileQueues()
         self._queue_sweeper: Optional[asyncio.Task] = None
         # The room's task list (server/tasks.py) and its lease sweeper.
-        self.tasks = TaskBoard()
+        self.tasks = PlanBoard()
+        # What the team is building, published with its tasks (server/brief.py).
+        self.brief = BriefBoard()
         # What members' agents read and summarised (server/exploration.py).
         self.exploration = ExplorationStore()
         # (file_path, repo_id, user_id) -> the touch a passed edit_check
         # predicts, until that member's activity for the file arrives.
         self._pending_checks: OrderedDict[tuple[str, str, str], FileTouch] = OrderedDict()
         self._task_sweeper: Optional[asyncio.Task] = None
+        # From edit checks, for the lookups that come without them (see
+        # note_requester): (repo_id, hashed path) -> its directories' hashes,
+        # and member -> the other names its daemon goes by.
+        self._area_hashes: OrderedDict[tuple[str, str], tuple[str, ...]] = OrderedDict()
+        self._own_names: dict[str, tuple[str, ...]] = {}
         self._known_paths: OrderedDict[tuple[str, str], None] = OrderedDict()
         # When the room was created and when its code stops working
         # (RoomManager sets both from the store; expires_at 0 = unknown).
@@ -1029,6 +1059,7 @@ class Room:
         for key in [k for k in self.deferred_activity if k[0] == user_id]:
             self.deferred_activity.pop(key, None)
         self._edit_check_quotas.pop(user_id, None)
+        self._own_names.pop(user_id, None)
         for override in [k for k in self._overrides if k[2] == user_id]:
             del self._overrides[override]
         for key in [k for k in self._yields if k[2] == user_id]:
@@ -2089,6 +2120,7 @@ class Room:
         siblings: Collection[str] = (),
         own_names: Collection[str] = (),
         base_version: str = "",
+        area_hashes: Sequence[str] = (),
     ) -> EditVerdict:
         """The full decision table: block/warn/allow plus the deciding scope.
 
@@ -2106,7 +2138,10 @@ class Room:
         A file reserved by a claimed task (server/tasks.py) blocks, scope
         "task", unless the claimer is the requester, one of its own_names (its
         daemon's main name and lanes) or same_chat. Touch blocks come first:
-        they name who is editing right now.
+        they name who is editing right now. A manifest or lockfile that is
+        only inside a task's area warns: every task needs those now and then,
+        and whoever claimed the folder did not single them out. area_hashes
+        are the hashes of the file's directories (e2e rooms).
         """
         wanted_symbols = list(symbols or [])
         wanted_ranges = [(int(a), int(b)) for a, b in (line_ranges or [])]
@@ -2151,19 +2186,21 @@ class Room:
         if blocking:
             return EditVerdict("block", [touch for touch, _ in blocking], blocking[0][1])
         reserved = self.tasks.reservation_for(
-            repo_id, file_path, user_id, [*own_names, *same_chat], now
+            repo_id, file_path, user_id, [*own_names, *same_chat], now, area_hashes
         )
+        reservation: Optional[EditVerdict] = None
         if reserved is not None:
-            claimer = reserved.claimer or ""
-            return EditVerdict(
-                "block",
+            task, area = reserved
+            claimer = task.claimer or ""
+            reservation = EditVerdict(
+                "warn" if area and always_warn else "block",
                 [
                     FileTouch(
                         user_id=claimer,
                         file_path=file_path,
                         diff="",
-                        prompt=reserved.title or None,
-                        timestamp=reserved.claimed_at or now,
+                        prompt=task.title or None,
+                        timestamp=task.claimed_at or now,
                         agent=self.member_agent(claimer),
                         repo_id=repo_id,
                         kind="planned",
@@ -2172,9 +2209,13 @@ class Room:
                     )
                 ],
                 "task",
-                task_id=reserved.task_id,
-                task_lease_until=reserved.lease_until or now,
+                task_id=task.task_id,
+                task_lease_until=task.lease_until or now,
+                task_area=area,
             )
+            reservation.reason = _reservation_reason(reservation, file_path, now)
+            if reservation.decision == "block":
+                return reservation
         mine = {user_id.lower(), *ignored, *(name.lower() for name in own_names)}
         pending, pending_reason = self._pending_peers(
             file_path, mine, now, repo_id, wanted_symbols, branch, always_warn
@@ -2204,6 +2245,9 @@ class Room:
                 "symbol" if scope == "imports" else scope,
                 overlap=id(judged[0][0]) in same_code,
             )
+
+        if reservation is not None:
+            return reservation
 
         if pending:
             return EditVerdict("warn", pending, "pending", reason=pending_reason)
@@ -2526,6 +2570,30 @@ class Room:
         while MAX_KNOWN_PATHS > 0 and len(self._known_paths) > MAX_KNOWN_PATHS:
             self._known_paths.popitem(last=False)
 
+    def note_requester(
+        self,
+        user_id: str,
+        repo_id: str,
+        file_path: str,
+        own_names: Collection[str],
+        area_hashes: Sequence[str],
+    ) -> None:
+        """Keep what an edit check says about its sender and file for the
+        lookups that come without it (a queue sweep, a file_request, a
+        negotiation): a hash says nothing about the directories it is in, and
+        without the sender's other names its own task would hold it off."""
+        if own_names:
+            self._own_names[user_id] = tuple(own_names)
+        else:
+            self._own_names.pop(user_id, None)
+        if not area_hashes or not file_path.startswith(suggest.HASH_PREFIX):
+            return
+        key = (repo_id, file_path)
+        self._area_hashes.pop(key, None)
+        self._area_hashes[key] = tuple(area_hashes)
+        while len(self._area_hashes) > MAX_REMEMBERED_AREAS:
+            self._area_hashes.popitem(last=False)
+
     def _queue_blockers(self, key: QueueKey, entry: QueueEntry, now: float) -> list[str]:
         """Who keeps entry's member out of the file right now: peers whose
         touches block it (judged with what it last asked to edit) and anyone
@@ -2539,6 +2607,8 @@ class Room:
             symbols=entry.symbols,
             line_ranges=entry.line_ranges,
             branch=entry.branch,
+            own_names=self._own_names.get(entry.user_id, ()),
+            area_hashes=self._area_hashes.get(key, ()),
         )
         holders = [touch.user_id for touch in verdict.peers] if verdict.decision == "block" else []
         holders.extend(self.file_queues.claimers(key, exclude=entry.user_id))
@@ -2622,18 +2692,7 @@ class Room:
         if verdict.decision == "block" and verdict.scope == "task":
             # A task can hold its files for hours: no line to wait in, the
             # reason points at the task instead.
-            claimer = verdict.peers[0].user_id if verdict.peers else "a teammate"
-            minutes = max(1, int((verdict.task_lease_until - now) // 60))
-            # The title, when the relay can read it (an e2e room's is sealed).
-            title = " ".join((verdict.peers[0].prompt or "").split()) if verdict.peers else ""
-            if len(title) > TASK_TITLE_IN_REASON:
-                title = title[: TASK_TITLE_IN_REASON - 1].rstrip() + "…"
-            named = f' "{title}"' if title else ""
-            reason = (
-                f"{file_path} is reserved by {claimer}'s task {verdict.task_id}{named} "
-                f"({minutes} min left on its lease)"
-            )
-            return QueueOutcome("block", verdict.peers, "task", reason=reason)
+            return QueueOutcome("block", verdict.peers, "task", reason=verdict.reason)
         if verdict.decision == "block":
             position = queues.enqueue(key, user_id, agent, now, **request)
             entry = queues.entry(key, user_id)
@@ -2822,6 +2881,11 @@ class Room:
         """The edit_check_response.suggestion for a block or warn."""
         if decision == "allow":
             return ""
+        own_names = self._own_names.get(user_id, ())
+
+        def reserved(path: str) -> bool:
+            return self.tasks.reservation_for(repo_id, path, user_id, own_names, now) is not None
+
         known, busy, own_plan = self._suggestion_inputs(user_id, repo_id, now)
         return suggest.build_suggestion(
             decision,
@@ -2831,6 +2895,7 @@ class Room:
             own_plan=own_plan,
             wait=wait,
             always_warn=is_always_warn_file,
+            reserved=reserved,
         )
 
     def _queue_frame(self, notice: QueueNotice) -> BaseModel:
@@ -2945,7 +3010,8 @@ class Room:
     def file_holders(self, repo_id: str, file_path: str, asker: str, now: float) -> list[str]:
         """The connected members holding file_path for asker, most recent
         first: recent touches (and passed checks not yet reported), claims in
-        its wait queue, the claimer of a task reserving it and unpushed work.
+        its wait queue, the claimer of a task reserving it (or a directory it
+        is in) and unpushed work.
         Who a negotiation request may be sent to."""
         touches = self.recent_other_touches(
             file_path, asker, now, repo_id=repo_id, active_only=True, include_pending=True
@@ -2953,9 +3019,11 @@ class Room:
         touches.sort(key=lambda touch: touch.timestamp, reverse=True)
         holders = [touch.user_id for touch in touches]
         holders.extend(self.file_queues.claimers((repo_id, file_path), exclude=asker))
-        reserved = self.tasks.reservation_for(repo_id, file_path, asker, [], now)
-        if reserved is not None and reserved.claimer:
-            holders.append(reserved.claimer)
+        reserved = self.tasks.reservation_for(
+            repo_id, file_path, asker, [], now, self._area_hashes.get((repo_id, file_path), ())
+        )
+        if reserved is not None and reserved.task.claimer:
+            holders.append(reserved.task.claimer)
         pending, _reason = self._pending_peers(
             file_path, {asker.lower()}, now, repo_id, [], "", False
         )

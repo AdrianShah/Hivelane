@@ -450,6 +450,13 @@ attaches an approval to it. A repo can keep requests out of agent context
 entirely with `negotiation_context = false`. In an e2e room the text travels
 only inside `"negotiate"` blobs, and the path and symbols are keyed hashes.
 
+The room's [brief](briefs.md) is teammate text too. Your agent is told only
+that one exists until you published it yourself, approved exactly that text,
+or trust its author fully. Each daemon also keeps the last brief and its tasks
+in `HIVELANE_HOME/briefs/`, readable by your account only, to give them back
+to a relay that lost them. From an encrypted room that copy is plain text on
+your disk, like the room key next to it, and it is never sent out unsealed.
+
 By default nothing a teammate sends reaches your agent until you approve
 that message. Each person sets per-teammate trust (`approve`, `partial`,
 `full`) in their personal config only, never in `.hivelane.toml`, which is
@@ -800,7 +807,9 @@ room without being able to read it.
   id and a boolean).
 
 It still sees: who is in the room and when, display names and agent kinds,
-which hashed files and symbols each person touches and how often, line-range
+which hashed files and symbols each person touches and how often, which
+hashed directories each checked file is in (so the shape of the folder tree,
+not its names; this is how [reserved areas](tasks.md#areas) work), line-range
 numbers, timing and message sizes (blobs are padded to size buckets, so
 sizes are coarse: 256 B, powers of two to 16 KiB, then 16 KiB steps). The
 repo id is a keyed hash in e2e rooms (`hash("repo:" + repo_id)`): the plain

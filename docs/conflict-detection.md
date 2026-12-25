@@ -40,7 +40,7 @@ Every warn/block decision carries a `scope` telling the user why it fired.
 | `plan`   | planned                             | a peer's active plan lists this file/symbol     |
 | `branch` | other branch                        | peer edited the same file on a different branch |
 | `intent` | intent                              | a peer's current prompt mentions this file      |
-| `task`   | reserved by task                    | a claimed room task reserves this file          |
+| `task`   | reserved by task                    | a claimed room task reserves this file, or a directory it is in |
 | `pending`| unpushed work                       | a peer changed this file and has not pushed yet |
 
 ## Decision table
@@ -323,7 +323,12 @@ finishes. Idle lanes close after 15 minutes.
 A [room task](tasks.md) adds one more rule. While a task is claimed, its
 files are reserved. A teammate's edit to one of them is blocked with
 `scope: "task"` ("server/api.py is reserved by adrian's task T1"), unless a
-live edit by someone else already decides the check. The claimer's own lanes
+live edit by someone else already decides the check. A task can also reserve
+whole directories ([areas](tasks.md#areas)). The most specific reservation of
+the file decides alone: the file itself, then the nearest reserved directory.
+An always-warn file that is only inside an area gives a `warn` with scope
+`task`; a live edit by someone else, if there is one, is reported instead.
+The claimer's own lanes
 are exempt: the daemon names them on every edit check (`own_names`).
 
 If the relay will not admit a lane (a room that requires approval, a full

@@ -18,6 +18,7 @@ export const DEFAULT_URL_VIEW = 'dashboard';
 export const URL_VIEWS = new Set([
   'dashboard',
   'agents',
+  'plan',
   'tasks',
   'timeline',
   'heatmap',

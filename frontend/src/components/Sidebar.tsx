@@ -5,6 +5,7 @@ import { expiresSoon, expiryLabel, rttLabel } from '../dashboard/roomLife';
 export type AppView =
   | 'dashboard'
   | 'agents'
+  | 'plan'
   | 'tasks'
   | 'timeline'
   | 'heatmap'
