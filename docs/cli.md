@@ -260,7 +260,7 @@ hivelane doctor [--root PATH] [--port PORT]
 
 Runs every check and prints a fix for each failure: Python version, git
 repository, `.hivelane.toml`, agent hooks, daemon running, repo connected, relay
-reachable, protocol compatibility, and clock skew against the relay. Exits 1 if
+reachable, protocol compatibility, the end-of-turn hook if you have it, and clock skew against the relay. Exits 1 if
 any check fails.
 
 | Option | Description |
@@ -499,7 +499,7 @@ blocks `hivelane up` there until you stop it.
 
 ```text
 hivelane hook claude-code [--port PORT] [--hold SECONDS]
-hivelane hook install claude-code [--global]
+hivelane hook install claude-code [--global] [--autopilot]
 hivelane hook uninstall claude-code [--global]
 ```
 
@@ -522,6 +522,15 @@ hivelane hook uninstall claude-code [--global]
   `.claude/settings.json` in the current directory (`--global`:
   `~/.claude/settings.json`), leaving your other hooks untouched. `hivelane up`
   does the install for you.
+- `hook install --autopilot` (`claude-code` and `codex`) also adds the
+  end-of-turn hook autopilot uses to hand an agent its next task. `hivelane up`
+  does not add it for you: without autopilot it would only start a process at
+  the end of every turn. It goes into your user-level settings, whatever the
+  scope of the other hooks, and covers all your repos. Once one agent has it,
+  `hivelane up` and `hook install` keep it current and add it for your other
+  agents. The hook waits up to 25 s for work (`--hold 25`, with a 35 s timeout;
+  `--hold 0` never waits, and later installs keep that). Press Esc to stop
+  waiting. `hook uninstall --global` removes it with the rest.
 - `gemini-cli` works the same way: `hivelane hook install gemini-cli` adds
   BeforeAgent/BeforeTool/AfterTool hooks (matching `write_file` and `replace`)
   to `.gemini/settings.json` (`--global`: `~/.gemini/settings.json`). A block

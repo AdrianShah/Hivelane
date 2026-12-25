@@ -70,6 +70,7 @@ from hivelane.outcome_book import OutcomeBook
 from hivelane.autopilot import Autopilot
 from hivelane.brief import BriefDesk
 from hivelane.github_mirror import GithubMirror
+from hivelane.hook_wait import while_connected
 from hivelane.landing import LandingWatch
 from hivelane.plan_tasks import PlanTasks
 from hivelane.shell_watch import ShellWatch
@@ -3858,8 +3859,11 @@ class Daemon:
             return await asyncio.to_thread(bee_state, self.status())
 
         @app.post("/events")
-        async def events(event: NormalizedEvent) -> EventAck:
-            ack = await self.handle_event(event)
+        async def events(event: NormalizedEvent, request: Request) -> EventAck:
+            if event.kind == "turn_end":
+                ack = await while_connected(request.is_disconnected, self.handle_event(event)) or EventAck()
+            else:
+                ack = await self.handle_event(event)
             if not will_ask_again(event, ack):
                 self.text_budget.charge(event, ack)
             return ack

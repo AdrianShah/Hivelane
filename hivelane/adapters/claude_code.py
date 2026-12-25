@@ -59,6 +59,10 @@ OTHER_TIMEOUT = 10
 HOLD_SECONDS = 25
 HOLD_TIMEOUT = HOLD_SECONDS + 10
 
+# Whether an install adds the Stop entry for everyone. Only when asked: see
+# hivelane/turn_end_hooks.py.
+TURN_END_HOOK = False
+
 HOOK_COMMAND = "hivelane hook claude-code"
 HOOK_MARKER = base.HOOK_MARKER
 
@@ -270,7 +274,16 @@ def _turn_end(payload: dict[str, Any], session_id: str, cwd: str) -> Optional[di
     """The main agent finished. None when it is not free for more work: its
     own subagents are still at it (it is woken when they finish, and stops
     again), or the person has it in plan mode, where it may not build
-    anything. Claude Code runs no Stop hook after an interrupt."""
+    anything. Claude Code runs no Stop hook after an interrupt.
+
+    Nor when Cursor is the one asking. Its docs say it also runs the hooks in
+    .claude/settings.json and takes `decision: "block"` as a follow-up, but its
+    stop also fires for turns the person aborted, and it has a hook of its own
+    (hivelane/adapters/cursor.py). What it really sends to a Claude Code hook
+    is not documented and was not seen: these are the fields of its own stop
+    payload, and Claude Code's has neither."""
+    if "cursor_version" in payload or "status" in payload:
+        return None
     tasks = payload.get("background_tasks")
     if isinstance(tasks, list) and any(isinstance(t, dict) and t.get("type") in WAKING_TASKS for t in tasks):
         return None
@@ -441,7 +454,7 @@ def render_continue(ack: Any) -> str:
     """Stop's documented way to go on: `decision: "block"` refuses the stop,
     not a tool, and `reason` is what the agent reads. Every tool it then uses
     still goes through the person's own permission rules."""
-    text = base.ack_continue(ack)
+    text = base.continue_prompt(ack)
     return hook_json.dumps({"decision": "block", "reason": text}) if text else ""
 
 
@@ -536,6 +549,7 @@ class ClaudeCodeAdapter(base.JsonHooksAdapter):
     capabilities = {"can_block": True, "has_intent": True, "has_post_edit": True}
     context_events = ("intent", "pre_edit", "post_edit", "plan")
     config_subpath = (".claude", "settings.json")
+    turn_end_always = TURN_END_HOOK
 
     def hook_settings(self) -> dict[str, list[dict[str, Any]]]:
         return hook_settings(self.hook_command)
@@ -544,6 +558,9 @@ class ClaudeCodeAdapter(base.JsonHooksAdapter):
         # Not in a project's settings: those can be committed, and a teammate's
         # older hivelane does not know --hold and would check nothing at all.
         return hook_settings(self.hook_command, hold=scope == base.USER_SCOPE)
+
+    def turn_end_settings(self) -> dict[str, list[dict[str, Any]]]:
+        return {"Stop": [{"hooks": [base.turn_end_hook(self.hook_command)]}]}
 
     def normalize(self, payload: Any) -> list[dict[str, Any]]:
         if not isinstance(payload, dict):

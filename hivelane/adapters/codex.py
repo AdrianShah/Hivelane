@@ -72,6 +72,10 @@ SHELL_TOOL = SHELL_TOOLS[0]
 PRE_TOOL_TIMEOUT = 5
 OTHER_TIMEOUT = 10
 
+# Whether an install adds the Stop entry for everyone. Only when asked: see
+# hivelane/turn_end_hooks.py.
+TURN_END_HOOK = False
+
 # Header prefixes in Codex's patch format that name a file.
 PATCH_FILE_HEADERS: tuple[str, ...] = (
     "*** Add File:",
@@ -248,7 +252,10 @@ def normalize_payload(payload: Any) -> list[dict[str, Any]]:
         prompt = payload.get("prompt")
         if not isinstance(prompt, str) or not prompt.strip():
             return []
-        return [base.make_event(AGENT, "intent", session_id, cwd, prompt=prompt)]
+        # A continuation "acts as a new user prompt"; the docs do not say
+        # whether it also runs this hook. If so, the person did not type it.
+        ours = True if prompt.startswith(base.CONTINUE_PREFIX) else None
+        return [base.make_event(AGENT, "intent", session_id, cwd, prompt=prompt, stop_active=ours)]
 
     if event_name == "Stop":
         # In plan mode it may not build anything: nothing to hand it.
@@ -304,7 +311,7 @@ def render_ack(event: dict[str, Any], ack: Any) -> str:
     """Stdout for Codex; "" means proceed. Same JSON contract as Claude Code."""
     kind = event.get("kind")
     if kind == "turn_end":
-        text = base.ack_continue(ack)
+        text = base.continue_prompt(ack)
         return hook_json.dumps({"decision": "block", "reason": text}) if text else ""
     if kind == "explore":
         note = base.context_note(ack)
@@ -382,9 +389,13 @@ class CodexAdapter(base.JsonHooksAdapter):
     capabilities = {"can_block": True, "has_intent": True, "has_post_edit": True}
     context_events = ("intent", "pre_edit", "post_edit", "plan")
     config_subpath = (".codex", "hooks.json")
+    turn_end_always = TURN_END_HOOK
 
     def hook_settings(self) -> dict[str, list[dict[str, Any]]]:
         return hook_settings(self.hook_command)
+
+    def turn_end_settings(self) -> dict[str, list[dict[str, Any]]]:
+        return {"Stop": [{"hooks": [base.turn_end_hook(self.hook_command)]}]}
 
     def normalize(self, payload: Any) -> list[dict[str, Any]]:
         try:
