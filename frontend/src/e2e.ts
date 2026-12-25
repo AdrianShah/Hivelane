@@ -436,19 +436,39 @@ export class E2EDecoder {
   /**
    * A task the dashboard adds, in its e2e form (as hivelane/daemon.py
    * _seal does for a TaskRequest): title and body only in a "task" blob,
-   * files hashed so the relay can still match reservations.
+   * files and areas hashed so the relay can still match reservations.
    */
-  async sealTask(task: { title: string; body: string; files: string[] }): Promise<{ e2e: string; files: string[] }> {
+  async sealTask(task: {
+    title: string;
+    body: string;
+    files: string[];
+    areas?: string[];
+  }): Promise<{ e2e: string; files: string[]; areas: string[] }> {
     if (!this.key) throw new DecryptError('no room key');
     const key = await this.key;
-    const e2e = await sealEnvelope(key, 'task', { v: 1, title: task.title, body: task.body, text: '', files: task.files });
-    const files: string[] = [];
-    for (const file of task.files) {
-      const token = await hashName(key, file);
-      this.names.set(token, file);
-      files.push(token);
-    }
-    return { e2e, files };
+    const areas = task.areas ?? [];
+    const e2e = await sealEnvelope(key, 'task', {
+      v: 1,
+      title: task.title,
+      body: task.body,
+      text: '',
+      files: task.files,
+      areas,
+      // Agents are told to run a check, and nobody knows who this viewer is.
+      check: '',
+      branch: '',
+      commit: '',
+    });
+    const hashAll = async (names: string[]) => {
+      const tokens: string[] = [];
+      for (const name of names) {
+        const token = await hashName(key, name);
+        this.names.set(token, name);
+        tokens.push(token);
+      }
+      return tokens;
+    };
+    return { e2e, files: await hashAll(task.files), areas: await hashAll(areas) };
   }
 
   /** Every h-token in free text (relay reasons, conflict explanations) replaced. */
@@ -468,6 +488,7 @@ export class E2EDecoder {
     if (typeof envelope.file_path === 'string') found.push(envelope.file_path);
     if (typeof envelope.branch === 'string') found.push(envelope.branch);
     if (typeof envelope.base === 'string') found.push(envelope.base);
+    if (typeof envelope.commit === 'string') found.push(envelope.commit);
     // A pending envelope lists {path, symbols} objects rather than paths.
     for (const file of Array.isArray(envelope.files) ? envelope.files : []) {
       if (file && typeof file === 'object') {
@@ -476,7 +497,7 @@ export class E2EDecoder {
         found.push(...asStrings(f.symbols));
       }
     }
-    found.push(...asStrings(envelope.files), ...asStrings(envelope.symbols));
+    found.push(...asStrings(envelope.files), ...asStrings(envelope.symbols), ...asStrings(envelope.areas));
     for (const value of found) {
       if (!value || value === '<imports>') continue;
       for (const token of await hashNames(key, value)) this.names.set(token, value);
@@ -609,6 +630,7 @@ export class E2EDecoder {
           copy.title = typeof opened.title === 'string' ? opened.title : '';
           copy.body = typeof opened.body === 'string' ? opened.body : '';
           copy.files = asStrings(opened.files);
+          if (typeof opened.check === 'string') copy.check = opened.check;
         } else {
           if (taskBlob) copy.title = hidden;
           copy.files = asStrings(t.files).map((f) => this.name(f));
@@ -626,6 +648,13 @@ export class E2EDecoder {
           notes.push({ ...n, e2e: '', text: openedNote && typeof openedNote.text === 'string' ? openedNote.text : hidden });
         }
         copy.notes = notes;
+        // The task's hashes say what is really reserved and where the work is;
+        // opening its blob and its done note taught us their real names.
+        if (Array.isArray(t.areas)) copy.areas = asStrings(t.areas).map((a) => this.name(a));
+        for (const field of ['branch', 'commit'] as const) {
+          const value = t[field];
+          if (typeof value === 'string') copy[field] = this.name(value);
+        }
         out.task = copy;
         break;
       }
