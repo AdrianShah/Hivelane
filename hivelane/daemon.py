@@ -2100,6 +2100,10 @@ class RoomConnection:
             update["check"] = str(envelope.get("check") or "")
             for area in envelope.get("areas") or []:
                 self._hash(str(area))  # remembered, so the hashes below open
+        else:
+            # Members seal their tasks here, so readable text did not come from
+            # one: neither a person nor autopilot may take it for a teammate's.
+            update.update(title="", body="", check="")
         update["files"] = [self._names.get(f, f) for f in task.files]
         update["areas"] = [self._names.get(a, a) for a in task.areas]
         notes = []
