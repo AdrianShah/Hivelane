@@ -302,13 +302,14 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "task_add",
-        "description": "Adds a task to the room's shared list. Files listed are reserved for whoever claims it.",
+        "description": "Adds a task to the room's shared list. Files and areas listed are reserved for whoever claims it.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "title": {"type": "string", "description": "what needs doing, in one line"},
                 "body": {"type": "string"},
                 "files": {"type": "array", "items": {"type": "string"}},
+                "areas": {"type": "array", "items": {"type": "string"}, "description": "whole directories it covers, existing or not, e.g. api"},
                 "after": {"type": "array", "items": {"type": "string"}, "description": "task ids that must be done first"},
                 "for": {"type": "string", "description": "a teammate's name to suggest it for (optional)"},
             },
@@ -751,12 +752,15 @@ class McpServer:
             title=str(args.get("title") or ""),
             body=str(args.get("body") or ""),
             files=[str(f) for f in (args.get("files") or [])],
+            areas=[str(a) for a in (args.get("areas") or [])],
             depends_on=[str(t) for t in (args.get("after") or [])],
             suggested_for=str(args.get("for") or "")[:64],
         )
         if not reply.get("ok"):
             return self._task_refusal(reply)
-        return f"Created {reply['task']['task_id']}."
+        refused = ", ".join(reply.get("ignored_areas") or [])
+        note = f" Not reserved (not a directory inside the repo, or ignored): {refused}." if refused else ""
+        return f"Created {reply['task']['task_id']}.{note}"
 
     def task_claim(self, args: dict[str, Any]) -> str:
         from hivelane import tasks_cli
@@ -768,7 +772,7 @@ class McpServer:
         if not reply.get("ok"):
             return self._task_refusal(reply, task_id)
         task = reply["task"]
-        files = task.get("files") or []
+        files = tasks_cli.reserves(task)
         reserved = f" Reserved for you: {', '.join(files)}." if files else ""
         return f"Claimed {tasks_cli.task_line(task).strip()}.{reserved} Finish with task_done."
 

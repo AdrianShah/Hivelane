@@ -79,6 +79,7 @@ def register(sub: Any, port_help: str, run: Callable[[argparse.Namespace], int])
     add.add_argument("title", help="what needs doing, in one line")
     add.add_argument("--body", default="", help="more detail")
     add.add_argument("--files", type=_csv, default=[], metavar="A,B", help="files the task covers (reserved while claimed)")
+    add.add_argument("--areas", type=_csv, default=[], metavar="DIR,DIR", help="whole directories the task covers, existing or not (reserved while claimed)")
     add.add_argument("--after", type=_csv, default=[], metavar="T1,T2", help="tasks that must be done first")
     add.add_argument("--for", dest="suggested_for", default="", metavar="NAME", help="suggest it for a teammate (`claim --next` offers it to them first)")
 
@@ -148,6 +149,11 @@ def _left(task: dict[str, Any]) -> str:
     return f"{minutes} min left" if minutes < 120 else f"{minutes // 60} h left"
 
 
+def reserves(task: dict[str, Any]) -> list[str]:
+    """What claiming task reserves: its areas (as "api/"), then its files."""
+    return [*(f"{area}/" for area in task.get("areas") or []), *(task.get("files") or [])]
+
+
 def task_line(task: dict[str, Any]) -> str:
     status = task.get("status", "?")
     who = ""
@@ -160,7 +166,7 @@ def task_line(task: dict[str, Any]) -> str:
         who += f" [step of {task.get('lane') or task.get('created_by')}'s plan{current}]"
     elif status == "open" and task.get("suggested_for"):
         who += f" [for {task['suggested_for']}]"
-    files = task.get("files") or []
+    files = reserves(task)
     shown = f"  ({', '.join(files[:3])}{', …' if len(files) > 3 else ''})" if files else ""
     return _printable(f"{task.get('task_id', '?'):>4}  {status:<9} {task.get('title') or '(encrypted)'}{who}{shown}")
 
@@ -221,7 +227,7 @@ def cmd_task(
     body: dict[str, Any] = {"cwd": cwd, "op": action, "task_id": task_id}
     if action == "add":
         body.update(
-            op="create", title=args.title, body=args.body, files=args.files, depends_on=args.after,
+            op="create", title=args.title, body=args.body, files=args.files, areas=args.areas, depends_on=args.after,
             suggested_for=args.suggested_for,
         )
     elif action == "claim":
@@ -259,8 +265,14 @@ def cmd_task(
         say(_printable(f"hivelane: created {tid}: {task.get('title') or args.title}"))
         if reply.get("ignored_files"):
             say(f"hivelane: not reserving ignored files: {', '.join(reply['ignored_files'])}", err=True)
+        if reply.get("ignored_areas"):
+            say(
+                f"hivelane: cannot reserve as an area: {', '.join(reply['ignored_areas'])} "
+                "(name a directory inside the repo that is not ignored)",
+                err=True,
+            )
     elif action == "claim":
-        files = task.get("files") or []
+        files = reserves(task)
         reserved = f"; reserved for you: {', '.join(files)}" if files else ""
         say(_printable(f"hivelane: claimed {tid}: {task.get('title') or ''} ({_left(task)}{reserved})"))
     elif action == "renew":
