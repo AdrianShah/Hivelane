@@ -4665,6 +4665,7 @@ class Daemon:
         self.provenance.observe(event)
         if event.kind == "intent":
             self.autopilot.note_prompt(event)
+        self.autopilot.note_activity(event)
         if event.kind in ("pre_shell", "post_shell"):
             return await self._handle_shell(event)
         binding = await self._route(event)

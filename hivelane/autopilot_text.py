@@ -26,6 +26,9 @@ MAX_TITLE_CHARS = 200
 MAX_CONTRACT_CHARS = 2500
 MAX_LANDING_CHARS = 1200
 MAX_LINES = 80
+# An agent's stop hook cuts what it is given at 8,000 characters, so what
+# matters most comes first and the contracts get what room is left.
+MAX_HANDOVER_CHARS = 7800
 
 _WORD = re.compile(r"[a-z0-9]{4,}")
 
@@ -70,7 +73,7 @@ def relevant_contracts(contracts: str, task: Mapping[str, Any], limit: int = MAX
 
 
 def handover(
-    task: Mapping[str, Any], *, source: str, me: str, contracts: str, landing: str, lease_minutes: int
+    task: Mapping[str, Any], *, source: str, me: str, contracts: str, landing: str
 ) -> str:
     """What the agent is told when a task is claimed for it. source says why
     the task was allowed: "approved" (this exact text) or "trusted" (its
@@ -84,24 +87,24 @@ def handover(
     shown = {name: task.get(name) for name in ("task_id", "created_by", "dashboard_tag", *TASK_FIELDS)}
     parts = [
         f"{PREFIX}your user turned this on, and the next piece of the team's plan is yours. Task {task_id} "
-        f"is claimed for this chat for {lease_minutes} minutes. {why}",
+        f"is claimed for this chat. {why}",
+        RULES,
+        f"When it is finished: hivelane task done {task_id} \"what you did\". If you are stuck or it needs "
+        f"your user, say so with hivelane task note {task_id} \"where it stands\", or hand it back with "
+        f"hivelane task release {task_id}.",
         _task_text().describe(shown, me=me),
     ]
-    shared = relevant_contracts(contracts, task)
+    if landing.strip():
+        parts.append(f"How this work starts and lands:\n{_quoted(landing, MAX_LANDING_CHARS)}")
+    # Room for our own line above them and the quoting.
+    room = min(MAX_CONTRACT_CHARS, MAX_HANDOVER_CHARS - len("\n\n".join(parts)) - 600)
+    shared = relevant_contracts(contracts, task, room) if room > 0 else ""
     if shared:
         more = "" if shared == contracts.replace("\r\n", "\n").strip() else " (the parts closest to this task)"
         parts.append(
             f"From the brief your user approved, what the pieces must agree on{more}:\n"
-            f"{_quoted(shared, MAX_CONTRACT_CHARS)}"
+            f"{_quoted(shared, room)}"
         )
-    if landing.strip():
-        parts.append(f"How this work starts and lands:\n{_quoted(landing, MAX_LANDING_CHARS)}")
-    parts.append(RULES)
-    parts.append(
-        f"When it is finished: hivelane task done {task_id} \"what you did\". If you are stuck or it needs "
-        f"your user, say so with hivelane task note {task_id} \"where it stands\", or hand it back with "
-        f"hivelane task release {task_id}."
-    )
     return "\n\n".join(parts)
 
 
@@ -112,6 +115,7 @@ def reminder(task_id: str, title: str = "") -> str:
     return (
         f"{PREFIX}this chat still holds task {task_id}{named}. If it is finished, run "
         f"hivelane task done {task_id} \"what you did\". If not, carry on with it, post where it stands with "
-        f"hivelane task note {task_id} \"...\", or hand it back with hivelane task release {task_id}. If you "
+        f"hivelane task note {task_id} \"...\", or hand it back with hivelane task release {task_id}. If this is "
+        f"the first you hear of it, hivelane task show {task_id} has the details. If you "
         "are waiting for your user, just say what you need and stop: this reminder comes once."
     )

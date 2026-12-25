@@ -48,19 +48,26 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("hivelane.autopilot")
 
-# On top of the event's `hold`, for the claim and its answer: a little less than
-# the hook itself waits (TURN_END_GRACE in hivelane/hook_fast.py), so a task is
-# not handed to a hook that has gone.
-GRACE_SECONDS = 4.0
+# Kept back from the event's `hold` for the claim and its answer. Also all the
+# time there is when the hook cannot wait: it allows 5 seconds more than `hold`
+# before it gives up (hivelane/hook_fast.py), and a task must not be handed to a
+# hook that has gone.
+ANSWER_SECONDS = 4.0
 MAX_HOLD_SECONDS = 600.0
 POLL_SECONDS = 5.0
 # Not worth starting a claim, or another wait, with less time than this left.
 CLAIM_SECONDS = 1.0
 # How long the landing instructions may take (they can ask GitHub).
 LANDING_SECONDS = 2.5
-# An agent's edits to the task's files renew it; the rest of the time this is
-# how long a chat that died keeps a task from everyone else.
-LEASE_SECONDS = 3600.0
+# How long a chat that died keeps its task from everyone else. The agent's
+# events renew it (note_activity): its edits go out under its lane's name, and
+# the relay renews a claim only for the claimer's own.
+LEASE_SECONDS = 1800.0
+RENEW_SECONDS = 600.0
+# A task handed to a chat that shows no sign of life for this long never got
+# there: some agents drop a hook's answer when the person interrupts, and we are
+# not told.
+UNHEARD_SECONDS = 300.0
 # Tasks tried in one pass when others keep getting there first.
 MAX_ATTEMPTS = 6
 # Tasks in a row that a chat gave back or let lapse.
@@ -108,8 +115,9 @@ class Chat:
     # Prompts a person typed so far; a turn that began before the latest one
     # is over, whatever its hook is still waiting for.
     prompts: int = 0
-    # A person has typed since the last turn ended.
+    # A person has typed since the last turn ended, and when they last did.
     prompted: bool = False
+    prompted_at: float = float("-inf")
     # The prompt count of the turn being answered now (None: none is).
     answering: Optional[int] = None
     # When something to do was last handed out.
@@ -121,12 +129,25 @@ class Chat:
     # The (id, creation time) of the task last handed over, until we know how
     # it ended.
     last: Optional[tuple[str, str]] = None
+    # The claim to keep alive while the agent works on it, and when its lease
+    # last began.
+    claim: Optional["Claim"] = None
+    renewed_at: float = 0.0
+    # The chat has done anything at all since that claim.
+    heard: bool = False
     # What this chat has had its go at (Autopilot._marks).
     handed: set[tuple[str, ...]] = field(default_factory=set)
     reminded: set[tuple[str, str]] = field(default_factory=set)
 
     def new_run(self) -> None:
         self.started, self.taken, self.failures = None, 0, 0
+
+
+@dataclass(frozen=True)
+class Claim:
+    conn: Any
+    repo_id: str
+    task_id: str
 
 
 @dataclass
@@ -147,6 +168,9 @@ class Autopilot:
         self.clock: Callable[[], float] = time.monotonic
         self.sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep
         self.notify: Callable[[str, str], Any] = desktop.notify
+        self.later: Callable[[float, Callable[[], None]], Any] = (
+            lambda seconds, call: asyncio.get_running_loop().call_later(seconds, call)
+        )
         self._approvals: Any = None
         self._chats: OrderedDict[str, Chat] = OrderedDict()
         # One chat at a time looks at a room's list and claims from it, so two
@@ -155,6 +179,7 @@ class Autopilot:
         self._notices: OrderedDict[tuple[str, ...], float] = OrderedDict()
         # Claims being given back, by (relay, room, task id).
         self._returning: dict[tuple[str, str, str], asyncio.Task[None]] = {}
+        self._renewing: set[asyncio.Task[None]] = set()
 
     # --- approval (hivelane/autopilot_approval.py) -----------------------------------
 
@@ -211,12 +236,60 @@ class Autopilot:
         neither."""
         if event.subagent_id or not event.session_id or event.stop_active:
             return
-        if (event.prompt or "").lstrip().startswith(words.PREFIX.strip()):
+        prompt = (event.prompt or "").lstrip()
+        if not prompt or prompt.startswith(words.PREFIX.strip()):
             return
-        chat = self._chats.get(claim_tag(event.agent, event.session_id))
+        chat = self._chats.get(event.session_id)
         if chat is not None:
             chat.prompts += 1
             chat.prompted = True
+            chat.prompted_at = self.clock()
+
+    def note_activity(self, event: NormalizedEvent) -> None:
+        """An event of a chat, its subagents' included: it is alive, so the
+        task it was handed stays its own. Nothing renews a claim on a timer: a
+        chat that went quiet lets it lapse, and so does one past its run's
+        time limit."""
+        if event.kind == "turn_end" or not event.session_id:
+            return
+        chat = self._chats.get(event.session_id)
+        if chat is None or chat.claim is None:
+            return
+        chat.heard = True
+        now = self.clock()
+        if now - chat.renewed_at < RENEW_SECONDS:
+            return
+        try:
+            limits = self.approvals().limits(chat.claim.conn.server, chat.claim.conn.room)
+            if now - max(chat.started or 0.0, chat.prompted_at) >= limits.max_minutes * 60:
+                return
+            job = asyncio.get_running_loop().create_task(self._renew(chat, chat.claim))
+        except Exception:  # noqa: BLE001 - the event itself must go through
+            log.warning("could not renew a claim", exc_info=True)
+            return
+        chat.renewed_at = now
+        self._renewing.add(job)
+        job.add_done_callback(self._renewing.discard)
+
+    async def _renew(self, chat: Chat, claim: Claim) -> None:
+        answer = await claim.conn.task_request(
+            "renew", claim.repo_id, task_id=claim.task_id, lease_seconds=LEASE_SECONDS
+        )
+        if chat.claim is not claim or answer.get("reason") in ("offline", "timeout", "not_sent", "rate_limited"):
+            return
+        if not answer.get("ok") or not self._is_ours(claim.conn, answer.get("task") or {}, chat.tag):
+            # Finished, handed back or lapsed.
+            chat.claim = None
+
+    def _check_heard(self, chat: Chat, claim: Claim, marks: set[tuple[str, ...]]) -> None:
+        """Give back a task its chat never reacted to. That was not its go at
+        the task, so it may be handed it again."""
+        if chat.claim is not claim or chat.heard:
+            return
+        log.info("task %s got no reaction from its chat; given back", claim.task_id)
+        chat.claim, chat.last = None, None
+        chat.handed -= marks
+        self._give_back(claim.conn, claim.repo_id, claim.task_id, chat.tag)
 
     async def turn_end(self, event: NormalizedEvent, binding: "RepoBinding") -> EventAck:
         """The agent is about to go idle. An ack with continue_with set keeps
@@ -237,7 +310,10 @@ class Autopilot:
             chat, prompts = found, found.prompts
             chat.answering = prompts
             hold = max(0.0, min(event.hold or 0.0, MAX_HOLD_SECONDS))
-            ack = await asyncio.wait_for(self._next(event, binding, chat, hold), hold + GRACE_SECONDS)
+            budget = max(hold, ANSWER_SECONDS)
+            # Cancelled when the hook goes away (the person interrupted it): a
+            # claim under way is then given back by _claim or _hand_over.
+            ack = await asyncio.wait_for(self._next(event, binding, chat, self.clock() + budget), budget)
             if ack.continue_with:
                 chat.answered_at = self.clock()
             return ack
@@ -249,16 +325,19 @@ class Autopilot:
                 chat.answering = None
 
     def _chat(self, event: NormalizedEvent) -> Chat:
-        tag = claim_tag(event.agent, event.session_id)
-        chat = self._chats.pop(tag, None) or Chat(agent=event.agent, session_id=event.session_id, tag=tag)
-        self._chats[tag] = chat
+        # By session alone: one agent can run another's hooks as well as its own
+        # (Cursor runs Claude Code's), and both then report the same turn.
+        chat = self._chats.pop(event.session_id, None) or Chat(
+            agent=event.agent, session_id=event.session_id, tag=claim_tag(event.agent, event.session_id)
+        )
+        self._chats[event.session_id] = chat
         while len(self._chats) > MAX_CHATS:
             self._chats.popitem(last=False)
         return chat
 
-    async def _next(self, event: NormalizedEvent, binding: "RepoBinding", chat: Chat, hold: float) -> EventAck:
+    async def _next(self, event: NormalizedEvent, binding: "RepoBinding", chat: Chat, deadline: float) -> EventAck:
         conn = binding.connection
-        prompts, began = chat.prompts, self.clock()
+        prompts = chat.prompts
         if chat.prompted and event.stop_active is False:
             # Both signs of a person: an agent that never says it was told to
             # continue must not get a fresh allowance every turn.
@@ -276,6 +355,7 @@ class Autopilot:
         held = self._held(conn, tasks, chat.tag)
         if held:
             return await self._remind(conn, repo_id, chat, held)
+        chat.claim = None
         self._settle(chat, tasks)
         if gate:
             return self._stop(conn, "the plan changed since you approved it. Review it with: hivelane autopilot on")
@@ -283,10 +363,10 @@ class Autopilot:
             spent = self._brakes(conn, chat)
             if spent:
                 return self._stop(conn, spent)
-            ack, seen = await self._pick(event, binding, chat, repo_id, prompts, began + hold + GRACE_SECONDS)
+            ack, seen = await self._pick(event, binding, chat, repo_id, prompts, deadline)
             if ack is not None:
                 return ack
-            left = began + hold - self.clock()
+            left = deadline - ANSWER_SECONDS - self.clock()
             if (seen is not None and not seen.waiting) or left < CLAIM_SECONDS:
                 return self._stop_idle(conn, chat, seen)
             await self.sleep(min(POLL_SECONDS, left))
@@ -310,8 +390,11 @@ class Autopilot:
             key = (str(task["task_id"]), str(task.get("created_at")))
             if key in chat.reminded:
                 continue
-            chat.reminded.add(key)
             await conn.task_request("renew", repo_id, task_id=key[0], lease_seconds=LEASE_SECONDS)
+            chat.reminded.add(key)
+            chat.claim, chat.renewed_at, chat.heard = Claim(conn, repo_id, key[0]), self.clock(), True
+            if chat.started is None:
+                chat.started = self.clock()
             # The title may have changed since it was approved.
             title = str(task.get("title") or "") if self._allowed(conn, task)[0] else ""
             return EventAck(continue_with=words.reminder(key[0], title))
@@ -478,13 +561,16 @@ class Autopilot:
                 me=conn.name,
                 contracts=brief.contracts,
                 landing=landing,
-                lease_minutes=round(LEASE_SECONDS / 60),
             )
-            chat.handed |= self._marks(conn, claimed)
+            marks = self._marks(conn, claimed)
+            claim = Claim(conn, repo_id, str(claimed["task_id"]))
+            self.later(UNHEARD_SECONDS, lambda: self._check_heard(chat, claim, marks))
+            chat.handed |= marks
             chat.taken += 1
             if chat.started is None:
                 chat.started = self.clock()
             chat.last = (str(claimed["task_id"]), str(claimed.get("created_at")))
+            chat.claim, chat.renewed_at, chat.heard = claim, self.clock(), False
             given = True
             return EventAck(continue_with=text)
         finally:
@@ -539,9 +625,9 @@ class Autopilot:
                 log.warning("could not give task %s back", task_id, exc_info=True)
 
     async def idle(self) -> None:
-        """Wait until every claim being given back is settled."""
-        while self._returning:
-            await asyncio.gather(*self._returning.values(), return_exceptions=True)
+        """Wait until every claim being renewed or given back is settled."""
+        while self._returning or self._renewing:
+            await asyncio.gather(*self._returning.values(), *self._renewing, return_exceptions=True)
             await asyncio.sleep(0)
 
     # --- telling the person ----------------------------------------------------------
