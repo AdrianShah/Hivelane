@@ -364,7 +364,8 @@ def summarize(state: dict[str, Any], records: list[dict[str, Any]], now: Optiona
             call["outcome"] = "continued" if call["came_back"] else "not continued"
         elif answered:
             call["outcome"] = "let it stop"
-        elif not killed and now - max(r["t"] for r in own) < 3:
+        # A dry run is only looked at once its hooks have ended.
+        elif not killed and not state["dry_run"] and now - max(r["t"] for r in own) < 3:
             call["outcome"] = "still waiting"
         else:
             # The last line may be up to a second older than the end.

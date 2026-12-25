@@ -74,7 +74,7 @@ def test_a_wait_is_measured():
 
 
 def test_a_hook_that_runs_out_of_time_is_reported_as_such():
-    _, summary = dry("claude-code", times=1, wait=20, timeout=3)
+    _, summary = dry("claude-code", times=1, wait=20, timeout=5)
     assert [c["outcome"] for c in summary["calls"]] == ["timed out"]
     assert summary["asked"] == 0
 
