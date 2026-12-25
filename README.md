@@ -39,6 +39,7 @@ lands.
 - **Per-agent lanes.** Declared intent, prompts, captions and expandable diffs for every agent in the room.
 - **Conflict radar.** Overlapping edits within a short window are flagged as they happen.
 - **Room tasks.** A shared task list agents claim from the CLI or MCP; a claimed task reserves its files so teammates' agents stay out of them.
+- **Shared plans and autopilot.** `hivelane kickoff` turns a conversation into a brief and tasks for the whole team. Opt in to autopilot and your agent takes the next approved task when it finishes one, under its own permission prompts.
 - **Merge order advice.** When unpushed work overlaps, `hivelane order` suggests who should land first.
 - **Ghost merge.** Opt in to rehearse merging teammates' in-flight work and get warned about conflicts before anyone opens a pull request.
 - **Prompt blame.** `hivelane blame` shows which agent, prompt and task wrote a line. Records stay on your machine unless you push them.
@@ -131,6 +132,10 @@ hivelane join LINK   Join a teammate's room from an invite link
 hivelane daemon ROOM Run a single-room daemon in the foreground
 hivelane hook ...    Agent hook entry point
 hivelane task ...    The room's shared task list (add, claim, done)
+hivelane kickoff     Turn an idea into a shared brief and tasks for the room
+hivelane autopilot   Let your agents work through the approved plan (off by default)
+hivelane landing     Show what finished work waits for before others can build on it
+hivelane github ...  Mirror the room's tasks to GitHub issues (off by default)
 hivelane order       Suggest the order to land everyone's unpushed work in
 hivelane blame FILE  Show which agent, prompt and task wrote each line
 hivelane notes ...   Check, push or fetch prompt-blame notes
@@ -151,6 +156,10 @@ See [docs/cli.md](docs/cli.md) for every command, flag and configuration option.
 | Wire protocol (HTTP and WebSocket) | [docs/protocol.md](docs/protocol.md) |
 | Conflict detection | [docs/conflict-detection.md](docs/conflict-detection.md) |
 | Room tasks | [docs/tasks.md](docs/tasks.md) |
+| Shared plans | [docs/kickoff.md](docs/kickoff.md) |
+| Autopilot | [docs/autopilot.md](docs/autopilot.md) |
+| How work lands | [docs/landing.md](docs/landing.md) |
+| GitHub issues mirror | [docs/github.md](docs/github.md) |
 | Merge order advice | [docs/merge-order.md](docs/merge-order.md) |
 | Ghost merge | [docs/ghost-merge.md](docs/ghost-merge.md) |
 | Prompt blame | [docs/prompt-blame.md](docs/prompt-blame.md) |

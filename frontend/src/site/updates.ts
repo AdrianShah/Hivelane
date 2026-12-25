@@ -17,6 +17,36 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    slug: 'shared-plans-and-autopilot',
+    date: '2026-12-24',
+    kind: 'changelog',
+    title: 'Shared plans and autopilot',
+    summary:
+      'Explain an idea to your agent and it writes a plan the whole room can build from. If you turn autopilot on, your agent takes the next task when it finishes one.',
+    items: [
+      'hivelane kickoff turns a conversation, notes or a transcript into a shared brief and tasks. Nobody can claim them until someone starts the plan.',
+      'The dashboard has a Plan view, and anyone in the room can pause new work.',
+      'Tasks can reserve whole directories, before the files in them exist.',
+      'A task can wait until the work it builds on has landed, by pull request or push, following the rules GitHub has for the repo.',
+      'hivelane autopilot is off by default. You read the plan and approve it once; anything edited afterwards needs your approval again, and your agent still asks for its usual permissions.',
+      'hivelane github mirror shows the tasks as GitHub issues. It is off by default and refused in encrypted rooms.',
+      'Running hivelane up again in a new repo with no remote keeps the same room.',
+    ],
+    prs: [],
+  },
+  {
+    slug: 'join-page-and-mac-bee',
+    date: '2026-12-24',
+    kind: 'changelog',
+    title: 'Join page and menu bar fixes',
+    summary: 'Two small fixes to the invite page and the Mac menu bar bee.',
+    items: [
+      'A long join command no longer pushes the invite page off centre.',
+      'The menu bar bee no longer quits on macOS 27 when it has a label to show, and hivelane bee on says so if it stops right away.',
+    ],
+    prs: [],
+  },
+  {
     slug: 'cheaper-hooks',
     date: '2026-12-22',
     kind: 'changelog',
