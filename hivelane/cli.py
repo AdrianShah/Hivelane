@@ -2994,6 +2994,18 @@ def cmd_landing(args: argparse.Namespace) -> int:
     )
 
 
+def cmd_github(args: argparse.Namespace) -> int:
+    """`hivelane github mirror ...`: tasks as issues (hivelane/github_cli.py)."""
+    from hivelane import github_cli
+
+    port = resolve_port(args.port)
+    return github_cli.cmd_github(
+        args,
+        call=lambda body: _daemon_call(port, "/github", body, timeout=github_cli.REQUEST_TIMEOUT),
+        say=say,
+    )
+
+
 def cmd_explore(args: argparse.Namespace) -> int:
     """`hivelane explore ...`: shared exploration memory (hivelane/explore_cli.py)."""
     from hivelane import explore_cli
@@ -3287,6 +3299,11 @@ def build_parser() -> argparse.ArgumentParser:
     from hivelane import order_cli
 
     order_cli.register(sub, port_help, cmd_order)
+
+    # `hivelane github mirror` (hivelane/github_cli.py).
+    from hivelane import github_cli
+
+    github_cli.register(sub, port_help, cmd_github)
 
     # `hivelane ask` / `reply` / `yield` / `requests` (hivelane/negotiate_cli.py).
     from hivelane import negotiate_cli
