@@ -2898,6 +2898,19 @@ def cmd_task(args: argparse.Namespace) -> int:
     )
 
 
+def cmd_kickoff(args: argparse.Namespace) -> int:
+    """`hivelane kickoff ...`: the room's shared plan (hivelane/kickoff_cli.py)."""
+    from hivelane import kickoff_cli
+
+    port = resolve_port(args.port)
+    return kickoff_cli.cmd_kickoff(
+        args,
+        post=lambda path, body: _daemon_call(port, path, body, timeout=kickoff_cli.REQUEST_TIMEOUT),
+        say=say,
+        confirm=lambda question: confirm(question, assume_yes=False, default=False),
+    )
+
+
 def cmd_order(args: argparse.Namespace) -> int:
     """`hivelane order`: a suggested landing order for the room's unpushed
     work (hivelane/order_cli.py, server/merge_order.py)."""
@@ -3177,6 +3190,9 @@ def build_parser() -> argparse.ArgumentParser:
     from hivelane import tasks_cli
 
     tasks_cli.register(sub, port_help, cmd_task)
+    from hivelane import kickoff_cli
+
+    kickoff_cli.register(sub, port_help, cmd_kickoff)
     from hivelane import explore_cli
 
     explore_cli.register(sub, port_help, cmd_explore)
