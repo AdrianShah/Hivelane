@@ -64,6 +64,7 @@ export const SIDEBAR = [
       { slug: 'ghost-merge', file: 'docs/ghost-merge.md', label: 'Ghost merge' },
       { slug: 'outcomes', file: 'docs/outcomes.md', label: 'Outcomes and calibration' },
       { slug: 'tasks', file: 'docs/tasks.md', label: 'Room tasks' },
+      { slug: 'autopilot', file: 'docs/autopilot.md', label: 'Autopilot' },
       { slug: 'prompt-blame', file: 'docs/prompt-blame.md', label: 'Prompt blame' },
       { slug: 'merge-order', file: 'docs/merge-order.md', label: 'Merge order' },
       { slug: 'exploration', file: 'docs/exploration.md', label: 'Shared exploration memory' },
