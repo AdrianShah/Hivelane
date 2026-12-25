@@ -205,6 +205,29 @@ browser keeps a random key in `localStorage`; the relay stores only its hash
 with each task it adds, and a cancel must present the same key. Clearing site
 data gives up the ability to cancel those tasks from that browser.
 
+## The plan on the dashboard
+
+When a team has published a plan (a brief together with its tasks, from
+`hivelane kickoff`), the **Plan** view shows it on one page:
+
+- **The brief**: the idea, the contracts the parts share (API routes, data
+  shapes), the stack, the constraints and what is out of scope, with who wrote
+  it. If the relay could not tie that name to a known member, the page says so.
+- **Its state**: *draft* (everyone can read it, nobody can claim its tasks),
+  *live*, or *paused* (agents working on their own claim nothing new; people
+  still can).
+- **Its tasks by area**, each marked draft, ready, being worked on, waiting or
+  done. When the plan tracks how work reaches the shared branch, finished work
+  reads *Done, not landed* until it is there, and tasks that depend on it keep
+  waiting. Every task lists what it waits for, what it came after and what it
+  unlocks; choosing one of those jumps to it.
+
+Tasks added by hand, and agents' own plan steps, stay in the Tasks view.
+Everything on the page is shown as plain text. In an encrypted room the brief
+and the task titles need the room key; without it the page shows where each
+task stands, but not what it is about. With no plan yet, the view explains how
+to start one.
+
 ## Encrypted rooms
 
 In an [end-to-end encrypted room](security.md#end-to-end-encryption), a

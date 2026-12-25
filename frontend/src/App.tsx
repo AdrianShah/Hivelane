@@ -39,6 +39,7 @@ import { personColor } from './dashboard/people';
 import { lastDecisionFor } from './dashboard/sessionLog';
 import { applyTaskEvent, claimedBy, laneProgress, taskRefusal } from './dashboard/taskReducer';
 import { applyNegotiationEvent, threadActivity } from './dashboard/negotiationReducer';
+import { applyBriefEvent } from './dashboard/briefReducer';
 import { useDashboardState, viewFromParam } from './dashboard/useDashboardState';
 import { useThemePref } from './dashboard/useTheme';
 import { readViewParam } from './dashboard/useUrlState';
@@ -69,6 +70,7 @@ import { applyLedgerUpdate, sumLedgers, type LedgerMap } from './dashboard/ledge
 import { observeServerTimestamp, serverNowSeconds } from './serverClock';
 import { dashboardTag, dashboardTaskKey } from './taskKey';
 import type {
+  Brief,
   ConflictAlert,
   DecisionFeedback,
   DecisionScope,
@@ -107,6 +109,7 @@ import {
 import { buildCommands } from './v3/menuCommands';
 import { CommandMenu, InviteContent, InviteSheet, Toasts } from './v3/Overlays';
 import { useToasts } from './v3/useToasts';
+import PlanView from './v3/PlanView';
 import SetupGuide from './v3/SetupGuide';
 import { AnalyticsView, ConflictsView, HistoryView, PageHead, SettingsView } from './v3/Views';
 
@@ -249,6 +252,8 @@ export default function App() {
   const [conflictHistory, setConflictHistory] = useState<ConflictAlert[]>([]);
   // The room's task list (task_update frames; read-only here).
   const [tasks, setTasks] = useState<Record<string, Task>>({});
+  // What the team is building (brief_update frames); null when there is no plan.
+  const [brief, setBrief] = useState<Brief | null>(null);
   // The relay's suggested landing order for unpushed work (dashboard/mergeOrder.ts).
   const [mergeOrder, setMergeOrder] = useState<MergeOrder | null>(null);
   const askMergeOrder = useRef<(delayMs?: number) => void>(() => {});
@@ -751,6 +756,9 @@ export default function App() {
           }
           if (item.type === 'room_settings' && rosterPhase === 'waiting') {
             rosterPhase = 'collecting';
+            // The catch-up brings the brief again if the room still has one: a
+            // plan cleared while this socket was down must not stay on screen.
+            setBrief(null);
             rosterTimer = setTimeout(finishRoster, ROSTER_SETTLE_MS);
           }
           recordFeedEvent(item);
@@ -848,6 +856,10 @@ export default function App() {
 
             case 'task_update':
               setTasks((prev) => applyTaskEvent(prev, item));
+              break;
+
+            case 'brief_update':
+              setBrief((prev) => applyBriefEvent(prev, item));
               break;
 
             case 'exploration_update':
@@ -952,6 +964,7 @@ export default function App() {
           case 'room_policy_update':
           case 'task_update':
           case 'negotiation_update':
+          case 'brief_update':
           case 'nudged':
           case 'hold_released':
           case 'queue_reordered':
@@ -1072,6 +1085,7 @@ export default function App() {
       setConflicts([]);
       setConflictHistory([]);
       setTasks({});
+      setBrief(null);
       setNegotiations({});
       recordFeedEvent({ type: 'reset' });
       setRoomSettings(null);
@@ -1467,6 +1481,17 @@ export default function App() {
       break;
     case 'agents':
       page = feedView;
+      break;
+    case 'plan':
+      page = (
+        <PlanView
+          brief={brief}
+          tasks={tasks}
+          nowSeconds={laneNow}
+          connected={status === 'connected'}
+          onCopy={copyText}
+        />
+      );
       break;
     case 'tasks':
       page = (

@@ -269,3 +269,63 @@ test('the decoder opens a task and its notes, and locks them without a key', asy
   assert.equal(locked.task.notes[0].text, LOCKED_TEXT);
   assert.notEqual(locked.task.files[0], 'server/api.py');
 });
+
+test('the decoder opens the brief, and keeps it marked as locked without a key', async () => {
+  const vector = VECTORS.vectors[1];
+  const key = await deriveRoomKey(vector.passphrase, vector.room);
+  const text = {
+    title: 'Trip planner',
+    goal: 'Plan a trip together',
+    stack: 'FastAPI, React',
+    constraints: 'No paid APIs',
+    out_of_scope: 'Payments',
+    contracts: 'GET /trips -> [Trip]',
+  };
+  const blank = { title: '', goal: '', stack: '', constraints: '', out_of_scope: '', contracts: '' };
+  const frame = (e2e: string) => ({
+    type: 'brief_update',
+    brief: { ...blank, rev: 2, state: 'live', author: 'sam', updated_at: 5, e2e },
+  });
+  const sealed = frame(await sealEnvelope(key, 'brief', { v: 1, ...text }));
+  const out = await new E2EDecoder(vector.passphrase, vector.room).decode(sealed);
+  assert.deepEqual(out.brief, { ...sealed.brief, ...text, e2e: '' });
+
+  const locked = await new E2EDecoder(null, vector.room).decode(sealed);
+  assert.equal(locked.brief.title, LOCKED_TEXT);
+  assert.equal(locked.brief.goal, '');
+  assert.equal(locked.brief.e2e, sealed.brief.e2e);
+
+  // A blob sealed as something else is not a plan, even with the right key.
+  const swapped = frame(await sealEnvelope(key, 'task', { v: 1, ...text }));
+  const refused = await new E2EDecoder(vector.passphrase, vector.room).decode(swapped);
+  assert.equal(refused.brief.title, UNREADABLE_TEXT);
+  assert.equal(refused.brief.goal, '');
+
+  // No brief, and a readable one, pass through.
+  const cleared = { type: 'brief_update', brief: null };
+  assert.deepEqual(await new E2EDecoder(null, vector.room).decode(cleared), cleared);
+  const plain = { type: 'brief_update', brief: { ...sealed.brief, ...text, e2e: '' } };
+  assert.deepEqual(await new E2EDecoder(null, vector.room).decode(plain), plain);
+});
+
+test("the decoder opens a task's areas and check", async () => {
+  const vector = VECTORS.vectors[1];
+  const key = await deriveRoomKey(vector.passphrase, vector.room);
+  const frame = {
+    type: 'task_update',
+    task: {
+      task_id: 'T1',
+      title: '',
+      files: [],
+      areas: [await hashName(key, 'api')],
+      check: '',
+      notes: [],
+      e2e: await sealEnvelope(key, 'task', { v: 1, title: 'API', body: '', files: [], areas: ['api'], check: 'pytest -q' }),
+    },
+  };
+  const out = await new E2EDecoder(vector.passphrase, vector.room).decode(frame);
+  assert.deepEqual(out.task.areas, ['api']);
+  assert.equal(out.task.check, 'pytest -q');
+  const locked = await new E2EDecoder(null, vector.room).decode(frame);
+  assert.match(locked.task.areas[0], /^🔒 [0-9a-f]{6}$/);
+});
