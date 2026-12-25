@@ -571,15 +571,15 @@ to one every 0.2 s per member.
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `request_id` | string (at most 128 chars) | required | Echoed on the reply. |
-| `op` | `"create"`, `"claim"`, `"renew"`, `"note"`, `"done"`, `"release"`, `"cancel"`, `"list"`, `"update"` | required | The operation. |
+| `op` | `"create"`, `"claim"`, `"renew"`, `"note"`, `"done"`, `"release"`, `"cancel"`, `"list"`, `"update"`, `"land"`, `"link"` | required | The operation. |
 | `task_id` | string | `""` | The task (`"T12"`; `"12"` and `"t12"` also work). |
 | `next` | boolean | `false` | `claim`: the oldest ready task of `repo_id` instead of `task_id`: one suggested for the sender first, then one suggested for nobody, then any. Never an `agent_plan` task. |
 | `title` / `body` | string | `""` | `create` / `update`. At most 200 / 2,000 bytes. Required (title or `e2e`). |
 | `files` | string[] | `[]` | `create` / `update`: repo-relative paths (hashes in e2e rooms) reserved while claimed. At most 50. |
-| `depends_on` | string[] | `[]` | `create`: tasks that must be done or cancelled first. At most 10. |
+| `depends_on` | string[] | `[]` | `create`: tasks that must be finished or cancelled first (see [Landing](#landing)). At most 10. |
 | `repo_id` | string | `""` | The repository (as on `edit_check`). A task created with `""` belongs to every repo in the room. |
 | `lease_seconds` | number (60 to 28,800) | `1800` | `claim` / `renew`, `create` with `claim`, and the claimer's `update`. |
-| `text` | string | `""` | `note` / `done` / `cancel`: the note, result or reason. At most 500 bytes. |
+| `text` | string | `""` | `note` / `done` / `cancel` / `land`: the note, result or reason. At most 500 bytes. |
 | `include_closed` | boolean | `false` | `list`: also done and cancelled tasks. |
 | `e2e` | string | `""` | In an e2e room: a `"task"` envelope with `title`, `body`, `text` and `files`. |
 | `claim` | boolean | `false` | `create`: claim the new task for the sender at once. |
@@ -587,20 +587,51 @@ to one every 0.2 s per member.
 | `lane` | string (at most 64 chars) | `""` | `create`: the agent lane whose plan it is. |
 | `active` | boolean or `null` | `null` | `create` / `update`: the step the claimer is on now. `null` on `update` leaves it as it is. An `agent_plan` task reserves its files only while active. |
 | `suggested_for` | string (at most 64 chars) | `""` | `create`: a member the task is suggested for. |
+| `check` | string | `""` | `create` / `update`: a command to run before the task is called done, at most 500 bytes on one line. Advice to the agent; Hivelane never runs it. Ignored from a dashboard. |
+| `landing` | `""`, `"push"`, `"pr"` | `""` | `create` / `update`: how the finished work reaches the shared branch. `""` means not tracked; on `update` it leaves the task's value as it is. |
+| `branch` / `commit` | string | `""` | `done` / `land`: where the work is. At most 256 characters; a value with control characters or a leading `-` is dropped. `""` leaves the recorded one. Hashes in e2e rooms. |
+| `pr` | integer or `null` | `null` | `done` / `land` / `link`: the pull request's number (0: none). `null` leaves it as it is. |
+| `landed` | boolean or `null` | `null` | `land`: whether the work is on the shared branch. `null` leaves it as it is. |
+| `issue` | integer or `null` | `null` | `link`: the GitHub issue that mirrors the task (0: none). |
+| `claim_tag` | string (at most 64 chars) | `""` | `claim`, and `create` with `claim`: an opaque tag of the chat taking the task, the first 16 hex characters of the SHA-256 of `agent:session_id`. |
 | `as_name` | string (at most 64 chars) | `""` | Dashboards only, `create`: the name to credit (sanitized like a member name; required). |
 | `dashboard_key` | string (16 to 128 chars) | `""` | Dashboards only: the dashboard's own random secret. `create` records its hash; `cancel` must present the same key. |
 
-`update` replaces a task's `title`, `body`, `files` and `e2e` together (the
+`update` replaces a task's `title`, `body`, `files`, `check` and `e2e` together (the
 whole of what one e2e envelope carries) and, when `active` is given, whether
 it is the active step. The creator or the claimer of an open or claimed task
 may send it; the claimer's update also renews its lease to `lease_seconds`.
 
+#### Landing
+
+A task that depends on others is *ready* when it is open, not a draft, and
+each dependency is cancelled, or done and, if its `landing` is `"push"` or
+`"pr"`, also `landed`. `done` and `land` record the branch, commit and pull
+request. The relay cannot see git, so it takes the word of the finisher or the
+creator (not of a name typed on a dashboard), who send `land` with
+`landed: true`, or `false` to take it back. `land` works on done tasks only
+(`not_done`, or `closed` for a cancelled one). Its `text` or `e2e` is kept as a
+note; repeating a report adds nothing.
+
+Any member may `link` an `issue`. Changing `pr` takes the task's creator or
+claimer, because the pull request is what tells whether the work landed.
+
+A claim by the member who already holds the task renews it, unless both that
+claim and the one it holds carry a `claim_tag` and they differ: then it is
+`claimed`, held by that person's other chat.
+
+In an e2e room the relay refuses (`invalid`) a readable `check`, and a `branch`
+or `commit` that is not an `h:` hash. The readable ones travel in the `e2e`
+blob, which the relay keeps on a note.
+
+#### From a dashboard
+
 A **dashboard** (spectator socket) admitted to the room may send `create`
 and `cancel` only; anything else is answered `not_allowed`. Its `create`
 needs `as_name` and a `dashboard_key`, takes `title`, `body`, `files`,
-`depends_on`, `repo_id` and `suggested_for`, and in an e2e room must carry the
-text sealed (a clear `title` or `body`, or no `e2e`, is `invalid`). Its
-`cancel` succeeds only with the key the task was created with. Dashboards are
+`depends_on`, `repo_id`, `suggested_for` and `landing`, and in an e2e room must
+carry the text sealed (a clear `title`, `body` or `check`, or no `e2e`, is
+`invalid`). Its `cancel` succeeds only with the key the task was created with. Dashboards are
 limited to one task change a second per socket, and to 50 of a room's open
 tasks. A task a dashboard created can be noted, updated or cancelled by a
 member only once that member has claimed it.
@@ -716,7 +747,7 @@ The answer to a `task`, sent only to the member or dashboard that asked.
 |-------|------|---------|-------------|
 | `request_id` | string | required | The request's id. |
 | `ok` | boolean | required | Whether the operation happened. |
-| `reason` | string | `""` | Why not: `not_found`, `not_ready`, `claimed`, `not_claimer`, `not_owner`, `closed`, `none_ready`, `limit`, `rate_limited`, `invalid` or `not_allowed` (an operation a dashboard may not send). |
+| `reason` | string | `""` | Why not: `not_found`, `not_ready`, `claimed`, `not_claimer`, `not_owner`, `closed`, `not_done` (`land` before the task is done), `none_ready`, `limit`, `rate_limited`, `invalid` or `not_allowed` (an operation a dashboard may not send). |
 | `task` | [Task](#task_update) or `null` | `null` | The task after the operation. |
 | `tasks` | Task[] | `[]` | `list`: the tasks of `repo_id`. |
 
@@ -775,6 +806,12 @@ after its catch-up.
 | `task.source`, `task.lane`, `task.active` | string, string, boolean | `agent_plan` steps: the lane whose plan it is and whether it is the step being worked on. |
 | `task.suggested_for` | string | Who the creator suggested it for (`""`: anyone). |
 | `task.dashboard_tag` | string | Non-empty when a dashboard created the task: the first 16 hex digits of the SHA-256 of its `dashboard_key`, so that dashboard can find its own tasks. `created_by` is then the name its viewer typed. |
+| `task.check`, `task.landing` | string | As on [`task`](#task). `check` is empty in e2e rooms (read `task.e2e`). |
+| `task.draft` | boolean | Belongs to a plan nobody has started; it cannot be claimed. |
+| `task.landed` | boolean | The finished work is on the shared branch. |
+| `task.branch`, `task.commit`, `task.pr`, `task.issue` | string, string, integer, integer | Where the finished work is, and its GitHub issue (0: none). Branch and commit are hashes in e2e rooms. |
+| `task.claim_tag` | string | Which of the claimer's chats holds it (`""`: unknown). |
+| `task.created_bound` | boolean | The relay tied `created_by` to a stable identity when the task was created (see `name_bound` on `user_joined`), and nobody else has edited it since. Set by the relay only. |
 
 ### plan_conflicts
 

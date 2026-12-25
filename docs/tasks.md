@@ -90,7 +90,9 @@ your personal config, for every repo on your machine).
 ## Rules
 
 - **Ready.** A task is ready when it is open and every task it depends on is
-  done or cancelled. `claim --next` picks the oldest ready task in the repo:
+  done or cancelled. If a dependency tracks [landing](#landed-not-just-done),
+  done is not enough: its code must have landed too. A draft, which belongs to
+  a plan nobody has started, is never ready. `claim --next` picks the oldest ready task in the repo:
   one suggested for you first, then one suggested for nobody, then any. A
   task without a repo (a dashboard's, in a room with several repos) belongs
   to every repo.
@@ -118,9 +120,33 @@ your personal config, for every repo on your machine).
   still takes precedence: their edit is reported as usual. A reservation does
   not put anyone in the file's [wait queue](protocol.md#wait-queues).
 - **Limits.** 200 open and claimed tasks per room, plus the 50 most recently
-  finished. Titles up to 200 bytes, bodies 2,000, notes and results 500, up
-  to 50 files and 10 dependencies per task, and 20 notes per task. Of the
-  open tasks, at most 50 may come from dashboards.
+  finished. A finished task that others still wait for, because it has not
+  landed, is kept past those 50 and counts towards the 200. Titles
+  up to 200 bytes, bodies 2,000, notes, results and checks 500, up to 50 files
+  and 10 dependencies per task, and 20 notes per task. Of the open tasks, at
+  most 50 may come from dashboards.
+
+## Landed, not just done
+
+"Done" does not mean a teammate can use the code: it may still sit on one
+machine, or in a pull request. A task can therefore say how its work reaches
+the shared branch, by a direct push or by a pull request. When such a task is
+done, it records its branch, commit and pull request, and the tasks that
+depend on it stay closed until the work has **landed**.
+
+- Landed means the commit is on the shared branch, or the pull request was
+  merged. The relay cannot see your git repository, so it takes the word of
+  whoever finished or created the task. If the task was added from a dashboard,
+  only whoever finished it counts.
+- A cancelled task holds nothing up.
+- A task that does not track landing works as it always has: done is enough.
+
+A task can also carry a **check**, a command to run before calling it done. It
+is advice to the agent, which runs it under its own permission rules. Hivelane
+never runs it, and drops one that comes from a dashboard.
+
+Tasks also show whether the relay can vouch for the name of whoever created
+them. That stops as soon as someone else edits the task.
 
 ## On the dashboard
 
@@ -150,7 +176,8 @@ data gives up the ability to cancel those tasks from that browser.
 
 In an [end-to-end encrypted room](security.md#end-to-end-encryption), a
 task's title, body and note text travel only inside its encrypted blob, and
-its files are hashed like every other path. The relay can still match a
+its files are hashed like every other path. So are the branch and commit of
+finished work, and a check is sealed with the text. The relay can still match a
 reservation against an edit (equal paths hash equally), but it cannot read
 what the task is about. Dashboards with the room key show the text. Without
 the key they show a locked placeholder. Agents' plan steps are sealed the
