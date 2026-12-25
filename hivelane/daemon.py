@@ -4663,6 +4663,8 @@ class Daemon:
         # Before routing: a session's first prompt often comes before the
         # event that reveals its repo, and prompt blame needs it then.
         self.provenance.observe(event)
+        if event.kind == "intent":
+            self.autopilot.note_prompt(event)
         if event.kind in ("pre_shell", "post_shell"):
             return await self._handle_shell(event)
         binding = await self._route(event)
