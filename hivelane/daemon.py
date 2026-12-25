@@ -67,10 +67,6 @@ from hivelane.config import (
 from hivelane.events import EventAck, NormalizedEvent
 from hivelane import merge_order as merge_order_view
 from hivelane.outcome_book import OutcomeBook
-from hivelane.autopilot import Autopilot
-from hivelane.brief import BriefDesk
-from hivelane.github_mirror import GithubMirror
-from hivelane.landing import LandingWatch
 from hivelane.plan_tasks import PlanTasks
 from hivelane.shell_watch import ShellWatch
 from hivelane import exploration as explore_mod
@@ -3713,6 +3709,12 @@ class Daemon:
         self.plan_tasks = PlanTasks()
         # One idea to agents that split the work: the brief, whether finished
         # work has landed, what an agent does next, and the GitHub mirror.
+        # Imported here: these four name this module's classes in their types.
+        from hivelane.autopilot import Autopilot
+        from hivelane.brief import BriefDesk
+        from hivelane.github_mirror import GithubMirror
+        from hivelane.landing import LandingWatch
+
         self.briefs = BriefDesk(self)
         self.landing = LandingWatch(self)
         self.autopilot = Autopilot(self)
