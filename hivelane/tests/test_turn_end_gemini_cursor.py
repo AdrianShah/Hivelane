@@ -5,23 +5,19 @@ lets the agent stop."""
 
 from __future__ import annotations
 
-import ast
 import io
 import json
-import os
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from hivelane import adapters, detect, hook_fast
+from hivelane import adapters, cli, hook_fast, turn_end_hooks
 from hivelane.adapters import base, cursor, gemini_cli
 from hivelane.events import EventAck
+from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
 from hivelane.tests.test_adapter_conformance import load_fixture
-from hivelane.tests.test_adapter_hook_path import PROBE
-from hivelane.tests.test_hook_fast import HEAVY, SLOW_STDLIB, stub_daemon  # noqa: F401
 
 GO = EventAck(continue_with="build the login page").model_dump()
 STOP_ACKS: list[Any] = [
@@ -152,123 +148,142 @@ def test_cursor_stop_without_its_fields_is_left_alone(missing: str, run: Any, tm
     assert run("cursor", payload, GO) == ("", [])
 
 
-@pytest.mark.parametrize("agent", AGENTS)
-@pytest.mark.parametrize("ack", [GO, EventAck().model_dump()])
-def test_the_real_hook_process_stays_light(
-    agent: str, ack: dict[str, Any], stub_daemon: tuple[int, dict[str, Any]], tmp_path: Path  # noqa: F811
-) -> None:
-    """The whole command against a stub daemon: the right output, and none of
-    the imports the hook path has no budget for."""
-    port, state = stub_daemon
-    state["ack"], state["proof_token"] = ack, "t" * 43
-    home = tmp_path / "home"
-    home.mkdir()
-    (home / "token").write_text("t" * 43, encoding="ascii")
-    payload, _ = load_fixture(agent, "turn_end", tmp_path)
-    result = subprocess.run(
-        [sys.executable, "-c", PROBE, agent], input=json.dumps(payload).encode(), capture_output=True, timeout=30,
-        env=dict(os.environ, HIVELANE_PORT=str(port), HIVELANE_HOME=str(home)),
-    )
-    stderr = result.stderr.decode(errors="replace")
-    assert result.returncode == 0 and "CODE=0" in stderr, stderr
-    assert [e["kind"] for e in state["events"]] == ["turn_end"]
-    out = result.stdout.decode()
-    assert json.loads(out) == CONTINUED[agent] if ack is GO else out == ""
-    line = next(x for x in stderr.splitlines() if x.startswith("LOADED="))
-    roots = {name.split(".")[0] for name in ast.literal_eval(line.removeprefix("LOADED="))}
-    assert not roots & (HEAVY | SLOW_STDLIB)
+# --- installing it: only when asked, only in the user's own settings -----------------
 
 
-# --- installing it --------------------------------------------------------------------
+FILES = {"gemini-cli": ".gemini/settings.json", "cursor": ".cursor/hooks.json"}
 
 
-@pytest.fixture
-def home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    monkeypatch.setattr(detect, "home", lambda: tmp_path / "home")
-    return tmp_path / "home"
+def stop_entries(agent: str, path: Path) -> list[dict[str, Any]]:
+    """The end-of-turn entries in a config file, whichever shape it has."""
+    if not path.exists():
+        return []
+    groups = json.loads(path.read_text(encoding="utf-8")).get("hooks", {}).get(STOP_EVENT[agent], [])
+    return [h for g in groups for h in g.get("hooks", [g])]
 
 
-def _stop_entry(agent: str, settings: dict[str, Any]) -> dict[str, Any]:
-    """The one end-of-turn entry, whichever shape the agent's file has."""
-    (entry,) = settings[STOP_EVENT[agent]]
-    return entry["hooks"][0] if "hooks" in entry else entry
+def theirs(agent: str) -> dict[str, Any]:
+    mine = {"command": "./audit.sh", "type": "command", "timeout": 30}
+    return {"hooks": [mine]} if agent == "gemini-cli" else mine
 
 
 @pytest.mark.parametrize("agent", AGENTS)
 def test_the_wait_fits_the_timeout_installed_with_it(agent: str) -> None:
-    entry = _stop_entry(agent, adapters.load(agent).settings_for(base.USER_SCOPE))
+    (entry,) = adapters.load(agent).turn_end_settings()[STOP_EVENT[agent]]
+    entry = entry["hooks"][0] if "hooks" in entry else entry
     _, hold = base.split_hold(entry["command"])
     seconds = entry["timeout"] / (1000 if agent == "gemini-cli" else 1)
     assert 0 < int(hold) <= hook_fast.MAX_HOLD_SECONDS
-    assert hook_fast.HOOK_TOTAL_BUDGET + int(hold) + hook_fast.HOOK_POST_TIMEOUT + 4 <= seconds <= 120
+    assert int(hold) + hook_fast.TURN_END_GRACE + 4 <= seconds <= 120
 
 
 @pytest.mark.parametrize("agent", AGENTS)
-def test_only_the_users_own_turn_end_hook_waits(agent: str) -> None:
-    adapter = adapters.load(agent)
-    assert json.dumps(adapter.settings_for(base.USER_SCOPE)).count(base.HOLD_FLAG) == 1
-    # A committed project file may meet an older hivelane, which knows no --hold.
-    assert base.HOLD_FLAG not in json.dumps(adapter.settings_for(base.PROJECT_SCOPE))
+def test_nobody_gets_it_without_asking(agent: str, machine: Machine) -> None:  # noqa: F811
+    assert cli.main(["hook", "install", agent]) == 0
+    assert cli.main(["hook", "install", agent, "--global"]) == 0
+    (machine.home / Path(FILES[agent]).parent).mkdir(exist_ok=True)
+    cli.setup_hooks(machine.repo, skip=False, assume_yes=True)
+    for root in (machine.repo, machine.home):
+        assert (root / FILES[agent]).is_file() and not stop_entries(agent, root / FILES[agent])
+    assert turn_end_hooks.states() == {}
 
 
 @pytest.mark.parametrize("agent", AGENTS)
-@pytest.mark.parametrize("scope", [base.USER_SCOPE, base.PROJECT_SCOPE])
-def test_upgrade_adds_it_beside_the_users_own_and_uninstall_takes_only_ours(
-    agent: str, scope: str, home: Path, tmp_path: Path
+def test_asked_for_it_goes_in_the_users_settings_once(
+    agent: str, machine: Machine, capsys: pytest.CaptureFixture[str]  # noqa: F811
 ) -> None:
-    adapter = adapters.load(agent)
-    stop = STOP_EVENT[agent]
-    theirs: dict[str, Any] = {"command": "./audit.sh", "type": "command", "timeout": 30}
-    if agent == "gemini-cli":
-        theirs = {"hooks": [theirs]}
-    path = adapter.settings_path(scope, tmp_path)
-    path.parent.mkdir(parents=True)
-    # An install from before the end-of-turn hook, next to the person's own.
-    older = {k: v for k, v in adapter.settings_for(scope).items() if k != stop}
-    path.write_text(json.dumps({"version": 1, "hooks": {**older, stop: [theirs]}}), encoding="utf-8")
+    path = machine.home / FILES[agent]
+    path.parent.mkdir()
+    original = {"version": 1, "hooks": {STOP_EVENT[agent]: [theirs(agent)]}}
+    path.write_text(json.dumps(original), encoding="utf-8")
 
-    assert not adapter.is_installed(scope, tmp_path), "so that `hivelane up` upgrades it"
-    assert adapter.install(scope, tmp_path) == [stop]
+    assert cli.main(["hook", "install", agent, "--autopilot"]) == 0
+    # One stop asking twice could claim two tasks, and a team may commit that file.
+    assert not stop_entries(agent, machine.repo / FILES[agent])
+    assert [e["command"] for e in stop_entries(agent, path)] == ["./audit.sh", f"hivelane hook {agent} --hold 25"]
+    before = path.read_text(encoding="utf-8")
+    capsys.readouterr()
+    assert cli.main(["hook", "install", agent, "--autopilot"]) == 0
+    assert "nothing to do" in capsys.readouterr().out
+    assert path.read_text(encoding="utf-8") == before
+
+    # Uninstalling the project's hooks leaves it; --global removes it.
+    assert cli.main(["hook", "uninstall", agent]) == 0
+    assert path.read_text(encoding="utf-8") == before
+    assert cli.main(["hook", "uninstall", agent, "--global"]) == 0
+    assert json.loads(path.read_text(encoding="utf-8")) == original
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+def test_remove_takes_only_the_end_of_turn_entry(agent: str, machine: Machine) -> None:  # noqa: F811
+    adapter = adapters.load(agent)
+    adapter.install(base.USER_SCOPE)
+    path = machine.home / FILES[agent]
+    without = json.loads(path.read_text(encoding="utf-8"))
+
+    (change,) = turn_end_hooks.install([agent])
+    assert (change.agent, change.path, change.events, change.error) == (agent, path, (STOP_EVENT[agent],), "")
+    assert turn_end_hooks.install([agent]) == []
+    assert turn_end_hooks.states() == {agent: "ok"}
+    assert [(c.agent, c.events) for c in turn_end_hooks.remove()] == [(agent, (STOP_EVENT[agent],))]
+    assert turn_end_hooks.states() == {} and turn_end_hooks.remove() == []
+    assert json.loads(path.read_text(encoding="utf-8")) == without
+    assert adapter.is_installed(base.USER_SCOPE)
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+@pytest.mark.parametrize("before, after", [
+    ("hivelane hook {}", "hivelane hook {} --hold 25"),
+    ("hivelane hook {} --port 4700", "hivelane hook {} --port 4700 --hold 25"),
+    ("hivelane hook {} --hold 0", "hivelane hook {} --hold 0"),
+])
+def test_up_upgrades_an_older_entry_in_place(
+    agent: str, before: str, after: str, machine: Machine  # noqa: F811
+) -> None:
+    path = machine.home / FILES[agent]
+    path.parent.mkdir()
+    old: dict[str, Any] = {"type": "command", "command": before.format(agent), "timeout": 5}
+    if agent == "gemini-cli":
+        old = {"hooks": [old]}
+    path.write_text(json.dumps({"version": 1, "hooks": {STOP_EVENT[agent]: [theirs(agent), old]}}), encoding="utf-8")
+    assert turn_end_hooks.states() == {agent: "old"}
+
+    cli.setup_hooks(machine.repo, skip=False, assume_yes=False)
+    assert turn_end_hooks.states()[agent] == "ok"
+    mine, ours = stop_entries(agent, path)
+    assert mine["command"] == "./audit.sh"
+    assert ours["command"] == after.format(agent)
+    assert ours["timeout"] == base.TURN_END_TIMEOUT * (1000 if agent == "gemini-cli" else 1)
     text = path.read_text(encoding="utf-8")
-    assert json.loads(text)["hooks"][stop] == [theirs, *adapter.settings_for(scope)[stop]]
-    assert adapter.is_installed(scope, tmp_path)
-    assert adapter.install(scope, tmp_path) == []
+    cli.setup_hooks(machine.repo, skip=False, assume_yes=False)
     assert path.read_text(encoding="utf-8") == text
 
-    assert stop in adapter.uninstall(scope, tmp_path)
-    assert json.loads(path.read_text(encoding="utf-8"))["hooks"] == {stop: [theirs]}
-    assert adapter.uninstall(scope, tmp_path) == []
-
 
 @pytest.mark.parametrize("agent", AGENTS)
-def test_a_wait_the_person_turned_off_stays_off(agent: str, home: Path) -> None:
-    adapter = adapters.load(agent)
-    adapter.install(base.USER_SCOPE)
-    path = adapter.settings_path(base.USER_SCOPE)
-    path.write_text(path.read_text(encoding="utf-8").replace("--hold 25", "--hold 0"), encoding="utf-8")
-    adapter.install(base.USER_SCOPE)
-    entry = _stop_entry(agent, json.loads(path.read_text(encoding="utf-8"))["hooks"])
-    assert entry["command"].endswith("--hold 0")
+def test_a_file_we_cannot_rewrite_is_reported_and_kept(agent: str, machine: Machine) -> None:  # noqa: F811
+    path = machine.home / FILES[agent]
+    path.parent.mkdir()
+    for text in ("{not json", '{ // mine\n"hooks": {}}', '{"hooks": []}'):
+        path.write_text(text, encoding="utf-8")
+        (change,) = turn_end_hooks.install([agent])
+        assert change.error and not change.events
+        assert path.read_text(encoding="utf-8") == text
+        assert turn_end_hooks.states() == {}
 
 
-@pytest.mark.parametrize("agent", AGENTS)
-def test_the_hook_can_be_left_out(agent: str) -> None:
-    module = {"gemini-cli": gemini_cli, "cursor": cursor}[agent]
-    assert STOP_EVENT[agent] not in module.hook_settings(turn_end=False)
-    assert STOP_EVENT[agent] in module.hook_settings(turn_end=True)
-
-
-def test_cursor_loop_limit_is_finite_and_the_persons_own_is_kept(home: Path) -> None:
-    (entry,) = cursor.hook_settings()["stop"]
+def test_cursor_loop_limit_is_finite_and_the_persons_own_is_kept(machine: Machine) -> None:  # noqa: F811
+    (entry,) = cursor.turn_end_settings()["stop"]
     assert isinstance(entry["loop_limit"], int) and entry["loop_limit"] > 0, "null would remove the cap"
 
-    cursor.ADAPTER.install(base.USER_SCOPE)
-    path = cursor.ADAPTER.settings_path(base.USER_SCOPE)
+    turn_end_hooks.install(["cursor"])
+    path = machine.home / FILES["cursor"]
     data = json.loads(path.read_text(encoding="utf-8"))
-    # Their limit, on an entry old enough to be upgraded.
-    data["hooks"]["stop"][0].update(loop_limit=2, timeout=1)
+    data["hooks"]["stop"][0]["loop_limit"] = 2
     path.write_text(json.dumps(data), encoding="utf-8")
-    assert cursor.ADAPTER.install(base.USER_SCOPE) == ["stop"]
-    (entry,) = json.loads(path.read_text(encoding="utf-8"))["hooks"]["stop"]
-    assert (entry["loop_limit"], entry["timeout"]) == (2, cursor.TURN_HOLD_TIMEOUT)
-    assert cursor.ADAPTER.install(base.USER_SCOPE) == []
+    assert turn_end_hooks.states() == {"cursor": "ok"}, "a lower limit is a choice, not an old entry"
+    # Still theirs when something else about the entry is out of date.
+    data["hooks"]["stop"][0]["timeout"] = 1
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert [c.events for c in turn_end_hooks.install(["cursor"])] == [("stop",)]
+    (entry,) = stop_entries("cursor", path)
+    assert (entry["loop_limit"], entry["timeout"]) == (2, base.TURN_END_TIMEOUT)

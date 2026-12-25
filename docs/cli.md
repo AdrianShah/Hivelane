@@ -522,7 +522,7 @@ hivelane hook uninstall claude-code [--global]
   `.claude/settings.json` in the current directory (`--global`:
   `~/.claude/settings.json`), leaving your other hooks untouched. `hivelane up`
   does the install for you.
-- `hook install --autopilot` (`claude-code` and `codex`) also adds the
+- `hook install --autopilot` (any of the four agents) also adds the
   end-of-turn hook autopilot uses to hand an agent its next task. `hivelane up`
   does not add it for you: without autopilot it would only start a process at
   the end of every turn. It goes into your user-level settings, whatever the
@@ -535,16 +535,10 @@ hivelane hook uninstall claude-code [--global]
   BeforeAgent/BeforeTool/AfterTool hooks (matching `write_file` and `replace`)
   to `.gemini/settings.json` (`--global`: `~/.gemini/settings.json`). A block
   is returned as `{"decision": "deny"}`; a warn as a `systemMessage`.
-- Gemini CLI and Cursor also get an end-of-turn hook (`AfterAgent` and `stop`),
-  which lets autopilot hand the agent its next task. It is always installed;
-  with autopilot off it asks the local daemon once when the agent finishes,
-  prints nothing, and the agent stops as usual. It never answers a permission
-  prompt, and an interrupted or failed Cursor turn is never continued. In your
-  user settings it waits up to 25 s for work (`--hold 25`; `--hold 0` never
-  waits, and later installs keep that). Cursor stops continuing a conversation
-  after 50 follow-ups; change `loop_limit` in `~/.cursor/hooks.json` for a
-  lower cap, which later installs also keep. Run `hivelane up` again to add the
-  hook to an older install.
+- With `--autopilot`, the end-of-turn hook is `AfterAgent` in
+  `~/.gemini/settings.json` and `stop` in `~/.cursor/hooks.json`. Cursor stops
+  continuing a conversation after 50 follow-ups; set a lower `loop_limit` on
+  the `stop` entry if you want one, and later installs keep it.
 - Every adapter also hooks the agent's shell tool (Claude Code and Codex
   `Bash`, Gemini CLI `run_shell_command`, Cursor `Shell`), so edits made by
   shell commands are coordinated too; see

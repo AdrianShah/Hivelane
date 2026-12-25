@@ -139,6 +139,23 @@ stop, without a notice, and a stop never starts a daemon. Not asked for work:
 Claude Code ends the turn anyway after 8 continuations in a row without a tool
 call.
 
+### Gemini CLI and Cursor at the end of a turn
+
+Both follow the same rules as Claude Code and Codex above, in their own words:
+
+- Gemini CLI runs `AfterAgent` and takes `{"decision": "deny", "reason":
+  "..."}` as "carry on with this". It rejects the end of the turn and approves
+  nothing. The payload does not say how the turn ended, so a turn without an
+  answer (empty, or `[no response text]`) is not asked for work. A turn that
+  failed after some text cannot be told from a finished one. Its timeout is in
+  milliseconds.
+- Cursor runs `stop` and submits `{"followup_message": "..."}` as the next
+  message. `stop` also fires for turns the person interrupted and turns that
+  failed, so only `status: "completed"` is asked for work.
+- Gemini CLI runs its prompt hook for a continuation as well, and Cursor may.
+  Such an `intent` starts with `base.CONTINUE_PREFIX` and gets `stop_active`,
+  so it does not pass for something the person typed.
+
 ### Reads and searches (optional)
 
 For [shared exploration memory](exploration.md), an adapter may also turn its
@@ -149,24 +166,6 @@ sanitised and capped) through the agent's model-visible context field. An
 explore ack never carries a decision: never render it as a permission, a
 deny or an exit status. Agents that read through the shell can use
 `base.shell_reads(command)` (Codex does).
-
-### The end of a turn (optional)
-
-An agent whose hooks fire when it finishes its turn, and which can be told to
-carry on, can return a `turn_end` event. Set `stop_active` when the agent is
-already running on because a hook told it to. Render
-`base.ack_continue(ack)` as the agent's next prompt, and print nothing when
-it is empty. The rules:
-
-- Continue only a turn that completed. Cursor's `stop` also fires for turns
-  the person interrupted and turns that failed, so anything but
-  `status: "completed"` normalizes to `[]`.
-- Never answer with a permission decision. Gemini CLI's `AfterAgent` spells
-  "carry on" as `decision: "deny"`, which rejects the end of the turn and
-  approves nothing.
-- If the agent sends the continuation through its prompt hook too, mark that
-  `intent` with `stop_active`, so it does not pass for something the person
-  typed (`CONTINUE_PREFIX` in `gemini_cli.py` and `cursor.py`).
 
 ## Worked example
 

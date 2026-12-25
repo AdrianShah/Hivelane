@@ -180,8 +180,7 @@ def test_cursor_reinstall_upgrades_and_adds_version(tmp_path: Path) -> None:
     assert data["version"] == 1
     assert old not in data["hooks"]["preToolUse"]
     assert data["hooks"]["preToolUse"] == cursor.hook_settings()["preToolUse"]
-    # Their own stop hook stays as written, ours goes beside it.
-    assert data["hooks"]["stop"] == [{"command": "./mine.sh"}, *cursor.hook_settings()["stop"]]
+    assert data["hooks"]["stop"] == [{"command": "./mine.sh"}]
     assert cursor.ADAPTER.install("project", tmp_path) == []
 
 
