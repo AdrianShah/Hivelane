@@ -19,6 +19,9 @@ exposes:
         is not a well-formed warn/block reads as allow (fail open). A block is
         never rendered as an allow, and a warn never auto-approves. Never
         raises.
+        A `turn_end` ack is the exception: it may carry what to do next
+        (ack_continue), rendered in the agent's own "keep going" form and
+        never as a permission decision. Anything else lets the agent stop.
     render_notice(event: dict, message: str) -> HookOutput
         A user-visible notice (daemon offline) that decides nothing.
     settings_path(scope_root: Optional[Path]) -> Path
@@ -208,6 +211,18 @@ def plan_candidates(text: str) -> tuple[list[str], list[str]]:
         ):
             found.append(name)
     return files[:MAX_PLAN_ITEMS], found[:MAX_PLAN_ITEMS]
+
+
+def turn_end_event(agent: str, session_id: str, cwd: str, stop_active: Any) -> Optional[dict[str, Any]]:
+    """The agent finished its turn and is about to go idle. stop_active: it
+    only ran on because a stop hook told it to. How long the hook can wait
+    (`hold`) comes from the installed command, so hook_fast fills it in.
+
+    None without a session id: work handed to a chat nobody can name could
+    be handed to a second one as well."""
+    if not session_id:
+        return None
+    return make_event(agent, "turn_end", session_id, cwd, stop_active=stop_active is True)
 
 
 def plan_event(
@@ -617,12 +632,38 @@ def clean_text(value: Any, limit: int) -> str:
 MAX_CONTEXT_CHARS = 1500
 
 
+# What a turn_end answer may add to the chat. Codex spills hook text over about
+# 2,500 tokens to a file and shows the model a cut preview, Claude Code does the
+# same past 10,000 characters: half a task is worse than a shorter one.
+MAX_CONTINUE_CHARS = 8000
+
+
 def ack_continue(ack: Any) -> str:
     """What a turn_end ack asks the agent to do next, or "" to let it stop.
     Anything malformed reads as "": an agent is never kept running by a
-    broken answer."""
+    broken answer.
+
+    Unlike clean_text this keeps line breaks (a task is several paragraphs)
+    but nothing else unprintable: some of it was written by teammates."""
     text = ack.get("continue_with") if isinstance(ack, dict) else None
-    return text if isinstance(text, str) else ""
+    if not isinstance(text, str):
+        return ""
+    cut = len(text) > MAX_CONTINUE_CHARS
+    text = text[: MAX_CONTINUE_CHARS - 1] if cut else text
+    text = "".join(ch if ch.isprintable() or ch in "\n\t" else " " for ch in text).strip()
+    return text + "\u2026" if cut and text else text
+
+
+# Starts every continuation: the agent and the person can see where it came
+# from, and an agent that sends it through its prompt hook as well can tell it
+# from something the person typed.
+CONTINUE_PREFIX = "Hivelane autopilot: "
+
+
+def continue_prompt(ack: Any) -> str:
+    """ack_continue as the agent's next prompt, or ""."""
+    text = ack_continue(ack)
+    return text if not text or text.startswith(CONTINUE_PREFIX) else CONTINUE_PREFIX + text
 
 
 def ack_context(ack: Any) -> str:
@@ -1195,12 +1236,13 @@ def _without_hivelane(groups: list[Any]) -> list[Any]:
     return kept_groups
 
 
-def remove_hooks(settings: dict[str, Any]) -> list[str]:
+def remove_hooks(settings: dict[str, Any], events: Any = None) -> list[str]:
+    """Take hivelane's entries out of `settings` (of these events, or of all)."""
     hooks = settings.get("hooks")
     if not isinstance(hooks, dict):
         return []
     changes: list[str] = []
-    for event in list(hooks):
+    for event in list(hooks) if events is None else [e for e in events if e in hooks]:
         groups = hooks.get(event)
         if not isinstance(groups, list):
             continue
@@ -1236,11 +1278,11 @@ def install_json_hooks(path: Path, desired: dict[str, list[dict[str, Any]]]) -> 
     return added
 
 
-def uninstall_json_hooks(path: Path) -> list[str]:
+def uninstall_json_hooks(path: Path, events: Any = None) -> list[str]:
     if not path.exists():
         return []
     settings, fmt = read_settings(path)
-    removed = remove_hooks(settings)
+    removed = remove_hooks(settings, events)
     if removed:
         if fmt.commented:
             _refuse_commented(path)
@@ -1298,6 +1340,25 @@ def hook_command_for(agent_id: str) -> str:
 USER_SCOPE = "user"
 PROJECT_SCOPE = "project"
 
+# How long an agent that finished its turn waits in the hook for more work.
+# Waiting costs no tokens and nothing can wake a session that went idle, but a
+# message the person types meanwhile waits as well, so it is kept short.
+TURN_END_HOLD = 25
+# The hook's own timeout: the wait, hook_fast.TURN_END_GRACE and a slow start.
+# An answer that comes after the agent killed the hook is lost.
+TURN_END_TIMEOUT = TURN_END_HOLD + 10
+TURN_END_STATUS = "Hivelane: looking for the next task (Esc to stop)"
+
+
+def turn_end_hook(command: str) -> dict[str, Any]:
+    """The end-of-turn entry for agents with Claude-Code-shaped hook configs."""
+    return {
+        "type": "command",
+        "command": f"{command}{HOLD_FLAG}{TURN_END_HOLD}",
+        "timeout": TURN_END_TIMEOUT,
+        "statusMessage": TURN_END_STATUS,
+    }
+
 
 class Adapter:
     """Base for every adapter; subclasses fill in the class attributes and the
@@ -1350,6 +1411,31 @@ class Adapter:
     def is_installed(self, scope: str, root: Any = None) -> bool:
         raise NotImplementedError
 
+    # The end-of-turn hook is apart from the others (hivelane/turn_end_hooks.py):
+    # only autopilot needs it, and only the person who turned that on. So it is
+    # never part of install / is_installed, and it only ever goes into the
+    # user's own settings: a project file may be committed for a whole team, and
+    # with an entry in both, one stop would ask, and could claim, twice.
+
+    # Whether `hivelane up` and `hook install` add it without being asked.
+    turn_end_always: bool = False
+
+    def turn_end_settings(self) -> dict[str, list[dict[str, Any]]]:
+        """The end-of-turn hook in the agent's config format; {} = it has none."""
+        return {}
+
+    def turn_end_state(self) -> str:
+        """"" (not installed), "old" (install_turn_end would change it) or "ok"."""
+        return ""
+
+    def install_turn_end(self) -> list[str]:
+        """Add or upgrade the entry in the user's settings; the events changed."""
+        return []
+
+    def uninstall_turn_end(self) -> list[str]:
+        """Remove that entry alone; the events changed."""
+        return []
+
 
 class JsonHooksAdapter(Adapter):
     """An agent whose hooks live in a Claude-Code-shaped JSON file under
@@ -1394,3 +1480,20 @@ class JsonHooksAdapter(Adapter):
 
     def is_installed(self, scope: str, root: Any = None) -> bool:
         return json_hooks_installed(self.settings_path(scope, root), tuple(self.hook_settings()))
+
+    def turn_end_state(self) -> str:
+        wanted = self.turn_end_settings()
+        try:
+            settings = load_settings(self.settings_path(USER_SCOPE))
+            if not wanted or not has_hivelane_hooks(settings, tuple(wanted)):
+                return ""
+            return "old" if merge_hooks(settings, wanted) else "ok"
+        except (SettingsError, OSError):
+            return ""
+
+    def install_turn_end(self) -> list[str]:
+        wanted = self.turn_end_settings()
+        return install_json_hooks(self.settings_path(USER_SCOPE), wanted) if wanted else []
+
+    def uninstall_turn_end(self) -> list[str]:
+        return uninstall_json_hooks(self.settings_path(USER_SCOPE), tuple(self.turn_end_settings()))
