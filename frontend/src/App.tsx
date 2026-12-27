@@ -39,6 +39,7 @@ import { personColor } from './dashboard/people';
 import { lastDecisionFor } from './dashboard/sessionLog';
 import { applyTaskEvent, claimedBy, laneProgress, taskRefusal } from './dashboard/taskReducer';
 import { applyNegotiationEvent, threadActivity } from './dashboard/negotiationReducer';
+import { useAwayRecap } from './dashboard/useAwayRecap';
 import { useDashboardState, viewFromParam } from './dashboard/useDashboardState';
 import { useThemePref } from './dashboard/useTheme';
 import { readViewParam } from './dashboard/useUrlState';
@@ -334,6 +335,7 @@ export default function App() {
   });
   // useReducer's dispatch: stable, so the connection effect never reconnects for it.
   const recordFeedEvent = dash.recordEvent;
+  const { away, dismiss: dismissRecap } = useAwayRecap(status === 'connected');
 
   const addActivity = useCallback((kind: ActivityItem['kind'], text: string, timestamp: number) => {
     setActivity((prev) =>
@@ -1272,6 +1274,7 @@ export default function App() {
     vote: sendVote,
     retryJoin: () => setJoinAttempt((n) => n + 1),
     refreshMergeOrder: () => askMergeOrder.current(0),
+    dismissRecap,
   };
 
   const model: V3Model = {
@@ -1295,6 +1298,7 @@ export default function App() {
     log: dash.log,
     stats: dash.stats,
     prevention: dash.prevention,
+    away,
     exploration: explorationTotals(explorationCounters),
     feedback,
     votes: myVotes,

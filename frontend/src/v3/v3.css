@@ -1951,3 +1951,24 @@
 .v3-merge-order .v3-feed {
   margin-top: 10px;
 }
+
+/* "While you were away" card (RecapCard.tsx). */
+.v3-recap__since {
+  margin-left: 6px;
+}
+.v3-recap__summary {
+  margin: 0 0 6px;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.v3-recap__note {
+  display: block;
+  color: var(--v3-ink-2);
+  overflow-wrap: anywhere;
+}
+.v3-recap__partial {
+  margin-top: 6px;
+}
+.v3-recap__actions {
+  margin-top: 12px;
+}

@@ -10,6 +10,8 @@ hours:
   open. Per person, per room.
 - **Replay** scrubs through the room's recent history on the dashboard.
   Opt-in per room with `history_hours`.
+- **While you were away** sums up what the room did while the dashboard's tab
+  was in the background.
 
 What the relay keeps for each, and the protections around it, are in
 [security.md](security.md#history-and-webhooks).
@@ -201,3 +203,21 @@ most 200 feed events each, in order, exactly as the feed carried them, with
 `timestamp`. A room without history answers with one empty, done chunk, and
 a socket that asks again within 10 seconds is ignored. The frames are in
 [protocol/schema.json](../protocol/schema.json).
+
+## While you were away
+
+Come back to a dashboard tab that was in the background for a minute or more,
+and the Dashboard view opens with a short recap of that time: the edits that
+were held, overlapped or drew a warning (with the ones still held or
+overlapping first), who edited what, and the plans that were declared. It
+stays until you dismiss it or are away again. Nothing is shown when nothing
+happened.
+
+- The tab has to stay open. The recap is built in the browser from the events
+  the tab received, so it needs no setting and the relay keeps nothing extra
+  for it. For what happened with the tab closed, use **Replay**.
+- A dashboard that is visible on another screen is not "away", even when you
+  are working in another window.
+- After a lost connection (a laptop that slept, for example) the relay sends
+  only each member's latest state, not everything that was missed. The recap
+  then says that it may be incomplete.

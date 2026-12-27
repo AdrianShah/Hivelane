@@ -9,6 +9,7 @@ import type { FeedbackMap, Vote } from '../detection';
 import type { LaneDerived } from '../dashboard/laneFacts';
 import type { LaneState } from '../dashboard/laneState';
 import type { PreventionSummary } from '../dashboard/prevented';
+import type { AwayWindow } from '../dashboard/recap';
 import type { SessionLog } from '../dashboard/sessionLog';
 import type { RoomStats } from '../dashboard/stats';
 import type {
@@ -114,6 +115,7 @@ export interface V3Actions {
   retryJoin: () => void;
   /** Ask the relay for a fresh merge order now. */
   refreshMergeOrder: () => void;
+  dismissRecap: () => void;
 }
 
 export interface V3Model {
@@ -141,6 +143,8 @@ export interface V3Model {
   log: SessionLog;
   stats: RoomStats;
   prevention: PreventionSummary;
+  /** The latest stretch this tab spent in the background, until dismissed. */
+  away: AwayWindow | null;
   /** Shared exploration memory: re-reads avoided, summed over members. */
   exploration: ExplorationTotals;
   feedback: FeedbackMap;
