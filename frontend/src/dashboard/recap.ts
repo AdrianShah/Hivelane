@@ -1,17 +1,23 @@
 /**
  * "While you were away": what the room did while this dashboard's tab was in
- * the background. Two pure halves, so both are unit-tested: a small state
- * machine that decides which stretch of time counts as away, and a view over
- * the session log for that stretch. Nothing here talks to the relay.
+ * the background or closed. Pure, so it is unit-tested: a small state machine
+ * that decides which stretch of time counts as away, the choice between the
+ * tab's own log and the relay's history for that stretch, and a view over the
+ * chosen log. Nothing here talks to the relay (useAwayRecap.ts does).
  *
  * All times are relay seconds (serverClock.ts), like the log's own timestamps.
  */
-import type { ConflictAlert } from '../types';
+import type { ConflictAlert, FeedEvent } from '../types';
+import { eventTime, sortEvents } from '../replay.ts';
+import { hasSafeKeys } from '../safeKey.ts';
 import { baseName, names, plural } from './headline.ts';
+import type { LastSeen } from './lastSeen.ts';
 import { normPath } from './paths.ts';
 import {
   MAX_TIMELINE,
   MAX_TOUCHES,
+  createSessionLog,
+  reduceSessionLog,
   type SessionLog,
   type TimelineEntry,
   type TimelineKind,
@@ -33,44 +39,94 @@ export const LATE_DROP_SECONDS = 30;
 export interface AwayWindow {
   from: number;
   to: number;
-  /** The connection was down for part of it: the relay does not resend what was missed. */
+  /** This tab did not receive all of it (closed, or the connection was down). */
   partial: boolean;
+  /** The tab was closed for part of it, so only the relay's history can tell. */
+  closed: boolean;
 }
 
 export interface AwayState {
+  /** When the room was last known to be on screen; null before it has been. */
+  seenAt: number | null;
   /** When the tab went to the background; null while it is showing. */
   hiddenAt: number | null;
   /** The connection was down at some point since hiddenAt. */
   dropped: boolean;
+  /** hiddenAt comes from an earlier visit: this tab was not open since then. */
+  closed: boolean;
   /** The absence to recap; null when there is none, or it was dismissed. */
   window: AwayWindow | null;
 }
 
 export type AwayAction =
+  /** Still on screen. Sent regularly, so a gap means the computer slept. */
+  | { type: 'tick'; at: number }
   | { type: 'hide'; at: number; connected: boolean }
   | { type: 'show'; at: number }
   | { type: 'drop'; at: number }
+  /** The relay has no history to give: only what this tab saw is left. */
+  | { type: 'no-history'; openedAt: number }
   | { type: 'dismiss' };
 
-export const NOT_AWAY: AwayState = { hiddenAt: null, dropped: false, window: null };
+export const NOT_AWAY: AwayState = { seenAt: null, hiddenAt: null, dropped: false, closed: false, window: null };
+
+/**
+ * Where a newly opened tab starts: away since this browser last saw the room,
+ * with the recap that was still unread then.
+ */
+export function restoreAway(seen: LastSeen | null, now: number, visible: boolean): AwayState {
+  if (!seen) return visible ? { ...NOT_AWAY, seenAt: now } : { ...NOT_AWAY, hiddenAt: now };
+  const state: AwayState = {
+    seenAt: null,
+    hiddenAt: Math.min(seen.at, now),
+    dropped: true,
+    closed: true,
+    window: seen.unread ? { ...seen.unread, partial: true, closed: true } : null,
+  };
+  return visible ? reduceAway(state, { type: 'show', at: now }) : state;
+}
+
+/**
+ * A visible tab's timers run on time, so a long silence is a computer that
+ * slept. Checked on hiding too: on waking, that event can come before the
+ * first tick, and would otherwise pass the whole night off as watched.
+ */
+function catchUp(state: AwayState, at: number): AwayState {
+  const { seenAt } = state;
+  if (seenAt == null || at - seenAt < MIN_AWAY_SECONDS) return { ...state, seenAt: at };
+  return reduceAway({ ...state, hiddenAt: seenAt, dropped: true, closed: false }, { type: 'show', at });
+}
 
 export function reduceAway(state: AwayState, action: AwayAction): AwayState {
   const { hiddenAt, window } = state;
   switch (action.type) {
+    case 'tick':
+      return hiddenAt != null ? state : catchUp(state, action.at);
+
     case 'hide':
-      return hiddenAt != null ? state : { ...state, hiddenAt: action.at, dropped: !action.connected };
+      return hiddenAt != null
+        ? state
+        : { ...catchUp(state, action.at), hiddenAt: action.at, dropped: !action.connected, closed: false };
 
     case 'show': {
       if (hiddenAt == null) return state;
-      const back = { ...state, hiddenAt: null, dropped: false };
+      const back = { ...state, seenAt: action.at, hiddenAt: null, dropped: false, closed: false };
       if (window && hiddenAt - window.to < GLANCE_SECONDS) {
         return {
           ...back,
-          window: { from: window.from, to: action.at, partial: window.partial || state.dropped },
+          window: {
+            from: window.from,
+            to: action.at,
+            partial: window.partial || state.dropped,
+            closed: window.closed || state.closed,
+          },
         };
       }
       if (action.at - hiddenAt < MIN_AWAY_SECONDS) return back;
-      return { ...back, window: { from: hiddenAt, to: action.at, partial: state.dropped } };
+      return {
+        ...back,
+        window: { from: hiddenAt, to: action.at, partial: state.dropped, closed: state.closed },
+      };
     }
 
     case 'drop':
@@ -80,9 +136,91 @@ export function reduceAway(state: AwayState, action: AwayAction): AwayState {
       }
       return state;
 
+    case 'no-history': {
+      if (!window?.closed) return state;
+      // A tab opened in the background still saw what came after it opened.
+      const from = Math.max(window.from, action.openedAt);
+      return {
+        ...state,
+        window: window.to - from < MIN_AWAY_SECONDS ? null : { ...window, from, closed: false },
+      };
+    }
+
     case 'dismiss':
       return window ? { ...state, window: null } : state;
   }
+}
+
+/**
+ * Ask for this much history from before the absence. The relay does not say
+ * how far back its history goes, but it only ever drops the oldest: one event
+ * from before the absence proves that nothing after it is missing.
+ */
+export const HISTORY_LEAD_SECONDS = 30 * 60;
+
+/**
+ * Events stamped as they are broadcast. Others can carry an older time
+ * (room_settings: when they last changed; pending_update: when it was
+ * reported), which would prove nothing about how far back history goes.
+ */
+const STAMPED_ON_BROADCAST = new Set<FeedEvent['type']>([
+  'activity_update',
+  'edit_decision',
+  'conflict_alert',
+  'user_joined',
+  'user_left',
+]);
+
+/** The relay's history for an absence, folded into a log of its own. */
+export interface RecapHistory {
+  /** The absence it was fetched for. */
+  from: number;
+  to: number;
+  log: SessionLog;
+  /** It reaches back to before `from`. */
+  complete: boolean;
+}
+
+/**
+ * Kept apart from the live log on purpose: hours-old holds and edits would
+ * otherwise turn up in this session's counts and lane states.
+ */
+export function foldHistory(events: readonly FeedEvent[], { from, to }: AwayWindow): RecapHistory {
+  const safe = events.filter((e) => hasSafeKeys(e as { user_id?: unknown; decision_id?: unknown }));
+  return {
+    from,
+    to,
+    log: sortEvents(safe).reduce<SessionLog>(reduceSessionLog, createSessionLog()),
+    complete: events.some(
+      (e) => STAMPED_ON_BROADCAST.has(e.type) && (eventTime(e) ?? Number.POSITIVE_INFINITY) <= from,
+    ),
+  };
+}
+
+/** How much a log knows about an absence, to pick the better of two partial ones. */
+function known(log: SessionLog, { from, to }: AwayWindow): number {
+  return (
+    log.touches.filter((t) => t.timestamp >= from && t.timestamp <= to).length +
+    log.timeline.filter((e) => e.timestamp <= to && e.lastSeen >= from).length
+  );
+}
+
+/**
+ * The log to recap an absence from, and whether some of it is missing. Null
+ * when the tab was closed and there is no history (yet): the relay's catch-up
+ * holds only each member's latest state, so counting it would be wrong.
+ */
+export function recapSource(
+  away: AwayWindow,
+  live: SessionLog,
+  history: RecapHistory | null,
+): { log: SessionLog; partial: boolean } | null {
+  if (!away.partial) return { log: live, partial: false };
+  const fetched = history?.from === away.from ? history : null;
+  if (fetched && (away.closed || fetched.complete || known(fetched.log, away) >= known(live, away))) {
+    return { log: fetched.log, partial: !(fetched.complete && fetched.to >= away.to) };
+  }
+  return away.closed ? null : { log: live, partial: true };
 }
 
 export interface RecapCollision {
@@ -133,6 +271,8 @@ export interface RecapContext {
   held: { decision_id: string }[];
   /** Overlaps live right now. */
   conflicts: Pick<ConflictAlert, 'users' | 'file_path'>[];
+  /** Everyone's latest intent, for those who stated it before the log begins. */
+  intents: SessionLog['intents'];
   nowSeconds: number;
 }
 
@@ -193,6 +333,11 @@ export function buildRecap(log: SessionLog, away: AwayWindow, context: RecapCont
     byPerson.set(touch.user_id, person);
     files.add(touch.file_path);
     edits += 1;
+  }
+
+  for (const [user, person] of byPerson) {
+    const latest = context.intents[user];
+    if (person.intent == null && latest && latest.timestamp <= to) person.intent = latest.prompt;
   }
 
   // A repeated conflict spans first to last sighting; any part of it counts.

@@ -4,7 +4,9 @@ Serves one room over the real wire format (frontend/src/types.ts): a
 spectator joins, gets a catch-up (settings, policy, members, intents, plans
 and ~45 minutes of back-dated history so the heat map and timeline have
 something to show), then a live stream of activity, intents, warn/block
-decisions, conflict alerts and feedback tallies every couple of seconds.
+decisions, conflict alerts and feedback tallies every couple of seconds. The
+team works on with no dashboard open, and the room keeps history, so Replay
+and the "While you were away" recap work too.
 
     .venv/Scripts/python scripts/dev_fake_relay.py --port 8765
     # then, in frontend/:
@@ -18,11 +20,14 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import itertools
 import json
 import random
 import time
 import uuid
+from collections import deque
+from collections.abc import AsyncIterator
 from typing import Any
 
 import uvicorn
@@ -71,7 +76,21 @@ CAPTIONS = [
     "Added a test for joining the same room twice.",
 ]
 
-app = FastAPI()
+# The room's kept events, oldest first, and the dashboards watching it.
+HISTORY_HOURS = 4
+EVENTS: deque[dict[str, Any]] = deque(maxlen=5000)
+SOCKETS: set[WebSocket] = set()
+
+
+@contextlib.asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    EVENTS.extend(history(time.time()))
+    team = asyncio.create_task(live())
+    yield
+    team.cancel()
+
+
+app = FastAPI(lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"]
 )
@@ -220,7 +239,8 @@ def history(now: float) -> list[dict[str, Any]]:
     return events
 
 
-async def live(socket: WebSocket) -> None:
+async def live() -> None:
+    """The team at work: one stream for every dashboard, kept as history."""
     agents = dict(TEAM)
     paths = list(FILES)
     for tick in itertools.count():
@@ -244,9 +264,13 @@ async def live(socket: WebSocket) -> None:
             events.append(conflict([a, b], now, random.choice(paths[:6])))
         else:
             events.append(
-                {"type": "decision_feedback_update", "decision_id": "seed", "useful_count": tick, "noise_count": tick // 4}
+                {"type": "decision_feedback_update", "decision_id": "seed", "useful_count": tick, "noise_count": tick // 4, "timestamp": now}
             )
-        await socket.send_text(json.dumps({"type": "hivelane_feed", "events": events}))
+        EVENTS.extend(events)
+        frame = json.dumps({"type": "hivelane_feed", "events": events})
+        for socket in list(SOCKETS):
+            with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+                await socket.send_text(frame)
 
 
 @app.post("/rooms")
@@ -274,6 +298,7 @@ async def room_socket(socket: WebSocket, room_id: str) -> None:
                 "type": "room_settings",
                 "block_window_seconds": 20,
                 "warn_window_seconds": 60,
+                "history_hours": HISTORY_HOURS,
                 "set_by": None,
                 "timestamp": now,
             }
@@ -283,29 +308,42 @@ async def room_socket(socket: WebSocket, room_id: str) -> None:
             await send({"type": "user_joined", "user_id": user, "agent": agent})
         await send(plan("ada", "claude-code", now - 600, "OAuth login", ["src/auth/login.ts", "src/auth/oauth/callback.ts", "src/auth/oauth/state.ts", "tests/test_oauth.py"]))
         await send(plan("lin", "codex", now - 900, "Index overlaps by path", ["server/room.py", "server/store.py", "server/index.py"]))
-        await send({"type": "hivelane_feed", "events": history(now)})
+        SOCKETS.add(socket)
+        # More than a real relay's catch-up, so the charts open with something.
+        await send({"type": "hivelane_feed", "events": list(EVENTS)})
         # mo's daemon drops off: an offline, greyed-out lane.
         await send({"type": "user_left", "user_id": "mo"})
 
-        listener = asyncio.create_task(drain(socket))
-        streamer = asyncio.create_task(live(socket))
-        done, pending = await asyncio.wait({listener, streamer}, return_when=asyncio.FIRST_COMPLETED)
-        for task in pending:
-            task.cancel()
+        await drain(socket)
     except (WebSocketDisconnect, RuntimeError):
         pass
+    finally:
+        SOCKETS.discard(socket)
 
 
 async def drain(socket: WebSocket) -> None:
-    """Votes from the dashboard: answer with a tally so the buttons update."""
+    """Votes and history requests from the dashboard. A vote is answered with
+    a tally so the buttons update; history as server/history.py does it, one
+    request per 10 s included."""
     tallies: dict[str, list[int]] = {}
+    last_history = float("-inf")
     while True:
         raw = await socket.receive_text()
         try:
             frame = json.loads(raw)
         except ValueError:
             continue
-        if frame.get("type") == "decision_feedback":
+        if frame.get("type") == "history_request":
+            now = time.time()
+            if now - last_history < 10:
+                continue
+            last_history = now
+            since = max(frame.get("since") or 0, now - HISTORY_HOURS * 3600)
+            kept = [event for event in list(EVENTS) if event["timestamp"] > since]
+            for start in range(0, max(len(kept), 1), 200):
+                chunk = {"type": "history_chunk", "events": kept[start : start + 200], "done": start + 200 >= len(kept)}
+                await socket.send_text(json.dumps(chunk))
+        elif frame.get("type") == "decision_feedback":
             tally = tallies.setdefault(frame["decision_id"], [0, 0])
             tally[0 if frame.get("useful") else 1] += 1
             await socket.send_text(

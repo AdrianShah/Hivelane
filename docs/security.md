@@ -605,6 +605,11 @@ dashboard that already receives the feed shows them, the preference sits in
 that browser's `localStorage` (`hivelane:notify:<CODE>`), and nothing about
 them reaches the relay.
 
+The dashboard also keeps the time it last showed each room there
+(`hivelane:last-seen:<relay>|<CODE>`), for the "While you were away" recap. The
+relay sees it only as the `since` of a `history_request`, in a room that keeps
+history.
+
 ## Daemon and hooks
 
 Every machine runs one Hivelane daemon on `127.0.0.1:4600` (or `HIVELANE_PORT`).

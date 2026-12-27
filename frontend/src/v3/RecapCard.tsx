@@ -5,6 +5,7 @@ import {
   collisionText,
   personText,
   planText,
+  recapSource,
   recapSummary,
   type AwayWindow,
 } from '../dashboard/recap';
@@ -21,7 +22,10 @@ function sinceLabel({ from, to }: AwayWindow): string {
   const start = new Date(from * 1000);
   const sameDay = start.toDateString() === new Date(to * 1000).toDateString();
   const time = start.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  const day = sameDay ? '' : `${start.toLocaleDateString([], { weekday: 'short' })} `;
+  // A weekday is ambiguous once it is a week ago.
+  const date: Intl.DateTimeFormatOptions =
+    to - from < 6 * 86400 ? { weekday: 'short' } : { month: 'short', day: 'numeric' };
+  const day = sameDay ? '' : `${start.toLocaleDateString([], date)} `;
   return `since ${day}${time} · ${formatDuration(Math.round(to - from))}`;
 }
 
@@ -38,16 +42,19 @@ function More({ count, of }: { count: number; of: string }) {
 }
 
 /**
- * What the room did while this tab was in the background (dashboard/recap.ts):
- * what still needs someone first, then who did what. Stays until dismissed or
- * replaced by the next absence; not shown when nothing happened.
+ * What the room did while this tab was in the background or closed
+ * (dashboard/recap.ts): what still needs someone first, then who did what.
+ * Stays until dismissed or replaced by the next absence; not shown when
+ * nothing happened, or when a closed tab's room keeps no history.
  */
 export default function RecapCard({ model }: { model: V3Model }) {
-  const { away, log, held, conflicts, laneNow, actions } = model;
-  const recap = useMemo(
-    () => (away ? buildRecap(log, away, { held, conflicts, nowSeconds: laneNow }) : null),
-    [away, log, held, conflicts, laneNow],
-  );
+  const { away, awayHistory, log, held, conflicts, laneNow, actions } = model;
+  const recap = useMemo(() => {
+    const source = away && recapSource(away, log, awayHistory);
+    if (!source) return null;
+    const context = { held, conflicts, intents: log.intents, nowSeconds: laneNow };
+    return buildRecap(source.log, { ...away, partial: source.partial }, context);
+  }, [away, awayHistory, log, held, conflicts, laneNow]);
   if (!away || !recap) return null;
   const { collisions, people, plans } = recap;
   return (
@@ -101,7 +108,7 @@ export default function RecapCard({ model }: { model: V3Model }) {
       </ul>
       {recap.partial ? (
         <p className="v3-label v3-faint v3-recap__partial">
-          This may be incomplete: the dashboard lost its connection or ran out of room for part of that time.
+          This may be incomplete: not everything from that time could be loaded.
         </p>
       ) : null}
       <div className="v3-actions v3-recap__actions">

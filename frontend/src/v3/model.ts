@@ -9,7 +9,7 @@ import type { FeedbackMap, Vote } from '../detection';
 import type { LaneDerived } from '../dashboard/laneFacts';
 import type { LaneState } from '../dashboard/laneState';
 import type { PreventionSummary } from '../dashboard/prevented';
-import type { AwayWindow } from '../dashboard/recap';
+import type { AwayWindow, RecapHistory } from '../dashboard/recap';
 import type { SessionLog } from '../dashboard/sessionLog';
 import type { RoomStats } from '../dashboard/stats';
 import type {
@@ -143,8 +143,10 @@ export interface V3Model {
   log: SessionLog;
   stats: RoomStats;
   prevention: PreventionSummary;
-  /** The latest stretch this tab spent in the background, until dismissed. */
+  /** The latest stretch this tab spent in the background or closed, until dismissed. */
   away: AwayWindow | null;
+  /** The relay's history for it, when this tab missed some; null until it arrives. */
+  awayHistory: RecapHistory | null;
   /** Shared exploration memory: re-reads avoided, summed over members. */
   exploration: ExplorationTotals;
   feedback: FeedbackMap;

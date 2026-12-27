@@ -11,7 +11,7 @@ hours:
 - **Replay** scrubs through the room's recent history on the dashboard.
   Opt-in per room with `history_hours`.
 - **While you were away** sums up what the room did while the dashboard's tab
-  was in the background.
+  was in the background, or closed if the room keeps history.
 
 What the relay keeps for each, and the protections around it, are in
 [security.md](security.md#history-and-webhooks).
@@ -206,18 +206,25 @@ a socket that asks again within 10 seconds is ignored. The frames are in
 
 ## While you were away
 
-Come back to a dashboard tab that was in the background for a minute or more,
-and the Dashboard view opens with a short recap of that time: the edits that
-were held, overlapped or drew a warning (with the ones still held or
-overlapping first), who edited what, and the plans that were declared. It
-stays until you dismiss it or are away again. Nothing is shown when nothing
-happened.
+Come back to a dashboard after a minute or more away, and the Dashboard view
+opens with a short recap of that time: the edits that were held, overlapped or
+drew a warning (with the ones still held or overlapping first), who edited
+what, and the plans that were declared. It stays until you dismiss it or are
+away again. Nothing is shown when nothing happened.
 
-- The tab has to stay open. The recap is built in the browser from the events
-  the tab received, so it needs no setting and the relay keeps nothing extra
-  for it. For what happened with the tab closed, use **Replay**.
+- **Tab in the background:** the recap is built in the browser from the events
+  the tab received, so it needs no setting.
+- **Tab closed, or the page reloaded:** the dashboard asks the relay for the
+  room's history, so this needs `history_hours` (see [Replay](#replay)).
+  Without it there is no recap, because the relay sends a new tab only each
+  member's latest state.
+- **Connection lost** (a laptop that slept, for example): history fills the
+  gap. Without it the recap covers what the tab did receive.
+- When something is missing, the recap says that it may be incomplete: the
+  room keeps no history, or its history does not reach back to when you left
+  (you were away longer than `history_hours`, the relay restarted, or nothing
+  happened in the half hour before you left to show that it does).
+- When you were last here is remembered per room in this browser only
+  (`localStorage`, key `hivelane:last-seen:<relay>|<ROOM>`).
 - A dashboard that is visible on another screen is not "away", even when you
   are working in another window.
-- After a lost connection (a laptop that slept, for example) the relay sends
-  only each member's latest state, not everything that was missed. The recap
-  then says that it may be incomplete.

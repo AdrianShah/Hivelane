@@ -335,7 +335,12 @@ export default function App() {
   });
   // useReducer's dispatch: stable, so the connection effect never reconnects for it.
   const recordFeedEvent = dash.recordEvent;
-  const { away, dismiss: dismissRecap } = useAwayRecap(status === 'connected');
+  const { away, awayHistory, dismissRecap } = useAwayRecap({
+    roomId,
+    connected: status === 'connected',
+    historyHours: roomSettings ? (roomSettings.history_hours ?? 0) : null,
+    socketRef: wsRef,
+  });
 
   const addActivity = useCallback((kind: ActivityItem['kind'], text: string, timestamp: number) => {
     setActivity((prev) =>
@@ -926,7 +931,7 @@ export default function App() {
             break;
 
           case 'history_chunk':
-            // Room history for the replay view, decoded like live frames.
+            // Room history for the replay view or the recap, decoded like live frames.
             void publishHistoryChunk(msg, (item) => e2e.decode(item));
             break;
 
@@ -1299,6 +1304,7 @@ export default function App() {
     stats: dash.stats,
     prevention: dash.prevention,
     away,
+    awayHistory,
     exploration: explorationTotals(explorationCounters),
     feedback,
     votes: myVotes,
