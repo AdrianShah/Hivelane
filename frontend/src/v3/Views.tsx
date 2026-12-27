@@ -19,6 +19,7 @@ import { formatDuration } from '../dashboard/stats';
 import { DEFAULT_ROOM_SETTINGS, describeSettingsSource, describeWindows } from '../roomSettings';
 import type { ConflictAlert, DecisionScope, JoinRequest } from '../types';
 import { OverlapBar } from './Charts';
+import MePicker from './MePicker';
 import { CONN_LABEL, type HeldEdit, type LaneView, type V3Model } from './model';
 
 /** A view's opening: a sentence, a line under it, and optional actions. */
@@ -376,6 +377,15 @@ export function SettingsView({
         <span className={`v3-dot ${model.status === 'connected' ? 'is-live' : 'is-warn'}`} aria-hidden="true" />
         {CONN_LABEL[model.status]}
         {rttLabel(model.rttMs) ? <span className="v3-faint v3-mono">{rttLabel(model.rttMs)}</span> : null}
+      </span>,
+    ],
+    [
+      'You',
+      <span key="you">
+        <MePicker model={model} />
+        <span className="block v3-label">
+          Your name here, so the recap can say what affects you. Kept in this browser.
+        </span>
       </span>,
     ],
     ['Room code', expiry ? `${expiry} (codes last a week from creation)` : 'Expiry not reported by this relay'],

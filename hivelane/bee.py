@@ -42,13 +42,16 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any, Optional
+from typing import IO, Any, Optional
 
 ENV_SWITCH = "HIVELANE_BEE"
 _OFF = {"0", "false", "no", "off"}
 BEE_POLL_SECONDS = 2.0
 # The bee quits after the daemon has been unreachable this long.
 BEE_GIVE_UP_SECONDS = 300
+# How long `hivelane bee on` watches a new bee before calling it on. Drawing
+# the frames the first time takes about a second, and a crash comes after it.
+START_WATCH_SECONDS = 3.0
 # Daemon-side: how a state ranks when several repos are connected.
 _RANK = {"off": 0, "connecting": 1, "live": 2, "warn": 3, "block": 4, "error": 5}
 
@@ -381,12 +384,41 @@ def start(port: int, *, force: bool = False) -> str:
     else:
         kwargs["start_new_session"] = True
     try:
-        proc = subprocess.Popen(argv, **kwargs)  # noqa: S603 - fixed argv
+        with _open_log() as errors:
+            proc = subprocess.Popen(argv, **{**kwargs, "stderr": errors})  # noqa: S603 - fixed argv
     except OSError as exc:
         return f"off (could not start: {exc.__class__.__name__})"
     pid_path().parent.mkdir(parents=True, exist_ok=True)
     pid_path().write_text(str(proc.pid))
+    if force and _died(proc):
+        return f"off (it stopped right after starting; see {log_path()})"
     return f"on, {where}"
+
+
+def log_path() -> Path:
+    """What the last bee printed before it stopped: the only trace of a crash,
+    since it runs detached."""
+    return _home() / "logs" / "bee.log"
+
+
+def _open_log() -> IO[bytes]:
+    try:
+        log_path().parent.mkdir(parents=True, exist_ok=True)
+        return log_path().open("wb")
+    except OSError:
+        return open(os.devnull, "wb")
+
+
+def _died(proc: "subprocess.Popen[bytes]") -> bool:
+    """Whether a bee just started is already gone. Only `hivelane bee on` waits
+    for this: a person asked and is reading the answer, while `hivelane up`
+    may be an agent's tool call."""
+    try:
+        proc.wait(timeout=START_WATCH_SECONDS)
+    except subprocess.TimeoutExpired:
+        return False
+    pid_path().unlink(missing_ok=True)
+    return True
 
 
 def describe() -> str:
@@ -812,6 +844,16 @@ function buildMenu() {
   item.setMenu(menu);
 }
 
+// text with attrs. Filled in after `new`, not alloc.initWithStringAttributes:
+// on macOS 27 JavaScript for Automation finds no init methods on what
+// NSAttributedString's alloc returns, and the throw ended the whole bee.
+function styled(text, attrs) {
+  const out = $.NSMutableAttributedString.new;
+  out.mutableString.setString(text);
+  out.setAttributesRange(attrs, $.NSMakeRange(0, out.length));
+  return out;
+}
+
 function render() {
   const key = JSON.stringify([view, dark()]);
   if (key === shown) return;
@@ -822,7 +864,7 @@ function render() {
   if (view.label) {
     const font = $.NSFont.monospacedDigitSystemFontOfSizeWeight(12, 0.23);
     const attrs = $.NSDictionary.dictionaryWithObjectsForKeys($([font, C(TONE[view.state] || TONE.off)]), $([$.NSFontAttributeName, $.NSForegroundColorAttributeName]));
-    button.setAttributedTitle($.NSAttributedString.alloc.initWithStringAttributes(' ' + view.label, attrs));
+    button.setAttributedTitle(styled(' ' + view.label, attrs));
   } else {
     button.setTitle('');
   }

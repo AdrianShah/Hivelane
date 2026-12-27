@@ -13,6 +13,7 @@
  * The decision logic (noticeFor) is pure and unit tested
  * (tests/unit/notifications.test.ts).
  */
+import { isMine } from './dashboard/identity.ts';
 import type { FeedEvent } from './types';
 
 /** Room codes as relayUrl.ts normalizes them (kept local so node can import this file). */
@@ -29,7 +30,7 @@ export interface NotificationPrefs {
   enabled: boolean;
   /** Which edit blocks notify: everyone's, ones involving `myName`, or none. */
   blocks: BlockScope;
-  /** The display name `hivelane up` uses (as the relay shows it). */
+  /** The display name `hivelane up` uses (as the relay shows it). Also who the recap is for (useMyName.ts). */
   myName: string;
   /** Conflict alerts (overlapping or related edits). */
   conflicts: boolean;
@@ -69,6 +70,15 @@ export function parsePrefs(raw: string | null): NotificationPrefs {
 }
 
 const cache = new Map<string, NotificationPrefs>();
+const listeners = new Set<() => void>();
+
+/** Hear about every saved preference; returns the unsubscribe. */
+export function subscribePrefs(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
 
 export function loadPrefs(roomId: string): NotificationPrefs {
   const key = prefsKey(roomId);
@@ -93,6 +103,7 @@ export function savePrefs(roomId: string, prefs: NotificationPrefs): void {
   } catch {
     // Not remembered across reloads; still used in this tab.
   }
+  for (const listener of listeners) listener();
 }
 
 export type PermissionState = NotificationPermission | 'unsupported';
@@ -131,8 +142,8 @@ export function noticeFor(
     if (prefs.blocks === 'off') return null;
     const me = relayName(prefs.myName);
     const involved = [event.user_id, ...(event.others ?? [])];
-    if (prefs.blocks === 'me' && (!me || !involved.includes(me))) return null;
-    const mine = me !== '' && event.user_id === me;
+    if (prefs.blocks === 'me' && !involved.some((id) => isMine(id, me))) return null;
+    const mine = isMine(event.user_id, me);
     const holders = (event.others ?? []).join(', ');
     return {
       title: mine ? 'Your agent was blocked' : `${event.user_id}'s agent was blocked`,

@@ -40,6 +40,9 @@ import { lastDecisionFor } from './dashboard/sessionLog';
 import { applyTaskEvent, areasIgnored, claimedBy, laneProgress, taskRefusal } from './dashboard/taskReducer';
 import { applyNegotiationEvent, threadActivity } from './dashboard/negotiationReducer';
 import { applyBriefEvent } from './dashboard/briefReducer';
+import { mainNames } from './dashboard/identity';
+import { useAwayRecap } from './dashboard/useAwayRecap';
+import { useMyName } from './dashboard/useMyName';
 import { useDashboardState, viewFromParam } from './dashboard/useDashboardState';
 import { useThemePref } from './dashboard/useTheme';
 import { readViewParam } from './dashboard/useUrlState';
@@ -339,6 +342,13 @@ export default function App() {
   });
   // useReducer's dispatch: stable, so the connection effect never reconnects for it.
   const recordFeedEvent = dash.recordEvent;
+  const [me, setMe] = useMyName(roomId);
+  const { away, awayHistory, dismissRecap } = useAwayRecap({
+    roomId,
+    connected: status === 'connected',
+    historyHours: roomSettings ? (roomSettings.history_hours ?? 0) : null,
+    socketRef: wsRef,
+  });
 
   const addActivity = useCallback((kind: ActivityItem['kind'], text: string, timestamp: number) => {
     setActivity((prev) =>
@@ -941,7 +951,7 @@ export default function App() {
             break;
 
           case 'history_chunk':
-            // Room history for the replay view, decoded like live frames.
+            // Room history for the replay view or the recap, decoded like live frames.
             void publishHistoryChunk(msg, (item) => e2e.decode(item));
             break;
 
@@ -1165,10 +1175,7 @@ export default function App() {
   }, [tasks]);
   // Who a dashboard's task can be suggested for: each person's main name
   // (agent lanes are "<person>-<agent>").
-  const taskPeople = useMemo(() => {
-    const ids = Object.keys(users);
-    return ids.filter((id) => !ids.some((other) => other !== id && id.startsWith(`${other}-`))).sort();
-  }, [users]);
+  const taskPeople = useMemo(() => mainNames(Object.keys(users)), [users]);
   const laneDerived = useMemo(
     () => Object.fromEntries(displayUserIds.map((id) => [id, deriveLane(dash.log, id, users[id], laneNow)])),
     [dash.log, users, displayUserIds, laneNow],
@@ -1291,6 +1298,8 @@ export default function App() {
     vote: sendVote,
     retryJoin: () => setJoinAttempt((n) => n + 1),
     refreshMergeOrder: () => askMergeOrder.current(0),
+    dismissRecap,
+    setMe,
   };
 
   const model: V3Model = {
@@ -1301,6 +1310,7 @@ export default function App() {
     rttMs,
     rttHistory,
     isOwner,
+    me,
     settings: roomSettings,
     requireApproval,
     shareUrl,
@@ -1314,6 +1324,8 @@ export default function App() {
     log: dash.log,
     stats: dash.stats,
     prevention: dash.prevention,
+    away,
+    awayHistory,
     exploration: explorationTotals(explorationCounters),
     feedback,
     votes: myVotes,
