@@ -11,6 +11,7 @@ import type { ConflictAlert, FeedEvent } from '../types';
 import { eventTime, sortEvents } from '../replay.ts';
 import { hasSafeKeys } from '../safeKey.ts';
 import { baseName, names, plural } from './headline.ts';
+import { isMine } from './identity.ts';
 import type { LastSeen } from './lastSeen.ts';
 import { normPath } from './paths.ts';
 import {
@@ -152,11 +153,12 @@ export function reduceAway(state: AwayState, action: AwayAction): AwayState {
 }
 
 /**
- * Ask for this much history from before the absence. The relay does not say
- * how far back its history goes, but it only ever drops the oldest: one event
- * from before the absence proves that nothing after it is missing.
+ * Ask for this much history from before the absence. It holds the files you
+ * edited before you left, and it shows how far back the history goes, which
+ * the relay does not say: only the oldest is ever dropped, so one event from
+ * before the absence proves that nothing after it is missing.
  */
-export const HISTORY_LEAD_SECONDS = 30 * 60;
+export const HISTORY_LEAD_SECONDS = 4 * 3600;
 
 /**
  * Events stamped as they are broadcast. Others can carry an older time
@@ -228,6 +230,8 @@ export interface RecapCollision {
   kind: TimelineKind;
   /** Decisions: the person held or warned. Conflicts: everyone involved. */
   users: string[];
+  /** Decisions: the people whose work caused it. */
+  others: string[];
   file_path: string;
   count: number;
   /** Latest sighting while away. */
@@ -251,13 +255,30 @@ export interface RecapPlan {
   files: string[];
 }
 
+/** Something that touches your own work. */
+export interface RecapForYou {
+  key: string;
+  kind: TimelineKind | 'change' | 'plan';
+  text: string;
+  /** Still held, or still overlapping, right now. */
+  active: boolean;
+  /** How to say so, "" when `text` already does. */
+  still: string;
+  /** Full paths. */
+  files: string[];
+  /** Null for a plan, which is not an event to date. */
+  timestamp: number | null;
+}
+
 export interface Recap {
   edits: number;
   files: number;
   held: number;
   overlaps: number;
   warned: number;
-  /** Still active first, then holds, overlaps and warnings, newest first. */
+  /** What touches your work, most pressing first; null when we do not know who you are. */
+  forYou: RecapForYou[] | null;
+  /** The others. Still active first, then holds, overlaps and warnings, newest first. */
   collisions: RecapCollision[];
   /** Most edits first. */
   people: RecapPerson[];
@@ -273,6 +294,10 @@ export interface RecapContext {
   conflicts: Pick<ConflictAlert, 'users' | 'file_path'>[];
   /** Everyone's latest intent, for those who stated it before the log begins. */
   intents: SessionLog['intents'];
+  /** Your name in the room; "" when unknown. */
+  me: string;
+  /** Files you have unpushed changes in. */
+  unpushed: string[];
   nowSeconds: number;
 }
 
@@ -295,10 +320,12 @@ function collisionsIn(entries: TimelineEntry[], { held, conflicts }: RecapContex
         ? livePairs.has(pair)
         : entry.kind === 'block' && heldIds.has(entry.decision?.decision_id ?? '');
     const prior = groups.get(key);
+    const others = entry.kind === 'conflict' ? [] : entry.users.slice(1);
     groups.set(key, {
       key,
       kind: entry.kind,
       users,
+      others: [...new Set([...(prior?.others ?? []), ...others])],
       file_path: entry.file_path,
       count: (prior?.count ?? 0) + 1,
       timestamp: Math.max(prior?.timestamp ?? 0, entry.lastSeen),
@@ -311,6 +338,93 @@ function collisionsIn(entries: TimelineEntry[], { held, conflicts }: RecapContex
       KIND_ORDER[a.kind] - KIND_ORDER[b.kind] ||
       b.timestamp - a.timestamp,
   );
+}
+
+/**
+ * Lower is more pressing. What is not over comes first. Someone else's hold
+ * that is over comes late: it kept their edit out of your way.
+ */
+const RANK = { active: 0, unpushed: 1, change: 2, yourHold: 3, conflict: 4, warn: 5, plan: 6, theirHold: 7 };
+
+function collisionRank(c: RecapCollision, me: string): number {
+  if (c.active) return RANK.active;
+  if (c.kind !== 'block') return RANK[c.kind];
+  return isMine(c.users[0], me) ? RANK.yourHold : RANK.theirHold;
+}
+
+function affects(c: RecapCollision, me: string): boolean {
+  return [...c.users, ...c.others].some((id) => isMine(id, me));
+}
+
+function forYou(
+  log: SessionLog,
+  { from, to }: AwayWindow,
+  { me, unpushed }: RecapContext,
+  collisions: RecapCollision[],
+  plans: RecapPlan[],
+): RecapForYou[] {
+  const pending = new Set(unpushed.map(normPath));
+  /** File -> when you first edited it, as far back as the log goes. */
+  const edited = new Map<string, number>();
+  for (const touch of log.touches) {
+    if (isMine(touch.user_id, me) && !edited.has(touch.file_path)) edited.set(touch.file_path, touch.timestamp);
+  }
+  // A collision over a file already says that the other person was in it. Not
+  // so a hold that is over: they may have made the edit since.
+  const told = new Set(
+    collisions.filter((c) => c.active || c.kind !== 'block').flatMap((c) => [...c.users, ...c.others].map((user) => JSON.stringify([user, c.file_path]))),
+  );
+
+  const changes = new Map<string, { user: string; pending: boolean; files: Set<string>; timestamp: number }>();
+  for (let i = log.touches.length - 1; i >= 0 && log.touches[i].timestamp >= from; i -= 1) {
+    const { user_id: user, file_path: file, timestamp } = log.touches[i];
+    if (timestamp > to || isMine(user, me) || told.has(JSON.stringify([user, file]))) continue;
+    const isPending = pending.has(file);
+    if (!isPending && !((edited.get(file) ?? Number.POSITIVE_INFINITY) < timestamp)) continue;
+    const key = JSON.stringify([user, isPending]);
+    const change = changes.get(key) ?? { user, pending: isPending, files: new Set<string>(), timestamp };
+    change.files.add(file);
+    changes.set(key, change);
+  }
+
+  const items: (RecapForYou & { rank: number })[] = [
+    ...collisions.map((c) => ({
+      key: c.key,
+      kind: c.kind,
+      text: yourCollisionText(c, me),
+      active: c.active,
+      still: stillText(c, me),
+      files: [c.file_path],
+      timestamp: c.timestamp,
+      rank: collisionRank(c, me),
+    })),
+    ...[...changes.entries()].map(([key, c]) => ({
+      key: `change|${key}`,
+      kind: 'change' as const,
+      text: `${c.user} changed ${fileList([...c.files])}, ${c.pending ? 'where you have unpushed changes' : 'which you edited earlier'}`,
+      active: false,
+      still: '',
+      files: [...c.files],
+      timestamp: c.timestamp,
+      rank: c.pending ? RANK.unpushed : RANK.change,
+    })),
+    ...plans.map((p) => {
+      const files = p.files.filter((file) => pending.has(file) || edited.has(file));
+      return {
+        key: `plan|${p.user_id}`,
+        kind: 'plan' as const,
+        text: `${p.user_id} plans to change ${fileList(files)}, which you worked on`,
+        active: false,
+        still: '',
+        files,
+        timestamp: null,
+        rank: RANK.plan,
+      };
+    }).filter((p) => p.files.length > 0),
+  ];
+  return items
+    .sort((a, b) => a.rank - b.rank || (b.timestamp ?? 0) - (a.timestamp ?? 0))
+    .map(({ key, kind, text, active, still, files, timestamp }) => ({ key, kind, text, active, still, files, timestamp }));
 }
 
 /** What happened between `away.from` and `away.to`, or null when nothing did. */
@@ -351,6 +465,19 @@ export function buildRecap(log: SessionLog, away: AwayWindow, context: RecapCont
 
   if (edits === 0 && entries.length === 0 && plans.length === 0) return null;
 
+  const collisions = collisionsIn(entries, context);
+  const { me } = context;
+  const yours = me
+    ? forYou(
+        log,
+        away,
+        context,
+        collisions.filter((c) => affects(c, me)),
+        plans.filter((p) => !isMine(p.user_id, me)),
+      )
+    : null;
+  const told = new Set(yours?.map((item) => item.key));
+
   // At its cap the log drops the oldest first, which may reach into the window.
   const { touches, timeline } = log;
   const overflowed =
@@ -363,11 +490,12 @@ export function buildRecap(log: SessionLog, away: AwayWindow, context: RecapCont
     held: count('block'),
     overlaps: count('conflict'),
     warned: count('warn'),
-    collisions: collisionsIn(entries, context),
+    forYou: yours,
+    collisions: collisions.filter((c) => !told.has(c.key)),
     people: [...byPerson.entries()]
       .map(([user_id, p]) => ({ user_id, edits: p.edits, files: [...p.files], intent: p.intent }))
       .sort((a, b) => b.edits - a.edits || a.user_id.localeCompare(b.user_id)),
-    plans,
+    plans: plans.filter((p) => !told.has(`plan|${p.user_id}`)),
     partial: away.partial || overflowed,
   };
 }
@@ -399,17 +527,50 @@ export function recapSummary(recap: Recap): string {
   return parts.join(' ') || `${plural(recap.plans.length, 'new plan')}.`;
 }
 
+function timesText(count: number): string {
+  return count === 1 ? '' : count === 2 ? ' twice' : ` ${count} times`;
+}
+
+/** What to add for a collision that is not over. */
+export function stillText(c: RecapCollision, me = ''): string {
+  if (!c.active) return '';
+  if (c.kind === 'conflict') return 'still overlapping';
+  // "sam is waiting for your edit" says it already.
+  return !me || isMine(c.users[0], me) ? 'still held' : '';
+}
+
+/** A collision that involves you, told from your side. */
+function yourCollisionText(c: RecapCollision, me: string): string {
+  const file = baseName(c.file_path);
+  const times = timesText(c.count);
+  if (c.kind === 'conflict') {
+    const others = c.users.filter((id) => !isMine(id, me));
+    return others.length === 0
+      ? `Your agents ${names(c.users)} overlapped${times} on ${file}`
+      : `${names(['You', ...others])} overlapped${times} on ${file}`;
+  }
+  const [user] = c.users;
+  if (isMine(user, me)) {
+    return c.kind === 'block'
+      ? `Your edit to ${file} was held${times}${c.others.length > 0 ? ` by ${names(c.others)}` : ''}`
+      : `You were warned${times} about ${file}`;
+  }
+  if (c.kind === 'warn') return `${user} was warned${times} about ${file}, which you were working on`;
+  return c.active ? `${user} is waiting for your edit to ${file}` : `${user} was held${times} by your edit to ${file}`;
+}
+
 export function collisionText(c: RecapCollision): string {
   const file = baseName(c.file_path);
-  const times = c.count === 1 ? '' : c.count === 2 ? ' twice' : ` ${c.count} times`;
+  const times = timesText(c.count);
   if (c.kind === 'conflict') return `${names(c.users)} overlapped${times} on ${file}`;
   return c.kind === 'block'
     ? `${c.users[0]} was held${times} on ${file}`
     : `${c.users[0]} was warned${times} about ${file}`;
 }
 
-export function personText(p: RecapPerson): string {
-  return `${p.user_id} made ${plural(p.edits, 'edit')} in ${fileList(p.files)}`;
+export function personText(p: RecapPerson, me = ''): string {
+  const who = p.user_id === me ? 'You' : isMine(p.user_id, me) ? `You (${p.user_id})` : p.user_id;
+  return `${who} made ${plural(p.edits, 'edit')} in ${fileList(p.files)}`;
 }
 
 export function planText(p: RecapPlan): string {

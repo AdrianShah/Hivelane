@@ -116,6 +116,8 @@ export interface V3Actions {
   /** Ask the relay for a fresh merge order now. */
   refreshMergeOrder: () => void;
   dismissRecap: () => void;
+  /** Say which name in the room is yours; "" for none. */
+  setMe: (name: string) => void;
 }
 
 export interface V3Model {
@@ -127,6 +129,8 @@ export interface V3Model {
   rttMs: number | null;
   rttHistory: number[];
   isOwner: boolean;
+  /** Your own name in the room, as you told this browser; "" when unknown. */
+  me: string;
   settings: RoomSettingsUpdate | null;
   requireApproval: boolean | null;
   /** The link to send teammates: the invite link when this tab knows the

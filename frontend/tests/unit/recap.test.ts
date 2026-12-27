@@ -42,7 +42,7 @@ const away = (...actions: AwayAction[]) => actions.reduce(reduceAway, NOT_AWAY);
 
 const log = (...actions: SessionLogAction[]) => actions.reduce(reduceSessionLog, createSessionLog());
 const WINDOW: AwayWindow = { from: 1000, to: 2000, partial: false, closed: false };
-const NOW: RecapContext = { held: [], conflicts: [], intents: {}, nowSeconds: 2000 };
+const NOW: RecapContext = { held: [], conflicts: [], intents: {}, me: '', unpushed: [], nowSeconds: 2000 };
 
 test('an absence of a minute or more is recapped, a shorter one is not', () => {
   assert.deepEqual(away(hide(1000), show(1060)).window, { from: 1000, to: 1060, partial: false, closed: false });
@@ -306,4 +306,101 @@ test('wording', () => {
   const recap = buildRecap(log(activity('ada', 1500, ['a.ts'])), WINDOW, NOW);
   assert.ok(recap);
   assert.equal(recapSummary(recap), '1 agent made 1 edit in 1 file. Nothing collided.');
+});
+
+// --- what affects you -------------------------------------------------------
+
+const recapFor = (me: string, actions: SessionLogAction[], context: Partial<RecapContext> = {}) => {
+  const recap = buildRecap(log(...actions), WINDOW, { ...NOW, me, ...context });
+  assert.ok(recap);
+  return recap;
+};
+const yours = (...args: Parameters<typeof recapFor>) => recapFor(...args).forYou?.map((item) => item.text);
+
+test('without a name nothing is singled out', () => {
+  const recap = recapFor('', [activity('lin', 1100, ['a.py']), decision('sam', 1200, 'a.py', 'block')]);
+  assert.equal(recap.forYou, null);
+  assert.equal(recap.collisions.length, 1);
+});
+
+test('someone changed a file you edited before them, not after', () => {
+  const mine = activity('ada', 500, ['src/room.py']);
+  const theirs = activity('lin', 1100, ['src/room.py', 'src/other.py']);
+  assert.deepEqual(yours('ada', [mine, theirs]), ['lin changed room.py, which you edited earlier']);
+  assert.deepEqual(yours('ada', [theirs, activity('ada', 1200, ['src/room.py'])]), []);
+  // Your own second agent is not someone else.
+  assert.deepEqual(yours('ada', [mine, activity('ada-codex', 1100, ['src/room.py'])]), []);
+});
+
+test('unpushed changes count even when the log does not show the edit', () => {
+  const recap = recapFor('ada', [activity('lin', 1100, ['src/room.py'])], { unpushed: ['src/room.py'] });
+  assert.deepEqual(recap.forYou?.map((item) => item.text), ['lin changed room.py, where you have unpushed changes']);
+});
+
+test('holds are told from your side', () => {
+  const waiting = decision('sam', 1100, 'login.ts', 'block');
+  assert.deepEqual(yours('ada', [waiting]), ['sam was held by your edit to login.ts']);
+  const live = recapFor('ada', [waiting], { held: [waiting] });
+  assert.deepEqual(live.forYou?.map(({ text, active, still }) => [text, active, still]), [
+    ['sam is waiting for your edit to login.ts', true, ''],
+  ]);
+  const held = decision('ada-codex', 1100, 'login.ts', 'block', { others: ['lin'] });
+  const mine = recapFor('ada', [held], { held: [held] });
+  assert.deepEqual(mine.forYou?.map(({ text, active, still }) => [text, active, still]), [
+    ['Your edit to login.ts was held by lin', true, 'still held'],
+  ]);
+});
+
+test('an edit made after a hold is news, the finished hold hardly is', () => {
+  const mine = activity('ada', 500, ['room.py', 'b.py']);
+  const events = [
+    mine,
+    decision('lin', 1100, 'room.py', 'block'),
+    activity('lin', 1200, ['room.py']),
+    decision('ada', 1300, 'z.py', 'block', { others: ['raj'] }),
+    plan('raj', 1400, ['b.py'], 3000),
+  ];
+  assert.deepEqual(yours('ada', events), [
+    'lin changed room.py, which you edited earlier',
+    'Your edit to z.py was held by raj',
+    'raj plans to change b.py, which you worked on',
+    'lin was held by your edit to room.py',
+  ]);
+});
+
+test('overlaps name the others, or both of your agents', () => {
+  assert.deepEqual(yours('ada', [conflict(['ada', 'sam'], 1100, 'a.py')]), ['You and sam overlapped on a.py']);
+  assert.deepEqual(yours('ada', [conflict(['ada', 'ada-codex'], 1100, 'a.py')]), [
+    'Your agents ada and ada-codex overlapped on a.py',
+  ]);
+});
+
+test('what affects you is told once, most pressing first', () => {
+  const held = decision('sam', 1100, 'login.ts', 'block');
+  const recap = recapFor(
+    'ada',
+    [
+      activity('ada', 500, ['login.ts', 'room.py']),
+      activity('sam', 1050, ['login.ts']),
+      held,
+      activity('lin', 1300, ['room.py']),
+      conflict(['lin', 'raj'], 1400, 'b.py'),
+      plan('raj', 1500, ['room.py', 'z.py']),
+    ],
+    { held: [held] },
+  );
+  assert.deepEqual(recap.forYou?.map((item) => item.text), [
+    'sam is waiting for your edit to login.ts',
+    'lin changed room.py, which you edited earlier',
+    'raj plans to change room.py, which you worked on',
+  ]);
+  assert.deepEqual(recap.collisions.map(collisionText), ['lin and raj overlapped on b.py']);
+  assert.deepEqual(recap.plans, []);
+});
+
+test('your own line says you, and which agent', () => {
+  const person = { user_id: 'ada', edits: 1, files: ['a.py'], intent: null };
+  assert.equal(personText(person, 'ada'), 'You made 1 edit in a.py');
+  assert.equal(personText({ ...person, user_id: 'ada-codex' }, 'ada'), 'You (ada-codex) made 1 edit in a.py');
+  assert.equal(personText(person, 'lin'), 'ada made 1 edit in a.py');
 });

@@ -7,13 +7,17 @@ import {
   planText,
   recapSource,
   recapSummary,
+  stillText,
   type AwayWindow,
 } from '../dashboard/recap';
+import { isMine } from '../dashboard/identity';
 import { relativeTime } from '../dashboard/people';
 import { formatDuration } from '../dashboard/stats';
+import MePicker from './MePicker';
 import type { V3Model } from './model';
 
 /** Lines shown per group; the timeline and the feed have the rest. */
+const MAX_FOR_YOU = 5;
 const MAX_COLLISIONS = 3;
 const MAX_PEOPLE = 4;
 const MAX_PLANS = 2;
@@ -43,20 +47,25 @@ function More({ count, of }: { count: number; of: string }) {
 
 /**
  * What the room did while this tab was in the background or closed
- * (dashboard/recap.ts): what still needs someone first, then who did what.
+ * (dashboard/recap.ts): what touches your own work first, once it knows who
+ * you are, then what still needs someone, then who did what.
  * Stays until dismissed or replaced by the next absence; not shown when
  * nothing happened, or when a closed tab's room keeps no history.
  */
 export default function RecapCard({ model }: { model: V3Model }) {
-  const { away, awayHistory, log, held, conflicts, laneNow, actions } = model;
+  const { away, awayHistory, log, held, conflicts, me, lanes, laneNow, actions } = model;
+  const unpushed = useMemo(
+    () => lanes.filter((lane) => isMine(lane.id, me)).flatMap((lane) => lane.pendingFiles.map((file) => file.path)),
+    [lanes, me],
+  );
   const recap = useMemo(() => {
     const source = away && recapSource(away, log, awayHistory);
     if (!source) return null;
-    const context = { held, conflicts, intents: log.intents, nowSeconds: laneNow };
+    const context = { held, conflicts, intents: log.intents, me, unpushed, nowSeconds: laneNow };
     return buildRecap(source.log, { ...away, partial: source.partial }, context);
-  }, [away, awayHistory, log, held, conflicts, laneNow]);
+  }, [away, awayHistory, log, held, conflicts, me, unpushed, laneNow]);
   if (!away || !recap) return null;
-  const { collisions, people, plans } = recap;
+  const { forYou, collisions, people, plans } = recap;
   return (
     <section className="v3-section" aria-labelledby="recap-title" data-testid="away-recap">
       <div className="v3-section__head">
@@ -73,13 +82,38 @@ export default function RecapCard({ model }: { model: V3Model }) {
         </button>
       </div>
       <p className="v3-recap__summary">{recapSummary(recap)}</p>
+      {forYou ? (
+        <div className="v3-recap__you" data-testid="recap-for-you">
+          <p className="v3-label">Affects you</p>
+          {forYou.length === 0 ? (
+            <p className="v3-recap__none">Nothing here touched your work.</p>
+          ) : (
+            <ul className="v3-feed">
+              {forYou.slice(0, MAX_FOR_YOU).map((item) => (
+                <li key={item.key}>
+                  <span
+                    className={`v3-dot ${item.kind === 'block' ? 'is-block' : item.kind === 'plan' ? 'is-wait' : 'is-warn'}`}
+                  />
+                  <div>
+                    <span title={item.files.join('\n')}>{item.text}</span>
+                    {item.still ? <strong> · {item.still}</strong> : null}
+                    {item.timestamp == null ? null : <time>{relativeTime(item.timestamp, model.nowSeconds)}</time>}
+                  </div>
+                </li>
+              ))}
+              <More count={forYou.length - MAX_FOR_YOU} of="update" />
+            </ul>
+          )}
+        </div>
+      ) : null}
+      {forYou && collisions.length + people.length + plans.length > 0 ? <p className="v3-label">Everyone</p> : null}
       <ul className="v3-feed">
         {collisions.slice(0, MAX_COLLISIONS).map((c) => (
           <li key={c.key}>
             <span className={`v3-dot ${c.kind === 'block' ? 'is-block' : 'is-warn'}`} />
             <div>
               <span title={c.file_path}>{collisionText(c)}</span>
-              {c.active ? <strong> · {c.kind === 'block' ? 'still held' : 'still overlapping'}</strong> : null}
+              {c.active ? <strong> · {stillText(c)}</strong> : null}
               <time>{relativeTime(c.timestamp, model.nowSeconds)}</time>
             </div>
           </li>
@@ -89,7 +123,7 @@ export default function RecapCard({ model }: { model: V3Model }) {
           <li key={`person|${p.user_id}`}>
             <span className="v3-dot is-live" />
             <div>
-              <span title={p.files.join('\n')}>{personText(p)}</span>
+              <span title={p.files.join('\n')}>{personText(p, me)}</span>
               {p.intent ? <span className="v3-recap__note">{p.intent}</span> : null}
             </div>
           </li>
@@ -112,7 +146,7 @@ export default function RecapCard({ model }: { model: V3Model }) {
         </p>
       ) : null}
       <div className="v3-actions v3-recap__actions">
-        {collisions.some((c) => c.active) ? (
+        {collisions.some((c) => c.active) || forYou?.some((item) => item.active) ? (
           <button
             type="button"
             className="v3-btn v3-btn--secondary v3-btn--sm"
@@ -124,6 +158,11 @@ export default function RecapCard({ model }: { model: V3Model }) {
         <button type="button" className="v3-btn v3-btn--ghost v3-btn--sm" onClick={() => actions.navigate('timeline')}>
           Timeline <Icon name="arrow" size={13} />
         </button>
+        {me ? null : (
+          <label className="v3-label v3-recap__who">
+            See what affects you: <MePicker model={model} also={people.map((p) => p.user_id)} />
+          </label>
+        )}
       </div>
     </section>
   );

@@ -60,6 +60,7 @@ test('only me: blocks I asked for or caused, matched like relay names', () => {
   assert.ok(noticeFor(block('ada', ['sam']), me, 'R'), 'my edit held someone up');
   const mine = noticeFor(block('sam', ['ada']), me, 'R');
   assert.equal(mine?.title, 'Your agent was blocked');
+  assert.equal(noticeFor(block('sam-codex', ['ada']), me, 'R')?.title, 'Your agent was blocked', 'my second agent');
   assert.equal(noticeFor(block('sam', []), { ...me, myName: '' }, 'R'), null);
   assert.equal(noticeFor(block('sam', []), { ...ON, blocks: 'off' }, 'R'), null);
 });
