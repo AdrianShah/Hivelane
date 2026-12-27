@@ -9,6 +9,7 @@ import type { FeedbackMap, Vote } from '../detection';
 import type { LaneDerived } from '../dashboard/laneFacts';
 import type { LaneState } from '../dashboard/laneState';
 import type { PreventionSummary } from '../dashboard/prevented';
+import type { AwayWindow, RecapHistory } from '../dashboard/recap';
 import type { SessionLog } from '../dashboard/sessionLog';
 import type { PlanControl } from '../dashboard/usePlanControl';
 import type { RoomStats } from '../dashboard/stats';
@@ -115,6 +116,9 @@ export interface V3Actions {
   retryJoin: () => void;
   /** Ask the relay for a fresh merge order now. */
   refreshMergeOrder: () => void;
+  dismissRecap: () => void;
+  /** Say which name in the room is yours; "" for none. */
+  setMe: (name: string) => void;
 }
 
 export interface V3Model {
@@ -126,6 +130,8 @@ export interface V3Model {
   rttMs: number | null;
   rttHistory: number[];
   isOwner: boolean;
+  /** Your own name in the room, as you told this browser; "" when unknown. */
+  me: string;
   settings: RoomSettingsUpdate | null;
   requireApproval: boolean | null;
   /** The link to send teammates: the invite link when this tab knows the
@@ -142,6 +148,10 @@ export interface V3Model {
   log: SessionLog;
   stats: RoomStats;
   prevention: PreventionSummary;
+  /** The latest stretch this tab spent in the background or closed, until dismissed. */
+  away: AwayWindow | null;
+  /** The relay's history for it, when this tab missed some; null until it arrives. */
+  awayHistory: RecapHistory | null;
   /** Shared exploration memory: re-reads avoided, summed over members. */
   exploration: ExplorationTotals;
   feedback: FeedbackMap;

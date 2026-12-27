@@ -23,7 +23,7 @@ export interface Headline {
   tone: HeadlineTone;
 }
 
-function plural(n: number, one: string, many = `${one}s`): string {
+export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
@@ -33,7 +33,7 @@ export function baseName(path: string): string {
   return parts[parts.length - 1] ?? path;
 }
 
-function names(users: string[]): string {
+export function names(users: string[]): string {
   if (users.length <= 1) return users[0] ?? 'Someone';
   if (users.length === 2) return `${users[0]} and ${users[1]}`;
   return `${users.slice(0, -1).join(', ')} and ${users[users.length - 1]}`;

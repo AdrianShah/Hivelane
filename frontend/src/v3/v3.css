@@ -1822,6 +1822,9 @@
 
 .v3-start {
   display: grid;
+  /* An auto column grows to its widest unbreakable child (the join command),
+     past max-width, and pushes the whole page off centre. */
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: 18px;
   max-width: 720px;
@@ -1980,6 +1983,7 @@
 .v3-invite__panel {
   width: 100%;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   margin-top: 8px;
   padding: 16px 18px;
@@ -2025,4 +2029,55 @@
 }
 .v3-merge-order .v3-feed {
   margin-top: 10px;
+}
+
+/* "While you were away" card (RecapCard.tsx). */
+.v3-recap__since {
+  margin-left: 6px;
+}
+.v3-recap__summary {
+  margin: 0 0 6px;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.v3-recap__note {
+  display: block;
+  color: var(--v3-ink-2);
+  overflow-wrap: anywhere;
+}
+.v3-recap__partial {
+  margin-top: 6px;
+}
+.v3-recap__actions {
+  margin-top: 12px;
+}
+.v3-recap__you {
+  margin: 12px 0 14px;
+  padding: 12px 14px 4px;
+  border-radius: 10px;
+  background: var(--v3-sheet-sunk);
+  box-shadow: 0 0 0 1px var(--v3-hairline) inset;
+}
+.v3-recap__none {
+  margin: 6px 0 10px;
+  font-size: 12.5px;
+  color: var(--v3-ink-2);
+}
+.v3-recap__who {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* "Which one is you?" (MePicker.tsx). */
+.v3-me {
+  appearance: auto;
+  max-width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--v3-hairline);
+  border-radius: 8px;
+  background: var(--v3-sheet);
+  color: var(--v3-ink);
+  font: inherit;
+  font-size: 12.5px;
 }
