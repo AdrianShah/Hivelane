@@ -20,6 +20,7 @@ import type {
   FeedEvent,
   FileChange,
   HistoryChunk,
+  HistoryRequest,
   PlanUpdate,
   RoomSettingsUpdate,
 } from './types';
@@ -231,7 +232,42 @@ export function spanLabel(seconds: number): string {
   return `${s}s`;
 }
 
-// --- history chunks, from App's socket to the replay view -------------------------------
+// --- history requests, shared by the replay view and the recap ---------------------------
+
+/** The relay answers one history_request per socket per 10 s and drops the rest. */
+export const REQUEST_INTERVAL_MS = 10_000;
+/** No answer this long after asking: the relay probably predates history. */
+export const ANSWER_TIMEOUT_MS = 8_000;
+/**
+ * Module-level, not per view: the budget is the socket's, and whoever asks
+ * next must wait for it or the request is silently lost.
+ */
+let lastRequestAt = Number.NEGATIVE_INFINITY;
+let latestRequest = 0;
+
+/** How long until the relay would answer another request; 0 when it would now. */
+export function historyWaitMs(nowMs = Date.now()): number {
+  return Math.max(0, lastRequestAt + REQUEST_INTERVAL_MS - nowMs);
+}
+
+/** Send a history_request and return its number, for isLatestRequest. */
+export function sendHistoryRequest(ws: Pick<WebSocket, 'send'>, since: number, nowMs = Date.now()): number {
+  lastRequestAt = nowMs;
+  latestRequest += 1;
+  const frame: HistoryRequest = { type: 'history_request', since };
+  ws.send(JSON.stringify(frame));
+  return latestRequest;
+}
+
+/**
+ * Chunks do not say which request they answer, and every listener hears them
+ * all: only the sender of the latest request may take them as its own.
+ */
+export function isLatestRequest(request: number | null): boolean {
+  return request === latestRequest;
+}
+
+// --- history chunks, from App's socket to whoever asked ----------------------------------
 
 export interface DecodedChunk {
   events: FeedEvent[];
@@ -264,7 +300,7 @@ export function publishHistoryChunk(
   return chain;
 }
 
-/** The replay view's subscription; returns the unsubscribe. */
+/** Subscribe to every decoded chunk (see isLatestRequest); returns the unsubscribe. */
 export function onHistoryChunk(listener: ChunkListener): () => void {
   listeners.add(listener);
   return () => {
