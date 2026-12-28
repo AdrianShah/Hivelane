@@ -10,6 +10,11 @@ Hivelane reads the repo's own settings on GitHub and follows them.
 | Has no such rule | The team chooses. Pull requests until it does |
 | Cannot be read, or the answer is unclear | Pull requests |
 
+| The repo is not on GitHub | How work lands |
+|---|---|
+| `origin` is a bare repository in a folder | Direct pushes. There is nowhere to open a pull request |
+| `origin` is on another host, such as GitLab | The team chooses. Pull requests until it does |
+
 Hivelane never pushes, merges or bypasses a rule itself.
 
 ## Choosing direct pushes
@@ -25,6 +30,12 @@ It is the team's setting, so it is read only from the project file; the same
 key in someone's personal config is ignored. It is also only a preference:
 the day the repo starts requiring pull requests or checks on GitHub, those win
 and `landing = "push"` has no effect.
+
+On a host other than GitHub, Hivelane cannot read the rules, so check that the
+shared branch takes direct pushes before you choose them. It cannot see pull or
+merge requests there either: work counts as landed once its commit is on the
+shared branch. After a squash merge, which makes a new commit, say so with
+`hivelane landing mark`.
 
 ## What is read
 
@@ -54,9 +65,11 @@ The answer comes with its reason. The usual ones:
 
 - **`gh` is not installed or not signed in.** Install it and run
   `gh auth login`.
-- **There is no `origin` remote, or it is not on github.com.** That includes
-  GitHub Enterprise Server, other hosts, and SSH host aliases such as
-  `git@github-work:acme/app.git`.
+- **There is no `origin` remote.**
+- **`origin` may be GitHub under another name.** That covers GitHub Enterprise
+  Server and SSH host aliases such as `git@github-work:acme/app.git`.
+- **`origin` is a folder with a checkout in it.** Git refuses pushes to the
+  branch that is open there. A bare repository is fine.
 - **The branch does not exist on GitHub yet.** In a brand-new repo someone has
   to push the first commit before there is a branch to open a pull request
   against.

@@ -346,7 +346,7 @@ export default function App() {
   // useReducer's dispatch: stable, so the connection effect never reconnects for it.
   const recordFeedEvent = dash.recordEvent;
   const [me, setMe] = useMyName(roomId);
-  const { away, awayHistory, dismissRecap } = useAwayRecap({
+  const { recap, pickRecap, dismissRecap } = useAwayRecap({
     roomId,
     connected: status === 'connected',
     historyHours: roomSettings ? (roomSettings.history_hours ?? 0) : null,
@@ -1318,6 +1318,7 @@ export default function App() {
     vote: sendVote,
     retryJoin: () => setJoinAttempt((n) => n + 1),
     refreshMergeOrder: () => askMergeOrder.current(0),
+    pickRecap,
     dismissRecap,
     setMe,
   };
@@ -1344,8 +1345,7 @@ export default function App() {
     log: dash.log,
     stats: dash.stats,
     prevention: dash.prevention,
-    away,
-    awayHistory,
+    recap,
     exploration: explorationTotals(explorationCounters),
     feedback,
     votes: myVotes,

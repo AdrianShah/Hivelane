@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from hivelane import cli, landing, landing_git, mcp_server
+from hivelane import cli, landing, landing_git, landing_rules, mcp_server
 from hivelane.daemon import Daemon, TaskOp
 from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
 from hivelane.tests.test_landing_git import commit, git, make_clone
@@ -470,6 +470,33 @@ def test_a_brand_new_repo_leaves_the_first_push_to_the_person(tmp_path: Path, ru
     text = told(root, after(landing="pr"))
     assert "first commit has to be pushed" in text and "your user's decision" in text
     assert "git switch" not in text
+
+
+def test_a_repo_shared_through_a_folder_lands_by_push(clone: Path) -> None:
+    """hivelane.landing_rules itself: a real bare origin, and no GitHub to ask."""
+    landing_rules.clear_cache()
+    answer = ask(Conn(), clone, op="policy")
+    assert (answer["landing"], answer["mode"], answer["source"], answer["branch"]) == ("push", "push", "folder", "main")
+    # Also for a task that was made to wait for a pull request.
+    text = told(clone, after(landing="pr"))
+    assert "direct pushes to main" in text and "pull request" not in text
+    git(clone, "switch", "-q", "-c", "api-work")
+    fields = {"landing": "pr", "branch": "api-work", "commit": commit(clone, "api/a.py")}
+    policy = landing_rules.read_policy(clone)
+    assert landing.judge(clone, task(**fields), policy).waits_for == "push"
+    git(clone, "push", "-q", "origin", "api-work:main")
+    assert landing.judge(clone, task(**fields), policy).waits_for == ""
+
+
+def test_on_another_host_only_the_commit_counts(clone: Path, rules: Rules) -> None:
+    git(clone, "switch", "-q", "-c", "api-work")
+    fields = {"landing": "pr", "branch": "api-work", "commit": commit(clone, "api/a.py")}
+    rules.source, rules.branch = "elsewhere", ""
+    found = verdict(clone, rules, **fields)
+    assert found.waits_for == "pull_request"
+    assert "on GitHub only" in found.detail and "is on main" in found.detail
+    git(clone, "push", "-q", "origin", "api-work:main")
+    assert verdict(clone, rules, **fields).waits_for == ""
 
 
 # --- POST /landing, the CLI and MCP ----------------------------------------------------------
