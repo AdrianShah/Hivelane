@@ -224,8 +224,13 @@ _UNQUOTED_ASSIGNMENT = re.compile(
 # in free text only. _inline_value() says which values count: a sentence about
 # code also says `token = user.token2` and `make it pass: tests/test_a1.py`.
 _INLINE_SEPARATOR = re.compile(r"(?<![=!<>:])[:=](?![=>:])")
-_INLINE_VALUE = re.compile(r"[ \t]{0,8}(?P<value>[^\s\"'`#]{8,400})")
+_INLINE_MAX = 400
+_INLINE_VALUE = re.compile(r"[ \t]{0,8}(?P<value>[^\s\"'`#]{8,%d})" % _INLINE_MAX)
+_UNSPACED = re.compile(r"[^\s\"'`#]*")
+_DIGIT = re.compile(r"[0-9]")
+_LETTER = re.compile(r"[^\W\d_]")
 _DOTTED_NAME = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+")
+_CALL = re.compile(r"[A-Za-z_][\w.]*\(")
 _FILE_PATH = re.compile(r"[\w.@-]+(?:/[\w.@-]+)+\.[A-Za-z]\w{0,7}(?::\d+)*")
 # KEY=value lines of a .env file: every value is a secret by convention. The
 # value starts with a non-space so `[ \t]*` and the value never compete for
@@ -600,17 +605,20 @@ def _inline_value(value: str) -> str:
     """The part of value to redact, "" when it reads as prose or code. Stricter
     than a line of its own: it takes a letter and a digit."""
     value = value.rstrip(".,;:!?)]}>")
-    if len(value) < 8 or not (any(c.isdigit() for c in value) and any(c.isalpha() for c in value)):
+    if len(value) < 8 or not (_DIGIT.search(value) and _LETTER.search(value)):
         return ""
-    if "(" in value or _DOTTED_NAME.fullmatch(value) or _FILE_PATH.fullmatch(value):
+    if _CALL.match(value) or _DOTTED_NAME.fullmatch(value) or _FILE_PATH.fullmatch(value):
         return ""
     return value if _looks_real(value) else ""
 
 
 def _inline_spans(text: str) -> list[_Span]:
     spans: list[_Span] = []
+    done = 0
     for match in _INLINE_SEPARATOR.finditer(text):
         end = match.start()
+        if end < done:
+            continue  # inside a value already read
         while end > 0 and match.start() - end < 8 and text[end - 1] in " \t":
             end -= 1
         # The name first: most separators have none, and reading a value at
@@ -619,9 +627,20 @@ def _inline_spans(text: str) -> list[_Span]:
         if not is_secret_name(name):
             continue
         found = _INLINE_VALUE.match(text, match.end())
-        value = _inline_value(found.group("value")) if found else ""
-        if found and value:
-            spans.append((found.start("value"), found.start("value") + len(value), 1, "secret"))
+        if not found:
+            continue
+        begin, end = found.span("value")
+        value = _inline_value(found.group("value"))
+        if value:
+            stop = begin + len(value)
+            if end - begin == _INLINE_MAX:  # cut short: take the rest of it too
+                stop = _UNSPACED.match(text, end).end()  # type: ignore[union-attr]
+            spans.append((begin, stop, 1, "secret"))
+            done = stop - 1  # its last character may belong to the next name
+        elif not _DIGIT.search(found.group("value")):
+            # Nothing in it can count, except a value that starts near its end
+            # and goes on after it.
+            done = end - 100
     return spans
 
 

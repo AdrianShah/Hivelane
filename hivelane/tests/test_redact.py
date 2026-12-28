@@ -336,6 +336,12 @@ def test_ordinary_files_are_not_withheld(path: str) -> None:
     ("curl with api_key=9f8a7b6c5d4e3f2a1b0c please", "9f8a7b6c5d4e3f2a1b0c"),
     ("a=1 b=2 url:password=hunter2hunter2", "hunter2hunter2"),
     ("first password=hunter2one1 and token=abcd1234efgh", "abcd1234efgh"),
+    ("password=" + "ab" * 194 + "&password=hunter2hunter2", "ter2"),
+    ("password=" + "ab" * 180 + "&more&password=" + "x" * 30 + "hunter2", "hunter2"),
+    ("password=" + "a1" * 300 + "tail99", "tail99"),
+    ("password=token: hunter2hunter2", "hunter2hunter2"),
+    ("password=abcd1234:token: hunter2hunter2", "hunter2hunter2"),
+    ("open /login?password=hunter2hunter2&next=(home)", "hunter2hunter2"),
 ])
 def test_unquoted_secrets_inside_a_sentence_are_redacted(text: str, secret: str) -> None:
     out = R.text(text)
@@ -387,7 +393,7 @@ def test_pathological_200kb_inputs_stay_fast(unit: str) -> None:
     assert time.perf_counter() - started < 1.0, unit
 
 
-@pytest.mark.parametrize("unit", ["password=", "password=a1", "a=", "token :        ", "x" * 79 + ".token:b2 ", "password: " + "a1" * 200 + " "])
+@pytest.mark.parametrize("unit", ["password=", "password=a1", "a=", "password=a1(", "token :        ", "x" * 79 + ".token:b2 ", "password: " + "a1" * 200 + " "])
 def test_pathological_200kb_free_text_stays_fast(unit: str) -> None:
     text = unit * (200_000 // len(unit))
     started = time.perf_counter()
