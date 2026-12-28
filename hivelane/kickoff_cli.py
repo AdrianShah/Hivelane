@@ -141,6 +141,9 @@ def _landing(wanted: str, post: Post, cwd: str, warnings: list[str]) -> str:
     tasks would wait for a landing nobody watches for."""
     reply = post("/landing", {"cwd": cwd, "op": "policy"})
     rule = reply.get("landing") if reply.get("ok") else None
+    if wanted == "pr" and rule == "push" and reply.get("mode") == "push":
+        warnings.append("this repo has nowhere to open a pull request, so the plan's \"landing\": \"pr\" was not used")
+        return "push"
     if wanted == "pr" or rule == "pr":
         if wanted == "push":
             warnings.append("the repo lands work through pull requests, so the plan's \"landing\": \"push\" was not used")
