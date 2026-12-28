@@ -5,6 +5,7 @@ task list and hivelane.landing_rules (GitHub) are faked."""
 from __future__ import annotations
 
 import asyncio
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -16,7 +17,9 @@ import pytest
 from hivelane import cli, landing, landing_git, mcp_server
 from hivelane.daemon import Daemon, TaskOp
 from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
-from hivelane.tests.test_landing_git import commit, git, make_clone, pytestmark  # noqa: F401  (needs git)
+from hivelane.tests.test_landing_git import commit, git, make_clone
+
+pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
 
 REPO = "repo-1"
 
