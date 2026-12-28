@@ -11,13 +11,16 @@ import type { FeedEvent } from '../types';
 import { loadLastSeen, saveLastSeen } from './lastSeen';
 import {
   HISTORY_LEAD_SECONDS,
+  clipRange,
   foldHistory,
+  rangeWindow,
   reduceAway,
   restoreAway,
   type AwayAction,
   type AwayState,
   type AwayWindow,
   type RecapHistory,
+  type RecapRange,
 } from './recap';
 
 /** How stale "last seen" can be after a crash, and how sleep is noticed. */
@@ -32,17 +35,37 @@ interface Options {
   socketRef: RefObject<WebSocket | null>;
 }
 
+/** What the recap card is about. */
+export interface RecapView {
+  /** There is an absence to recap, whether or not it is the one shown. */
+  hasAway: boolean;
+  /** The range picked by hand; null while the absence is shown. */
+  range: RecapRange | null;
+  /** The stretch of time shown; null when there is none. */
+  window: AwayWindow | null;
+  /** The relay's history for it, once asked for and answered. */
+  history: RecapHistory | null;
+}
+
 interface AwayRecap {
-  away: AwayWindow | null;
-  awayHistory: RecapHistory | null;
+  recap: RecapView;
+  /** Show a stretch of time up to now, or null for the absence again. */
+  pickRecap: (range: RecapRange | null) => void;
   dismissRecap: () => void;
+}
+
+interface PickedRange {
+  range: RecapRange;
+  window: AwayWindow;
+  /** Start of the absence it was picked over: a new absence takes its place. */
+  over: number | null;
 }
 
 /**
  * Tracks when this browser was not showing the room: the tab in the background
  * or closed. Hidden, not merely unfocused: a dashboard on a second monitor is
- * still being watched. When the tab missed some of that time, asks the relay
- * for its history.
+ * still being watched. Also holds a range picked by hand. When the tab missed
+ * some of the time to recap, asks the relay for its history.
  *
  * Lives in App rather than in the card, which is unmounted on other views.
  */
@@ -51,8 +74,22 @@ export function useAwayRecap({ roomId, connected, historyHours, socketRef }: Opt
   const [state, dispatch] = useReducer(reduceAway, null, () =>
     restoreAway(loadLastSeen(roomId), openedAt, document.visibilityState !== 'hidden'),
   );
-  const [history, setHistory] = useState<RecapHistory | null>(null);
-  const away = state.window;
+  /** Newest first: the absence's and a picked range's, to switch between. */
+  const [histories, setHistories] = useState<RecapHistory[]>([]);
+  const [picked, setPicked] = useState<PickedRange | null>(null);
+  const over = state.window?.from ?? null;
+  const current = picked && picked.over === over ? picked : null;
+  const shown = current?.window ?? state.window;
+
+  /** Since when this tab has received everything. */
+  const completeSince = useRef(openedAt);
+  /** Stretches of time already answered on this connection. */
+  const answered = useRef(new Set<string>());
+  useEffect(() => {
+    if (!connected) return;
+    completeSince.current = serverNowSeconds();
+    answered.current.clear();
+  }, [connected]);
 
   // Offline, the screen shows old news: that is not seeing the room.
   const remember = useCallback(
@@ -98,9 +135,15 @@ export function useAwayRecap({ roomId, connected, historyHours, socketRef }: Opt
   // Ask for what this tab missed, and again after a reconnect: the drop may
   // have cut the answer short, and a new room key decodes it afresh.
   useEffect(() => {
-    if (!away?.partial || !connected || historyHours == null) return;
+    if (!shown?.partial || !connected || historyHours == null) return;
+    const key = `${shown.from}|${shown.to}`;
+    if (answered.current.has(key)) return;
+    const giveUp = () => {
+      if (shown === state.window) dispatch({ type: 'no-history', openedAt });
+      else setPicked((prev) => prev && { ...prev, window: clipRange(prev.window, completeSince.current) });
+    };
     if (historyHours <= 0) {
-      dispatch({ type: 'no-history', openedAt });
+      giveUp();
       return;
     }
     let request: number | null = null;
@@ -110,7 +153,7 @@ export function useAwayRecap({ roomId, connected, historyHours, socketRef }: Opt
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         request = null;
-        dispatch({ type: 'no-history', openedAt });
+        giveUp();
       }, ANSWER_TIMEOUT_MS);
     };
     const ask = () => {
@@ -121,7 +164,7 @@ export function useAwayRecap({ roomId, connected, historyHours, socketRef }: Opt
         timer = window.setTimeout(ask, wait + 50);
         return;
       }
-      request = sendHistoryRequest(ws, Math.max(0, away.from - HISTORY_LEAD_SECONDS));
+      request = sendHistoryRequest(ws, Math.max(0, shown.from - HISTORY_LEAD_SECONDS));
       awaitAnswer();
     };
     const unsubscribe = onHistoryChunk((chunk) => {
@@ -133,15 +176,31 @@ export function useAwayRecap({ roomId, connected, historyHours, socketRef }: Opt
       }
       window.clearTimeout(timer);
       request = null;
-      setHistory(foldHistory(events, away));
+      answered.current.add(key);
+      const folded = foldHistory(events, shown);
+      setHistories((prev) => [folded, ...prev.filter((h) => h.from !== folded.from)].slice(0, 2));
     });
     ask();
     return () => {
       window.clearTimeout(timer);
       unsubscribe();
     };
-  }, [away, connected, historyHours, openedAt, socketRef]);
+  }, [shown, state.window, connected, historyHours, openedAt, socketRef]);
 
-  const dismissRecap = useCallback(() => dispatch({ type: 'dismiss' }), []);
-  return { away, awayHistory: history, dismissRecap };
+  const pickRecap = useCallback(
+    (range: RecapRange | null) =>
+      setPicked(range && { range, window: rangeWindow(range, serverNowSeconds(), completeSince.current), over }),
+    [over],
+  );
+  const dismissRecap = useCallback(() => {
+    setPicked(null);
+    dispatch({ type: 'dismiss' });
+  }, []);
+  const recap: RecapView = {
+    hasAway: state.window != null,
+    range: current?.range ?? null,
+    window: shown,
+    history: histories.find((h) => h.from === shown?.from) ?? null,
+  };
+  return { recap, pickRecap, dismissRecap };
 }
