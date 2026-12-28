@@ -193,6 +193,8 @@ def judge(root: Path, task: Mapping[str, Any], policy: Any, *, home: Optional[Pa
         verdict.waits_for = ""
         return verdict
     by_pr = task.get("landing") == "pr" or number or _rules().effective(policy, "push") == "pr"
+    if getattr(policy, "mode", "") == "push":  # nowhere to open one, whatever the task says
+        by_pr = False
     if by_pr and ref:
         return _judge_pr(root, verdict, policy, branch, commit, number, shared)
     verdict.waits_for = "push"
@@ -228,6 +230,11 @@ def _judge_pr(
             verdict.detail = f"its commit is on {shared} itself, not pushed; it needs a branch and a pull request"
         elif getattr(policy, "source", "") == "unknown":
             verdict.detail = "no pull request found, and GitHub could not be read"
+        elif getattr(policy, "source", "") == "elsewhere":
+            verdict.detail = (
+                f"Hivelane sees pull requests on GitHub only; it counts once commit {commit[:10]} is on {shared}, or "
+                "when someone marks it as landed"
+            )
         elif branch and landing_git.contains(root, f"refs/remotes/origin/{branch}", commit):
             verdict.detail = f"{branch} is pushed, but has no open pull request"
         else:

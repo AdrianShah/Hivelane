@@ -54,9 +54,10 @@ class FakeRun:
     """subprocess.run for git and gh, answering from a table and keeping
     every command it was given."""
 
-    def __init__(self, answers: Optional[dict[str, Any]] = None, origin: Any = ORIGIN, pr: Any = None) -> None:
+    def __init__(self, answers: Optional[dict[str, Any]] = None, origin: Any = ORIGIN, pr: Any = None, bare: Any = "false") -> None:
         self.answers = {REPO: SETTINGS, RULES: [], BRANCH: UNPROTECTED, **(answers or {})}
         self.origin = origin
+        self.bare = bare
         self.pr = pr if isinstance(pr, list) else [pr]
         self.commands: list[list[str]] = []
         self.kwargs: list[dict[str, Any]] = []
@@ -68,7 +69,9 @@ class FakeRun:
     def __call__(self, command: list[str], **kwargs: Any) -> Any:
         self.commands.append(command)
         self.kwargs.append(kwargs)
-        if command[0] == "git":
+        if command[0] == "git" and command[-1] == "--is-bare-repository":
+            answer = self.bare
+        elif command[0] == "git":
             answer = self.origin if self.origin is not None else Fail(message="error: No such remote")
         elif command[1] == "api":
             answer = self.answers.get(command[-1], Fail(404, "Not Found"))
@@ -203,9 +206,11 @@ def test_trouble_means_pull_requests_and_says_why(answers: dict[str, Any], words
     ("origin", "words"),
     [
         (None, "no origin"),
-        ("https://gitlab.com/acme/app.git", "not on github.com"),
         ("https://github.com.evil.example/acme/app", "not on github.com"),
-        ("/srv/git/app.git", "not on github.com"),
+        ("https://github.acme.example/acme/app", "not on github.com"),
+        ("git@github-work:acme/app.git", "not on github.com"),
+        ("git@work:acme/app.git", "not on github.com"),
+        ("/srv/git/app.git", "not a bare repository"),
         ("https://github.com/acme", "not a GitHub repository"),
         ("https://github.com/acme/app/extra", "not a GitHub repository"),
         ("https://github.com/--hostname/app", "not a GitHub repository"),
@@ -224,6 +229,40 @@ def test_only_a_plain_github_origin_reaches_gh(origin: Any, words: Optional[str]
         return
     assert (got.mode, got.source) == ("pr", "unknown")
     assert words in got.reason
+    assert run.gh == []
+
+
+@pytest.mark.parametrize("origin", ["/srv/git/app.git", "../app.git", "file:///srv/git/app.git", "C:\\git\\app.git",
+                                    "file:///C:/git/app.git", "./odd:name.git"])
+def test_a_bare_folder_has_no_pull_requests(origin: str) -> None:
+    run = FakeRun(origin=origin, bare="true")
+    got = lr.read_policy("/repo", run=run)
+    assert (got.mode, got.source) == ("push", "folder")
+    assert {lr.effective(got, team) for team in ("push", "pr", "", None)} == {"push"}
+    assert run.gh == []
+
+
+@pytest.mark.parametrize("bare", ["false", "", Fail(message="fatal: detected dubious ownership"), FileNotFoundError("git"),
+                                  subprocess.TimeoutExpired("git", 6)])
+def test_a_folder_that_may_not_take_pushes_means_pull_requests(bare: Any) -> None:
+    got = lr.read_policy("/repo", run=FakeRun(origin="/srv/git/app.git", bare=bare))
+    assert (got.mode, got.source) == ("pr", "unknown")
+
+
+def test_a_relative_folder_is_looked_up_from_the_repo() -> None:
+    run = FakeRun(origin="../app.git", bare="true")
+    lr.read_policy("/work/repo", run=run)
+    assert run.commands[-1][1] == f"--git-dir={Path('/work/repo') / '../app.git'}"
+
+
+@pytest.mark.parametrize("origin", ["https://gitlab.com/acme/app.git", "git@bitbucket.org:acme/app.git",
+                                    "ssh://git@git.acme.example:2222/acme/app.git", "file://server.example/acme/app.git"])
+def test_another_host_leaves_the_choice_to_the_team(origin: str) -> None:
+    run = FakeRun(origin=origin)
+    got = lr.read_policy("/repo", run=run)
+    assert (got.mode, got.source) == ("choose", "elsewhere")
+    assert "not on GitHub" in got.reason
+    assert (lr.effective(got, "push"), lr.effective(got, "")) == ("push", "pr")
     assert run.gh == []
 
 
@@ -336,6 +375,7 @@ def test_gh_is_found_outside_a_login_daemons_path(monkeypatch: pytest.MonkeyPatc
         ("choose", None, "pr"),
         ("choose", "PUSH!", "pr"),
         ("pr", "push", "pr"),
+        ("push", "pr", "push"),
         ("", "push", "pr"),
     ],
 )

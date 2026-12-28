@@ -7,6 +7,11 @@ whenever the settings cannot be read or are unclear the answer is pull
 requests, because a needless pull request costs a click and a push past a rule
 nobody saw cannot be taken back.
 
+A repo that is certainly not on GitHub has no GitHub rule to miss. If its
+origin is a bare repository in a folder there is nothing to open a pull request
+on, so work lands by push. On another host the team's setting decides, since
+Hivelane cannot read that host's rules.
+
 Read with GETs through the user's own `gh` login, so there is no token to
 store and nobody sees more than GitHub already shows them:
 
@@ -34,7 +39,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Optional
-from urllib.parse import quote
+from urllib.parse import quote, unquote, urlsplit
 
 from hivelane.gitinfo import normalize_remote_url
 
@@ -64,6 +69,7 @@ _GH_EXIT_AUTH = 4
 _OWNER_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,99}")
 _REPO_RE = re.compile(r"[A-Za-z0-9._-]{1,100}")
 _BRANCH_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/+@#=,-]{0,254}")
+_DRIVE_RE = re.compile(r"[A-Za-z]:[\\/]")
 _MAX_PR_NUMBER = 2**31 - 1
 
 # Ruleset rules that leave a direct push possible: they limit what a commit
@@ -115,7 +121,8 @@ Run = Callable[..., Any]
 @dataclass(frozen=True)
 class LandingPolicy:
     # "pr": pull requests are required, or it is unclear. "choose": GitHub has
-    # no rule against direct pushes, so the team's setting decides.
+    # no rule against direct pushes, so the team's setting decides. "push":
+    # there is nowhere to open a pull request.
     mode: str
     # One plain sentence for a person or an agent.
     reason: str
@@ -125,7 +132,8 @@ class LandingPolicy:
     # The repo allows auto-merge (False when GitHub does not tell this login).
     auto_merge: bool = False
     # What decided it: "rules" (a ruleset), "protection" (a classic branch
-    # protection), "open" (read, and neither applies) or "unknown".
+    # protection), "open" (read, and neither applies), "folder" (origin is a
+    # bare repository on disk), "elsewhere" (another host) or "unknown".
     source: str = "unknown"
 
 
@@ -136,6 +144,14 @@ class _Unclear(Exception):
         super().__init__(reason)
         self.status = status
         self.detail = detail
+
+
+class _NotGitHub(Exception):
+    """origin is certainly not on GitHub, so there is no GitHub rule to read."""
+
+    def __init__(self, mode: str, source: str, reason: str) -> None:
+        super().__init__(reason)
+        self.answer = (mode, source, reason)
 
 
 # --- cache -------------------------------------------------------------------
@@ -210,13 +226,32 @@ class _Commands:
         url = _text(done.stdout).strip() if done.returncode == 0 else ""
         if not url:
             raise _Unclear("this repo has no origin remote")
+        folder = _folder(url)
+        if folder is not None:
+            if self._is_bare(Path(root) / folder):
+                raise _NotGitHub("push", "folder", "This repo's origin is a folder, so there are no pull requests.")
+            raise _Unclear("this repo's origin is a folder that is not a bare repository")
         host, _, path = normalize_remote_url(url).partition("/")
         if host.lower() not in _HOSTS:
-            raise _Unclear("this repo's origin is not on github.com")
+            if _may_be_github(host.lower()):
+                raise _Unclear("this repo's origin is not on github.com")
+            raise _NotGitHub(
+                "choose", "elsewhere",
+                "This repo's origin is not on GitHub, so Hivelane cannot read its rules and the team's setting decides.",
+            )
         owner, _, repo = path.partition("/")
         if not _OWNER_RE.fullmatch(owner) or not _REPO_RE.fullmatch(repo) or repo in (".", ".."):
             raise _Unclear("this repo's origin is not a GitHub repository address")
         return owner, repo
+
+    def _is_bare(self, folder: Path) -> bool:
+        """Work can be pushed there: git refuses a push to the branch that a
+        repository with a checkout has open."""
+        try:
+            done = self._call(["git", f"--git-dir={folder}", "rev-parse", "--is-bare-repository"])
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return False
+        return done.returncode == 0 and _text(done.stdout).strip() == "true"
 
     def gh(self, *args: str) -> Any:
         """The JSON a read-only gh command printed."""
@@ -239,6 +274,26 @@ class _Commands:
 
     def get(self, path: str) -> Any:
         return self.gh("api", "--method", "GET", "--hostname", HOST, path)
+
+
+def _folder(url: str) -> Optional[str]:
+    """The path a remote URL names on this machine, None when it names a host.
+    As in git, "host:path" is a host unless a slash comes before the colon."""
+    if _DRIVE_RE.match(url):
+        return url
+    if "://" in url:
+        parts = urlsplit(url)
+        if parts.scheme.lower() != "file" or parts.netloc not in ("", "localhost"):
+            return None
+        path = unquote(parts.path)
+        return path[1:] if _DRIVE_RE.match(path[1:]) else path
+    return None if ":" in url.partition("/")[0] else url
+
+
+def _may_be_github(host: str) -> bool:
+    """GitHub under another name: GitHub Enterprise, or a Host nickname from
+    ~/.ssh/config, which can stand for anything."""
+    return "." not in host or "github" in host
 
 
 def _gh_failure(done: Any) -> _Unclear:
@@ -293,6 +348,8 @@ def read_policy(root: Path | str, branch: str = "", run: Optional[Run] = None) -
     known: dict[str, Any] = {"branch": branch if _valid_branch(branch) else "", "auto_merge": False}
     try:
         mode, source, reason = _decide(_Commands(run), root, branch, known)
+    except _NotGitHub as exc:
+        mode, source, reason = exc.answer
     except _Unclear as exc:
         mode, source, reason, ttl = "pr", "unknown", f"Use pull requests: {exc}.", FAILURE_TTL
     except Exception:  # the promise not to raise covers our own bugs too
@@ -389,8 +446,8 @@ def _join(words: list[str]) -> str:
 
 def effective(policy: LandingPolicy, team: Optional[str]) -> str:
     """"push" or "pr". The team's setting (`landing` in .hivelane.toml) counts
-    only where GitHub leaves the choice open."""
-    return "push" if policy.mode == "choose" and team == "push" else "pr"
+    only where the choice is open."""
+    return "push" if policy.mode == "push" or (policy.mode == "choose" and team == "push") else "pr"
 
 
 # --- one pull request ------------------------------------------------------------
