@@ -76,6 +76,15 @@ CAPTIONS = [
     "Added a test for joining the same room twice.",
 ]
 
+# (id, title, claimer, files, landing, suggested for, depends on)
+TASKS: list[tuple[str, str, str, list[str], str, str, list[str]]] = [
+    ("T1", "Add GitHub login", "ada", ["src/auth/login.ts"], "pr", "", []),
+    ("T2", "Retry failed API calls", "sam", ["src/api/client.ts"], "", "", []),
+    ("T3", "Index overlaps by path", "lin", ["server/room.py"], "", "", []),
+    ("T4", "Show the login state in the navbar", "", ["src/components/Navbar.tsx"], "", "raj", ["T2"]),
+]
+CURRENT_TASKS: dict[str, dict[str, Any]] = {}
+
 # The room's kept events, oldest first, and the dashboards watching it.
 HISTORY_HOURS = 4
 EVENTS: deque[dict[str, Any]] = deque(maxlen=5000)
@@ -239,10 +248,36 @@ def history(now: float) -> list[dict[str, Any]]:
     return events
 
 
+def task(index: int, now: float, *, status: str, landed: bool = False) -> dict[str, Any]:
+    task_id, title, claimer, files, landing, suggested_for, depends_on = TASKS[index]
+    done = status == "done"
+    CURRENT_TASKS[task_id] = {
+        "task_id": task_id,
+        "title": title,
+        "files": files,
+        "depends_on": depends_on,
+        "status": status,
+        "created_by": "ada",
+        "created_at": now - 7200,
+        "updated_at": now,
+        "claimer": claimer if status != "open" else None,
+        "claimed_at": now - 900 if status != "open" else None,
+        "notes": [{"user_id": claimer, "text": "Works, with tests.", "timestamp": now, "kind": "done"}] if done else [],
+        "suggested_for": suggested_for,
+        "landing": landing,
+        "landed": landed,
+    }
+    return {"type": "task_update", "task": CURRENT_TASKS[task_id], "timestamp": now}
+
+
 async def live() -> None:
     """The team at work: one stream for every dashboard, kept as history."""
     agents = dict(TEAM)
     paths = list(FILES)
+    start = time.time()
+    # Two finished, one of them not landed; one under way; one just ready.
+    for index, (minutes, status) in enumerate([(12, "done"), (6, "done"), (3, "claimed"), (90, "open")]):
+        EVENTS.append(task(index, start - minutes * 60, status=status))
     for tick in itertools.count():
         await asyncio.sleep(random.uniform(1.2, 2.4))
         now = time.time()
@@ -311,6 +346,8 @@ async def room_socket(socket: WebSocket, room_id: str) -> None:
         SOCKETS.add(socket)
         # More than a real relay's catch-up, so the charts open with something.
         await send({"type": "hivelane_feed", "events": list(EVENTS)})
+        for current in CURRENT_TASKS.values():
+            await send({"type": "task_update", "task": current})
         # mo's daemon drops off: an offline, greyed-out lane.
         await send({"type": "user_left", "user_id": "mo"})
 

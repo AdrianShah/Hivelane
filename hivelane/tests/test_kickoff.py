@@ -270,6 +270,8 @@ def test_errors_and_dry_runs_share_nothing(desk: FakeDesk, machine: Machine, cap
         ("", {"ok": True, "landing": "push"}, "push", False),
         ("push", {"ok": True, "landing": "pr"}, "pr", True),
         ("pr", {"ok": True, "landing": "push"}, "pr", False),
+        ("pr", {"ok": True, "landing": "push", "mode": "choose"}, "pr", False),
+        ("pr", {"ok": True, "landing": "push", "mode": "push"}, "push", True),
         ("push", {"ok": False, "reason": "unavailable"}, "", True),
         ("", {"ok": False, "reason": "unavailable"}, "", False),
     ],
