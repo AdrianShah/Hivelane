@@ -16,7 +16,6 @@ from typing import Any
 import httpx
 import pytest
 
-import hivelane
 from hivelane import autopilot_approval as approval
 from hivelane import config, mcp_server
 from hivelane.autopilot_approval import Approvals, Limits
@@ -205,7 +204,7 @@ GRANTS = {"enable", "approve", "_save"}
 
 
 def _modules() -> list[Path]:
-    root = Path(hivelane.__file__).parent
+    root = Path(approval.__file__).parent
     return [p for p in root.rglob("*.py") if "tests" not in p.relative_to(root).parts]
 
 
