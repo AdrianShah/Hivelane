@@ -223,6 +223,13 @@ tab was open, or up to four hours before you left when history is loaded.
 - It is the same name as in **Only blocks involving me**, kept per room in this
   browser only. It changes what you see, and is no proof of who you are.
 
+Click a line to open it onto the edits behind it: the latest diff of each file
+it names, and both sides of a collision with the relay's reason. **Copy as
+standup** copies the recap as plain text for a chat. It uses everyone's name
+rather than "you", and holds file names and what each agent was asked to do,
+but no diffs and no room code. In an e2e room that is the decrypted text, so
+mind where you paste it.
+
 - **Tab in the background:** the recap is built in the browser from the events
   the tab received, so it needs no setting.
 - **Tab closed, or the page reloaded:** the dashboard asks the relay for the

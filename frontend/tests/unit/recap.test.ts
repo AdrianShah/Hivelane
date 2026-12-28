@@ -8,13 +8,16 @@ import assert from 'node:assert/strict';
 import {
   NOT_AWAY,
   buildRecap,
+  collisionDetail,
   collisionText,
+  editsBehind,
   fileList,
   foldHistory,
   personText,
   planText,
   recapSource,
   recapSummary,
+  recapText,
   reduceAway,
   restoreAway,
   type AwayAction,
@@ -403,4 +406,88 @@ test('your own line says you, and which agent', () => {
   assert.equal(personText(person, 'ada'), 'You made 1 edit in a.py');
   assert.equal(personText({ ...person, user_id: 'ada-codex' }, 'ada'), 'You (ada-codex) made 1 edit in a.py');
   assert.equal(personText(person, 'lin'), 'ada made 1 edit in a.py');
+});
+
+// --- details and the copied text --------------------------------------------
+
+test('a line opens onto the latest edit of each file it names', () => {
+  const session = log(
+    activity('lin', 900, ['src/room.py']),
+    activity('lin', 1100, ['src/room.py', 'src/b.py']),
+    activity('sam', 1150, ['src/room.py']),
+    activity('lin', 1200, ['src/room.py']),
+    activity('lin', 2500, ['src/room.py']),
+  );
+  const edits = editsBehind(session, { users: ['lin'], files: ['src/b.py', 'src/room.py', 'src/none.py'], until: 2000 });
+  assert.deepEqual(edits.map((e) => [e.user_id, e.file_path, e.timestamp]), [
+    ['lin', 'src/b.py', 1100],
+    ['lin', 'src/room.py', 1200],
+  ]);
+});
+
+test('a collision opens onto both sides and why, also from before the absence', () => {
+  const actions = [
+    activity('ada', 900, ['login.ts']),
+    decision('sam', 1100, 'login.ts', 'block', { reason: 'older' }),
+    decision('sam', 1300, 'login.ts', 'block', { reason: 'ada is editing login()' }),
+    activity('sam', 1350, ['login.ts']),
+  ];
+  const [collision] = recapFor('', actions).collisions;
+  const detail = collisionDetail(collision);
+  assert.equal(detail.reason, 'ada is editing login()');
+  assert.deepEqual(editsBehind(log(...actions), detail).map((e) => [e.user_id, e.timestamp]), [
+    ['sam', 1350],
+    ['ada', 900],
+  ]);
+  const yourHold = recapFor('ada', actions).forYou?.find((item) => item.kind === 'block');
+  assert.deepEqual(yourHold?.detail, detail);
+});
+
+test('the copied text names everyone and says what is still open', () => {
+  const held = decision('sam', 1300, 'src/login.ts', 'block');
+  const recap = recapFor(
+    '',
+    [
+      intent('ada', 1050, 'Add OAuth\n  login'),
+      activity('ada', 1100, ['src/login.ts']),
+      held,
+      conflict(['lin', 'raj'], 1400, 'b.py'),
+      plan('raj', 1500, ['room.py'], 3000),
+    ],
+    { held: [held] },
+  );
+  assert.equal(
+    recapText({ ...recap, partial: true }, 'What our agents did'),
+    [
+      'What our agents did',
+      '1 agent made 1 edit in 1 file. 1 held edit and 1 overlap.',
+      '',
+      'Who did what',
+      '- ada made 1 edit in login.ts: Add OAuth login',
+      '',
+      'Collisions',
+      '- sam was held on login.ts (still held)',
+      '- lin and raj overlapped on b.py',
+      '',
+      'Coming up',
+      '- raj plans to change room.py: refactor auth',
+      '',
+      'This may be incomplete.',
+    ].join('\n'),
+  );
+});
+
+test('the copied text cuts long prompts and long lists, and skips empty parts', () => {
+  const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+  const text = recapText(
+    recapFor('', [
+      intent('ada', 1050, 'x'.repeat(500)),
+      activity('ada', 1100, ['a']),
+      ...files.map((file, i) => decision('sam', 1200 + i, file, 'warn')),
+    ]),
+    'T',
+  );
+  assert.match(text, /: x{119}…\n/);
+  assert.match(text, /- 2 more$/);
+  assert.doesNotMatch(text, /Coming up|incomplete/);
 });

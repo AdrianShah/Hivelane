@@ -1990,6 +1990,72 @@
   gap: 8px;
 }
 
+.v3-recap__line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 14px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.v3-recap__line .v3-icon {
+  color: var(--v3-ink-3);
+  transition: transform 0.15s ease;
+}
+.v3-recap__line:hover .v3-icon {
+  color: var(--v3-ink);
+}
+.v3-recap__line[aria-expanded='true'] .v3-icon {
+  transform: rotate(90deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .v3-recap__line .v3-icon {
+    transition: none;
+  }
+}
+.v3-recap__detail {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+.v3-recap__detail p {
+  margin: 0;
+}
+.v3-recap__detail code {
+  font-family: 'Geist Mono', ui-monospace, monospace;
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+.v3-recap__detail details {
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--v3-sheet);
+  box-shadow: 0 0 0 1px var(--v3-hairline) inset;
+}
+.v3-recap__detail summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  padding: 7px 10px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.v3-recap__reason {
+  color: var(--v3-ink-2);
+  overflow-wrap: anywhere;
+}
+.v3-recap__file {
+  padding: 0 10px;
+  font-size: 11.5px;
+}
+
 /* "Which one is you?" (MePicker.tsx). */
 .v3-me {
   appearance: auto;

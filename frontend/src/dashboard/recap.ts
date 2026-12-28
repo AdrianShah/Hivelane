@@ -15,13 +15,16 @@ import { isMine } from './identity.ts';
 import type { LastSeen } from './lastSeen.ts';
 import { normPath } from './paths.ts';
 import {
+  CONFLICT_MERGE_SECONDS,
   MAX_TIMELINE,
   MAX_TOUCHES,
   createSessionLog,
+  diffFor,
   reduceSessionLog,
   type SessionLog,
   type TimelineEntry,
   type TimelineKind,
+  type Touch,
 } from './sessionLog.ts';
 
 /** Shorter absences get no recap: a glance at another tab misses nothing. */
@@ -238,6 +241,19 @@ export interface RecapCollision {
   timestamp: number;
   /** Still held, or still overlapping, right now. */
   active: boolean;
+  /** Why, as the relay last put it; "" when it did not say. */
+  reason: string;
+}
+
+/** What to look up for one line of the recap. */
+export interface RecapDetail {
+  /** Whose edits. */
+  users: string[];
+  /** Full paths. */
+  files: string[];
+  /** The latest edit up to this moment is the one meant. */
+  until: number;
+  reason?: string;
 }
 
 export interface RecapPerson {
@@ -264,10 +280,9 @@ export interface RecapForYou {
   active: boolean;
   /** How to say so, "" when `text` already does. */
   still: string;
-  /** Full paths. */
-  files: string[];
   /** Null for a plan, which is not an event to date. */
   timestamp: number | null;
+  detail: RecapDetail;
 }
 
 export interface Recap {
@@ -330,6 +345,8 @@ function collisionsIn(entries: TimelineEntry[], { held, conflicts }: RecapContex
       count: (prior?.count ?? 0) + 1,
       timestamp: Math.max(prior?.timestamp ?? 0, entry.lastSeen),
       active: active || (prior?.active ?? false),
+      // The log is newest first, so the first one seen is the latest.
+      reason: prior ? prior.reason : (entry.decision?.reason ?? entry.conflict?.explanation ?? ''),
     });
   }
   return [...groups.values()].sort(
@@ -394,8 +411,8 @@ function forYou(
       text: yourCollisionText(c, me),
       active: c.active,
       still: stillText(c, me),
-      files: [c.file_path],
       timestamp: c.timestamp,
+      detail: collisionDetail(c),
       rank: collisionRank(c, me),
     })),
     ...[...changes.entries()].map(([key, c]) => ({
@@ -404,8 +421,8 @@ function forYou(
       text: `${c.user} changed ${fileList([...c.files])}, ${c.pending ? 'where you have unpushed changes' : 'which you edited earlier'}`,
       active: false,
       still: '',
-      files: [...c.files],
       timestamp: c.timestamp,
+      detail: { users: [c.user], files: [...c.files], until: to },
       rank: c.pending ? RANK.unpushed : RANK.change,
     })),
     ...plans.map((p) => {
@@ -416,15 +433,15 @@ function forYou(
         text: `${p.user_id} plans to change ${fileList(files)}, which you worked on`,
         active: false,
         still: '',
-        files,
         timestamp: null,
+        detail: { users: [p.user_id], files, until: to },
         rank: RANK.plan,
       };
-    }).filter((p) => p.files.length > 0),
+    }).filter((p) => p.detail.files.length > 0),
   ];
   return items
     .sort((a, b) => a.rank - b.rank || (b.timestamp ?? 0) - (a.timestamp ?? 0))
-    .map(({ key, kind, text, active, still, files, timestamp }) => ({ key, kind, text, active, still, files, timestamp }));
+    .map(({ key, kind, text, active, still, timestamp, detail }) => ({ key, kind, text, active, still, timestamp, detail }));
 }
 
 /** What happened between `away.from` and `away.to`, or null when nothing did. */
@@ -498,6 +515,25 @@ export function buildRecap(log: SessionLog, away: AwayWindow, context: RecapCont
     plans: plans.filter((p) => !told.has(`plan|${p.user_id}`)),
     partial: away.partial || overflowed,
   };
+}
+
+// --- details ----------------------------------------------------------------
+
+/** Both sides of a collision, including the edit its requester went on to make. */
+export function collisionDetail(c: RecapCollision): RecapDetail {
+  return {
+    users: [...c.users, ...c.others],
+    files: [c.file_path],
+    until: c.timestamp + CONFLICT_MERGE_SECONDS,
+    reason: c.reason,
+  };
+}
+
+/** Each person's latest edit to each of the files, files in the order given. */
+export function editsBehind(log: SessionLog, { users, files, until }: RecapDetail): Touch[] {
+  return files.flatMap((file) =>
+    users.map((user) => diffFor(log, user, file, until, 0)).filter((touch) => touch != null),
+  );
 }
 
 // --- wording ----------------------------------------------------------------
@@ -576,4 +612,44 @@ export function personText(p: RecapPerson, me = ''): string {
 export function planText(p: RecapPlan): string {
   if (p.files.length === 0) return `${p.user_id} has a new plan`;
   return `${p.user_id} plans to change ${fileList(p.files)}`;
+}
+
+/** Collisions listed in the copied text; the summary line counts them all. */
+const MAX_COPIED_COLLISIONS = 5;
+/** An agent's prompt can be pages long. */
+const MAX_COPIED_NOTE = 120;
+
+function oneLine(text: string): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  return line.length > MAX_COPIED_NOTE ? `${line.slice(0, MAX_COPIED_NOTE - 1).trimEnd()}…` : line;
+}
+
+/**
+ * The recap as plain text for a chat. Build it without `me`: whoever reads it
+ * there is not "you". It leaves out the room code, which lets people in.
+ */
+export function recapText(recap: Recap, title: string): string {
+  const note = (text: string | null) => (text?.trim() ? `: ${oneLine(text)}` : '');
+  const section = (heading: string, lines: string[]) =>
+    lines.length > 0 ? ['', heading, ...lines.map((line) => `- ${line}`)] : [];
+  const rest = recap.collisions.length - MAX_COPIED_COLLISIONS;
+  return [
+    title,
+    recapSummary(recap),
+    ...section(
+      'Who did what',
+      recap.people.map((p) => `${personText(p)}${note(p.intent)}`),
+    ),
+    ...section('Collisions', [
+      ...recap.collisions
+        .slice(0, MAX_COPIED_COLLISIONS)
+        .map((c) => `${collisionText(c)}${c.active ? ` (${stillText(c)})` : ''}`),
+      ...(rest > 0 ? [`${rest} more`] : []),
+    ]),
+    ...section(
+      'Coming up',
+      recap.plans.map((p) => `${planText(p)}${note(p.summary)}`),
+    ),
+    ...(recap.partial ? ['', 'This may be incomplete.'] : []),
+  ].join('\n');
 }

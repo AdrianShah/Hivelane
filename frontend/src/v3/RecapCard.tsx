@@ -2,18 +2,20 @@ import { useMemo } from 'react';
 import Icon from '../components/Icon';
 import {
   buildRecap,
+  collisionDetail,
   collisionText,
   personText,
   planText,
   recapSource,
   recapSummary,
+  recapText,
   stillText,
   type AwayWindow,
 } from '../dashboard/recap';
 import { isMine } from '../dashboard/identity';
-import { relativeTime } from '../dashboard/people';
 import { formatDuration } from '../dashboard/stats';
 import MePicker from './MePicker';
+import RecapLine from './RecapLine';
 import type { V3Model } from './model';
 
 /** Lines shown per group; the timeline and the feed have the rest. */
@@ -58,13 +60,21 @@ export default function RecapCard({ model }: { model: V3Model }) {
     () => lanes.filter((lane) => isMine(lane.id, me)).flatMap((lane) => lane.pendingFiles.map((file) => file.path)),
     [lanes, me],
   );
-  const recap = useMemo(() => {
-    const source = away && recapSource(away, log, awayHistory);
-    if (!source) return null;
-    const context = { held, conflicts, intents: log.intents, me, unpushed, nowSeconds: laneNow };
-    return buildRecap(source.log, { ...away, partial: source.partial }, context);
-  }, [away, awayHistory, log, held, conflicts, me, unpushed, laneNow]);
-  if (!away || !recap) return null;
+  const source = useMemo(() => away && recapSource(away, log, awayHistory), [away, log, awayHistory]);
+  const context = useMemo(
+    () => ({ held, conflicts, intents: log.intents, me, unpushed, nowSeconds: laneNow }),
+    [held, conflicts, log, me, unpushed, laneNow],
+  );
+  const recap = useMemo(
+    () => (away && source ? buildRecap(source.log, { ...away, partial: source.partial }, context) : null),
+    [away, source, context],
+  );
+  if (!away || !source || !recap) return null;
+  const line = { log: source.log, nowSeconds: model.nowSeconds };
+  const copyStandup = () => {
+    const everyones = buildRecap(source.log, { ...away, partial: source.partial }, { ...context, me: '' });
+    if (everyones) actions.copyText('Standup', recapText(everyones, `What our agents did ${sinceLabel(away)}`));
+  };
   const { forYou, collisions, people, plans } = recap;
   return (
     <section className="v3-section" aria-labelledby="recap-title" data-testid="away-recap">
@@ -90,16 +100,15 @@ export default function RecapCard({ model }: { model: V3Model }) {
           ) : (
             <ul className="v3-feed">
               {forYou.slice(0, MAX_FOR_YOU).map((item) => (
-                <li key={item.key}>
-                  <span
-                    className={`v3-dot ${item.kind === 'block' ? 'is-block' : item.kind === 'plan' ? 'is-wait' : 'is-warn'}`}
-                  />
-                  <div>
-                    <span title={item.files.join('\n')}>{item.text}</span>
-                    {item.still ? <strong> · {item.still}</strong> : null}
-                    {item.timestamp == null ? null : <time>{relativeTime(item.timestamp, model.nowSeconds)}</time>}
-                  </div>
-                </li>
+                <RecapLine
+                  key={item.key}
+                  {...line}
+                  dot={item.kind === 'block' ? 'is-block' : item.kind === 'plan' ? 'is-wait' : 'is-warn'}
+                  text={item.text}
+                  still={item.still}
+                  timestamp={item.timestamp}
+                  detail={item.detail}
+                />
               ))}
               <More count={forYou.length - MAX_FOR_YOU} of="update" />
             </ul>
@@ -109,34 +118,37 @@ export default function RecapCard({ model }: { model: V3Model }) {
       {forYou && collisions.length + people.length + plans.length > 0 ? <p className="v3-label">Everyone</p> : null}
       <ul className="v3-feed">
         {collisions.slice(0, MAX_COLLISIONS).map((c) => (
-          <li key={c.key}>
-            <span className={`v3-dot ${c.kind === 'block' ? 'is-block' : 'is-warn'}`} />
-            <div>
-              <span title={c.file_path}>{collisionText(c)}</span>
-              {c.active ? <strong> · {stillText(c)}</strong> : null}
-              <time>{relativeTime(c.timestamp, model.nowSeconds)}</time>
-            </div>
-          </li>
+          <RecapLine
+            key={c.key}
+            {...line}
+            dot={c.kind === 'block' ? 'is-block' : 'is-warn'}
+            text={collisionText(c)}
+            still={stillText(c)}
+            timestamp={c.timestamp}
+            detail={collisionDetail(c)}
+          />
         ))}
         <More count={collisions.length - MAX_COLLISIONS} of="collision" />
         {people.slice(0, MAX_PEOPLE).map((p) => (
-          <li key={`person|${p.user_id}`}>
-            <span className="v3-dot is-live" />
-            <div>
-              <span title={p.files.join('\n')}>{personText(p, me)}</span>
-              {p.intent ? <span className="v3-recap__note">{p.intent}</span> : null}
-            </div>
-          </li>
+          <RecapLine
+            key={`person|${p.user_id}`}
+            {...line}
+            dot="is-live"
+            text={personText(p, me)}
+            note={p.intent}
+            detail={{ users: [p.user_id], files: p.files, until: away.to }}
+          />
         ))}
         <More count={people.length - MAX_PEOPLE} of="agent" />
         {plans.slice(0, MAX_PLANS).map((p) => (
-          <li key={`plan|${p.user_id}`}>
-            <span className="v3-dot is-wait" />
-            <div>
-              <span title={p.files.join('\n')}>{planText(p)}</span>
-              {p.summary ? <span className="v3-recap__note">{p.summary}</span> : null}
-            </div>
-          </li>
+          <RecapLine
+            key={`plan|${p.user_id}`}
+            {...line}
+            dot="is-wait"
+            text={planText(p)}
+            note={p.summary}
+            detail={{ users: [p.user_id], files: p.files, until: away.to }}
+          />
         ))}
         <More count={plans.length - MAX_PLANS} of="plan" />
       </ul>
@@ -155,6 +167,9 @@ export default function RecapCard({ model }: { model: V3Model }) {
             Review conflicts
           </button>
         ) : null}
+        <button type="button" className="v3-btn v3-btn--secondary v3-btn--sm" onClick={copyStandup}>
+          <Icon name="copy" size={13} /> Copy as standup
+        </button>
         <button type="button" className="v3-btn v3-btn--ghost v3-btn--sm" onClick={() => actions.navigate('timeline')}>
           Timeline <Icon name="arrow" size={13} />
         </button>
