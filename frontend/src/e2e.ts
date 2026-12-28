@@ -36,8 +36,11 @@ export const PBKDF2_ITERATIONS = 600_000;
 export const BLOB_PREFIX = '3.';
 const PAD_MIN = 256;
 const PAD_LINEAR_STEP = 16 * 1024;
-export const ENVELOPE_TYPES = ['activity', 'intent', 'plan', 'edit_check', 'task', 'pending', 'exploration', 'negotiate'] as const;
+export const ENVELOPE_TYPES = ['activity', 'intent', 'plan', 'edit_check', 'task', 'pending', 'exploration', 'negotiate', 'brief'] as const;
 export type EnvelopeType = (typeof ENVELOPE_TYPES)[number];
+
+/** The brief's text: empty on the frame in an e2e room, and the keys of its "brief" envelope. */
+export const BRIEF_TEXT_FIELDS = ['title', 'goal', 'stack', 'constraints', 'out_of_scope', 'contracts'] as const;
 
 const NONCE_BYTES = 12;
 const HASH_HEX = 32;
@@ -436,19 +439,39 @@ export class E2EDecoder {
   /**
    * A task the dashboard adds, in its e2e form (as hivelane/daemon.py
    * _seal does for a TaskRequest): title and body only in a "task" blob,
-   * files hashed so the relay can still match reservations.
+   * files and areas hashed so the relay can still match reservations.
    */
-  async sealTask(task: { title: string; body: string; files: string[] }): Promise<{ e2e: string; files: string[] }> {
+  async sealTask(task: {
+    title: string;
+    body: string;
+    files: string[];
+    areas?: string[];
+  }): Promise<{ e2e: string; files: string[]; areas: string[] }> {
     if (!this.key) throw new DecryptError('no room key');
     const key = await this.key;
-    const e2e = await sealEnvelope(key, 'task', { v: 1, title: task.title, body: task.body, text: '', files: task.files });
-    const files: string[] = [];
-    for (const file of task.files) {
-      const token = await hashName(key, file);
-      this.names.set(token, file);
-      files.push(token);
-    }
-    return { e2e, files };
+    const areas = task.areas ?? [];
+    const e2e = await sealEnvelope(key, 'task', {
+      v: 1,
+      title: task.title,
+      body: task.body,
+      text: '',
+      files: task.files,
+      areas,
+      // Agents are told to run a check, and nobody knows who this viewer is.
+      check: '',
+      branch: '',
+      commit: '',
+    });
+    const hashAll = async (names: string[]) => {
+      const tokens: string[] = [];
+      for (const name of names) {
+        const token = await hashName(key, name);
+        this.names.set(token, name);
+        tokens.push(token);
+      }
+      return tokens;
+    };
+    return { e2e, files: await hashAll(task.files), areas: await hashAll(areas) };
   }
 
   /** Every h-token in free text (relay reasons, conflict explanations) replaced. */
@@ -468,6 +491,7 @@ export class E2EDecoder {
     if (typeof envelope.file_path === 'string') found.push(envelope.file_path);
     if (typeof envelope.branch === 'string') found.push(envelope.branch);
     if (typeof envelope.base === 'string') found.push(envelope.base);
+    if (typeof envelope.commit === 'string') found.push(envelope.commit);
     // A pending envelope lists {path, symbols} objects rather than paths.
     for (const file of Array.isArray(envelope.files) ? envelope.files : []) {
       if (file && typeof file === 'object') {
@@ -476,14 +500,14 @@ export class E2EDecoder {
         found.push(...asStrings(f.symbols));
       }
     }
-    found.push(...asStrings(envelope.files), ...asStrings(envelope.symbols));
+    found.push(...asStrings(envelope.files), ...asStrings(envelope.symbols), ...asStrings(envelope.areas));
     for (const value of found) {
       if (!value || value === '<imports>') continue;
       for (const token of await hashNames(key, value)) this.names.set(token, value);
     }
   }
 
-  private async open(blob: unknown): Promise<Envelope | null> {
+  private async open(blob: unknown, types: readonly string[] = ENVELOPE_TYPES): Promise<Envelope | null> {
     if (typeof blob !== 'string' || !blob) return null;
     if (!this.key) {
       this.setState('locked');
@@ -497,7 +521,7 @@ export class E2EDecoder {
       return null;
     }
     try {
-      const { envelope } = await openEnvelope(key, blob);
+      const { envelope } = await openEnvelope(key, blob, types);
       await this.learn(key, envelope);
       this.setState('ok');
       return envelope;
@@ -521,11 +545,13 @@ export class E2EDecoder {
     if (!frame || typeof frame !== 'object') return item;
     const blob = frame.e2e;
     const encrypted = typeof blob === 'string' && blob.length > 0;
-    // A task_update carries its blobs on the task and its notes, not the frame.
+    // A task_update carries its blobs on the task and its notes, not the frame;
+    // a thread and the brief carry theirs the same way.
     if (
       !encrypted &&
       frame.type !== 'task_update' &&
       frame.type !== 'negotiation_update' &&
+      frame.type !== 'brief_update' &&
       !JSON.stringify(frame).includes('"h:')
     )
       return item;
@@ -609,6 +635,7 @@ export class E2EDecoder {
           copy.title = typeof opened.title === 'string' ? opened.title : '';
           copy.body = typeof opened.body === 'string' ? opened.body : '';
           copy.files = asStrings(opened.files);
+          if (typeof opened.check === 'string') copy.check = opened.check;
         } else {
           if (taskBlob) copy.title = hidden;
           copy.files = asStrings(t.files).map((f) => this.name(f));
@@ -626,6 +653,13 @@ export class E2EDecoder {
           notes.push({ ...n, e2e: '', text: openedNote && typeof openedNote.text === 'string' ? openedNote.text : hidden });
         }
         copy.notes = notes;
+        // The task's hashes say what is really reserved and where the work is;
+        // opening its blob and its done note taught us their real names.
+        if (Array.isArray(t.areas)) copy.areas = asStrings(t.areas).map((a) => this.name(a));
+        for (const field of ['branch', 'commit'] as const) {
+          const value = t[field];
+          if (typeof value === 'string') copy[field] = this.name(value);
+        }
         out.task = copy;
         break;
       }
@@ -651,6 +685,25 @@ export class E2EDecoder {
         }
         if (replyBlob) copy.reply = answered && typeof answered.text === 'string' ? answered.text : hidden;
         out.thread = copy;
+        break;
+      }
+      case 'brief_update': {
+        const brief = frame.brief;
+        if (!brief || typeof brief !== 'object') break;
+        const b = brief as Record<string, unknown>;
+        const briefBlob = typeof b.e2e === 'string' && b.e2e.length > 0 ? b.e2e : '';
+        if (!briefBlob) break;
+        // Only a blob sealed as a brief: a teammate's task blob put in its
+        // place by the relay must not read as the team's plan.
+        const opened = await this.open(briefBlob, ['brief']);
+        const copy: Record<string, unknown> = { ...b };
+        for (const field of BRIEF_TEXT_FIELDS) {
+          copy[field] = opened && typeof opened[field] === 'string' ? opened[field] : '';
+        }
+        // A blob still on the brief is how the Plan view knows it is locked.
+        if (opened) copy.e2e = '';
+        else copy.title = hidden;
+        out.brief = copy;
         break;
       }
       case 'conflict_alert':

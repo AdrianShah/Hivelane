@@ -1,18 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
+  ANSWER_TIMEOUT_MS,
+  REQUEST_INTERVAL_MS,
   SPEEDS,
   advance,
   clockLabel,
   eventTime,
   foldUntil,
+  historyWaitMs,
+  isLatestRequest,
   onHistoryChunk,
+  sendHistoryRequest,
   sortEvents,
   spanLabel,
   timeBounds,
   type ReplayLane,
   type Speed,
 } from '../replay';
-import type { FeedEvent, HistoryRequest } from '../types';
+import type { FeedEvent } from '../types';
 
 /**
  * Replay: scrub through the room's kept history (server/history.py) and see
@@ -33,18 +38,6 @@ interface ReplayViewProps {
   socketRef: RefObject<WebSocket | null>;
 }
 
-/** The relay answers one history_request per socket per 10 s. */
-const REQUEST_INTERVAL_MS = 10_000;
-/**
- * When this page last sent history_request. Module-level, not per mount: the
- * relay's 10 s budget is per socket, so leaving Replay and coming back within
- * it used to send a request the relay silently dropped (then "no answer").
- */
-let lastHistoryRequestAt = 0;
-/** Tags chunks with the request they answer: a re-request must not mix in the last one's tail. */
-let historyGeneration = 0;
-/** No answer this long after asking: the relay probably predates history. */
-const ANSWER_TIMEOUT_MS = 8_000;
 const TICK_MS = 200;
 const MAX_MARKERS = 400;
 
@@ -138,7 +131,7 @@ export default function ReplayView({
   const [speed, setSpeed] = useState<Speed>(10);
   const [cooldown, setCooldown] = useState(false);
   const incoming = useRef<FeedEvent[]>([]);
-  const generation = useRef(historyGeneration);
+  const asked = useRef<number | null>(null);
   const timers = useRef<{ retry?: number; cooldown?: number }>({});
   const enabled = historyHours > 0;
 
@@ -155,7 +148,7 @@ export default function ReplayView({
   const request = useCallback(function requestHistory() {
     const ws = socketRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    const wait = lastHistoryRequestAt + REQUEST_INTERVAL_MS - Date.now();
+    const wait = historyWaitMs();
     window.clearTimeout(timers.current.retry);
     if (wait > 0) {
       // Inside the relay's budget: ask as soon as it allows instead of
@@ -164,23 +157,19 @@ export default function ReplayView({
       timers.current.retry = window.setTimeout(requestHistory, wait + 50);
       return;
     }
-    lastHistoryRequestAt = Date.now();
-    historyGeneration += 1;
-    generation.current = historyGeneration;
     incoming.current = [];
     setLoad('loading');
     setCooldown(true);
     window.clearTimeout(timers.current.cooldown);
     timers.current.cooldown = window.setTimeout(() => setCooldown(false), REQUEST_INTERVAL_MS);
-    const frame: HistoryRequest = { type: 'history_request', since: 0 };
-    ws.send(JSON.stringify(frame));
+    asked.current = sendHistoryRequest(ws, 0);
   }, [socketRef]);
 
   useEffect(
     () =>
       onHistoryChunk((chunk) => {
-        // A chunk of a request older than ours (still streaming) is not ours.
-        if (generation.current !== historyGeneration) return;
+        // A chunk of an older request (still streaming), or the recap's.
+        if (!isLatestRequest(asked.current)) return;
         incoming.current.push(...chunk.events);
         if (!chunk.done) return;
         const sorted = sortEvents(incoming.current);

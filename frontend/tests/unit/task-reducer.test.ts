@@ -8,18 +8,28 @@ import assert from 'node:assert/strict';
 import {
   MAX_TRACKED_TASKS,
   applyTaskEvent,
+  areaLabel,
+  areaList,
+  areasIgnored,
+  blockers,
   claimedBy,
+  commitLabel,
   groupTasks,
   isMine,
   isReady,
+  isSettled,
+  isUnlanded,
   laneProgress,
   leaseLabel,
+  oneLine,
   planGroups,
   planLabel,
   splitList,
   taskIds,
   taskRefusal,
   taskResult,
+  usesPlanDetails,
+  waitingFor,
 } from '../../src/dashboard/taskReducer.ts';
 import type { Task, TaskUpdate } from '../../src/types.ts';
 
@@ -160,4 +170,128 @@ test('form fields: file lists and task ids', () => {
   assert.deepEqual(taskIds('t3, 4, T5, nope, T3'), ['T3', 'T4', 'T5']);
   assert.match(taskRefusal('limit'), /full/);
   assert.match(taskRefusal('something_new'), /something_new/);
+});
+
+/** A room of tasks by id. */
+const room = (...list: Task[]): Record<string, Task> => Object.fromEntries(list.map((t) => [t.task_id, t]));
+
+test('ready: open, not a draft, every dependency cancelled, or done and landed where that is tracked', () => {
+  const after = task('T9', { depends_on: ['T1'] });
+  const readyAfter = (dep: Partial<Task>) => isReady(after, room(task('T1', dep), after));
+  assert.equal(readyAfter({ status: 'open' }), false);
+  assert.equal(readyAfter({ status: 'claimed' }), false);
+  assert.equal(readyAfter({ status: 'cancelled' }), true);
+  assert.equal(readyAfter({ status: 'cancelled', landing: 'pr' }), true);
+  // Not tracked: done is enough, as before landing existed.
+  assert.equal(readyAfter({ status: 'done' }), true);
+  assert.equal(readyAfter({ status: 'done', landing: '', landed: false }), true);
+  for (const landing of ['push', 'pr'] as const) {
+    assert.equal(readyAfter({ status: 'done', landing }), false);
+    assert.equal(readyAfter({ status: 'done', landing, landed: true }), true);
+    // The relay says landed only of finished work; a stray flag opens nothing.
+    assert.equal(readyAfter({ status: 'claimed', landing, landed: true }), false);
+  }
+  // Every one of them, and a draft never.
+  const two = task('T8', { depends_on: ['T1', 'T2'] });
+  assert.equal(isReady(two, room(task('T1', { status: 'done' }), task('T2'), two)), false);
+  assert.equal(isReady(task('T1', { draft: true }), {}), false);
+  assert.equal(isReady(task('T1', { status: 'claimed' }), {}), false);
+  // Pruned by the relay long ago, or a name every object has.
+  assert.equal(isReady(task('T1', { depends_on: ['T77', 'constructor'] }), {}), true);
+});
+
+test('done but not landed is its own group, and landed work is finished', () => {
+  const tasks = room(
+    task('T1', { status: 'done', landing: 'pr', updated_at: T0 + 1 }),
+    task('T2', { status: 'done', landing: 'push', updated_at: T0 + 2 }),
+    task('T3', { status: 'done', landing: 'pr', landed: true }),
+    task('T4', { status: 'done' }),
+    task('T5', { draft: true }),
+    task('T6', { status: 'cancelled', landing: 'pr' }),
+  );
+  const groups = groupTasks(tasks);
+  assert.deepEqual(groups.unlanded.map((t) => t.task_id), ['T2', 'T1']);
+  assert.deepEqual(groups.closed.map((t) => t.task_id).sort(), ['T3', 'T4', 'T6']);
+  assert.deepEqual(groups.waiting.map((t) => t.task_id), ['T5']);
+  assert.deepEqual(groups.ready, []);
+  assert.equal(isUnlanded(tasks.T1), true);
+  assert.equal(isSettled(tasks.T1), false);
+  assert.equal(isUnlanded(tasks.T6), false);
+});
+
+test('what a task waits for, in words', () => {
+  const tasks = room(
+    task('T1', { status: 'claimed' }),
+    task('T2', { status: 'claimed', landing: 'pr' }),
+    task('T3', { status: 'done', landing: 'pr' }),
+    task('T4', { status: 'done', landing: 'push' }),
+    task('T5', { status: 'done', landing: 'pr', landed: true }),
+  );
+  const words = (depends_on: string[], fields: Partial<Task> = {}) =>
+    waitingFor(task('T9', { depends_on, ...fields }), tasks);
+  assert.equal(words([]), '');
+  assert.equal(words(['T5']), '');
+  assert.equal(words(['T3']), 'waiting for T3 to land');
+  assert.equal(words(['T3', 'T5', 'T4']), 'waiting for T3 and T4 to land');
+  assert.equal(words(['T1']), 'waiting for T1 to be finished');
+  assert.equal(words(['T2']), 'waiting for T2 to be finished and land');
+  assert.equal(words(['T1', 'T3']), 'waiting for T3 to land, and T1 to be finished');
+  assert.equal(words(['T3'], { draft: true }), 'draft, waiting for someone to start the plan');
+  assert.equal(words(['T3'], { status: 'claimed' }), '');
+  assert.equal(waitingFor(tasks.T3, tasks), 'done, waiting for its pull request to merge');
+  assert.equal(waitingFor(tasks.T4, tasks), 'done, waiting for its commits to reach the shared branch');
+  assert.equal(waitingFor(tasks.T5, tasks), '');
+  assert.deepEqual(blockers(task('T9', { depends_on: ['T5', 'T3', 'T99'] }), tasks).map((t) => t.task_id), ['T3']);
+  // Words and readiness never disagree about an open task.
+  for (const deps of [[], ['T1'], ['T2'], ['T3'], ['T4'], ['T5']]) {
+    const t = task('T9', { depends_on: deps });
+    assert.equal(isReady(t, tasks), waitingFor(t, tasks) === '');
+  }
+});
+
+test('a room whose relay sends the new fields empty, or not at all, uses no plan details', () => {
+  const empty: Partial<Task> = {
+    areas: [], check: '', plan_rev: 0, draft: false, landing: '', landed: false,
+    branch: '', commit: '', pr: 0, issue: 0, created_bound: true, claim_tag: 'abc',
+  };
+  assert.equal(usesPlanDetails(room(task('T1'), task('T2', { ...empty, depends_on: ['T1'] }))), false);
+  for (const used of [{ areas: ['api'] }, { check: 'npm test' }, { draft: true }, { landing: 'pr' as const }, { pr: 4 }]) {
+    assert.equal(usesPlanDetails(room(task('T1'), task('T2', { ...empty, ...used }))), true);
+  }
+});
+
+test('past the cap, a task still waiting to land outlives settled ones', () => {
+  let tasks: Record<string, Task> = {};
+  tasks = applyTaskEvent(tasks, update(task('T0', { status: 'done', landing: 'pr' })));
+  tasks = applyTaskEvent(tasks, update(task('T1', { status: 'done' })));
+  for (let i = 2; i <= MAX_TRACKED_TASKS; i += 1) tasks = applyTaskEvent(tasks, update(task(`T${i}`)));
+  assert.ok(tasks.T0);
+  assert.equal(tasks.T1, undefined);
+});
+
+test('areas from the form, and how they read', () => {
+  assert.deepEqual(areaList('api, ./web/components/, /docs/, api/**, src\\ui, api//v2'), [
+    'api', 'web/components', 'docs', 'src/ui', 'api/v2',
+  ]);
+  assert.deepEqual(areaList('., /, ../other, api/../.., **, *, src/*/api, api*'), []);
+  assert.equal(areaLabel('api'), 'api/');
+  assert.equal(areaLabel('🔒 3f9a1c'), '🔒 3f9a1c');
+  assert.equal(areaLabel("can't decrypt·3f9a1c"), "can't decrypt·3f9a1c");
+});
+
+test("a teammate's one-line text loses control and reordering characters, and is cut", () => {
+  assert.equal(oneLine('npm test\n\u001b[2Krm -rf /'), 'npm test [2Krm -rf /');
+  assert.equal(oneLine('npm \u202etset'), 'npm  tset');
+  assert.equal(oneLine('x'.repeat(10), 4), 'xxxx…');
+  assert.equal(oneLine(undefined), '');
+  assert.equal(commitLabel('0123456789abcdef0123456789abcdef01234567'), '01234567');
+  assert.equal(commitLabel('🔒 3f9a1c'), '🔒 3f9a1c');
+});
+
+test('a relay that dropped the areas is noticed', () => {
+  assert.equal(areasIgnored(['api'], {}), true);
+  assert.equal(areasIgnored(['api'], { areas: [] }), true);
+  assert.equal(areasIgnored(['api'], { areas: ['api'] }), false);
+  assert.equal(areasIgnored([], {}), false);
+  assert.equal(areasIgnored(['api'], null), false);
 });

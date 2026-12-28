@@ -9,8 +9,11 @@ import type { FeedbackMap, Vote } from '../detection';
 import type { LaneDerived } from '../dashboard/laneFacts';
 import type { LaneState } from '../dashboard/laneState';
 import type { PreventionSummary } from '../dashboard/prevented';
+import type { RecapRange } from '../dashboard/recap';
 import type { SessionLog } from '../dashboard/sessionLog';
+import type { PlanControl } from '../dashboard/usePlanControl';
 import type { RoomStats } from '../dashboard/stats';
+import type { RecapView } from '../dashboard/useAwayRecap';
 import type {
   AgentKind,
   ConflictAlert,
@@ -114,6 +117,11 @@ export interface V3Actions {
   retryJoin: () => void;
   /** Ask the relay for a fresh merge order now. */
   refreshMergeOrder: () => void;
+  /** Recap a stretch of time up to now, or null for the last absence. */
+  pickRecap: (range: RecapRange | null) => void;
+  dismissRecap: () => void;
+  /** Say which name in the room is yours; "" for none. */
+  setMe: (name: string) => void;
 }
 
 export interface V3Model {
@@ -125,6 +133,8 @@ export interface V3Model {
   rttMs: number | null;
   rttHistory: number[];
   isOwner: boolean;
+  /** Your own name in the room, as you told this browser; "" when unknown. */
+  me: string;
   settings: RoomSettingsUpdate | null;
   requireApproval: boolean | null;
   /** The link to send teammates: the invite link when this tab knows the
@@ -141,6 +151,8 @@ export interface V3Model {
   log: SessionLog;
   stats: RoomStats;
   prevention: PreventionSummary;
+  /** The stretch of time the recap card is about. */
+  recap: RecapView;
   /** Shared exploration memory: re-reads avoided, summed over members. */
   exploration: ExplorationTotals;
   feedback: FeedbackMap;
@@ -156,5 +168,7 @@ export interface V3Model {
   /** Agent-to-agent negotiation threads (negotiation_update frames). */
   negotiations: Record<string, NegotiationThread>;
   highlightFile: string | null;
+  /** The team's plan state and its pause / start / resume (v3/PlanControls.tsx). */
+  plan: PlanControl;
   actions: V3Actions;
 }

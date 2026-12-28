@@ -37,11 +37,17 @@ import {
 import { laneState } from './dashboard/laneState';
 import { personColor } from './dashboard/people';
 import { lastDecisionFor } from './dashboard/sessionLog';
-import { applyTaskEvent, claimedBy, laneProgress, taskRefusal } from './dashboard/taskReducer';
+import { applyTaskEvent, areasIgnored, claimedBy, laneProgress, taskRefusal } from './dashboard/taskReducer';
 import { applyNegotiationEvent, threadActivity } from './dashboard/negotiationReducer';
+import { applyBriefEvent } from './dashboard/briefReducer';
+import { mainNames } from './dashboard/identity';
+import { useAwayRecap } from './dashboard/useAwayRecap';
+import { useMyName } from './dashboard/useMyName';
 import { useDashboardState, viewFromParam } from './dashboard/useDashboardState';
 import { useThemePref } from './dashboard/useTheme';
 import { readViewParam } from './dashboard/useUrlState';
+import { applyBriefReply } from './dashboard/planControl';
+import { usePlanControl } from './dashboard/usePlanControl';
 import {
   applyFeedbackUpdate,
   decisionScope,
@@ -69,6 +75,7 @@ import { applyLedgerUpdate, sumLedgers, type LedgerMap } from './dashboard/ledge
 import { observeServerTimestamp, serverNowSeconds } from './serverClock';
 import { dashboardTag, dashboardTaskKey } from './taskKey';
 import type {
+  Brief,
   ConflictAlert,
   DecisionFeedback,
   DecisionScope,
@@ -106,7 +113,9 @@ import {
 } from './v3/model';
 import { buildCommands } from './v3/menuCommands';
 import { CommandMenu, InviteContent, InviteSheet, Toasts } from './v3/Overlays';
+import { PlanControls, PlanStrip } from './v3/PlanControls';
 import { useToasts } from './v3/useToasts';
+import PlanView from './v3/PlanView';
 import SetupGuide from './v3/SetupGuide';
 import { AnalyticsView, ConflictsView, HistoryView, PageHead, SettingsView } from './v3/Views';
 
@@ -249,6 +258,8 @@ export default function App() {
   const [conflictHistory, setConflictHistory] = useState<ConflictAlert[]>([]);
   // The room's task list (task_update frames; read-only here).
   const [tasks, setTasks] = useState<Record<string, Task>>({});
+  // What the team is building (brief_update frames); null when there is no plan.
+  const [brief, setBrief] = useState<Brief | null>(null);
   // The relay's suggested landing order for unpushed work (dashboard/mergeOrder.ts).
   const [mergeOrder, setMergeOrder] = useState<MergeOrder | null>(null);
   const askMergeOrder = useRef<(delayMs?: number) => void>(() => {});
@@ -334,6 +345,13 @@ export default function App() {
   });
   // useReducer's dispatch: stable, so the connection effect never reconnects for it.
   const recordFeedEvent = dash.recordEvent;
+  const [me, setMe] = useMyName(roomId);
+  const { recap, pickRecap, dismissRecap } = useAwayRecap({
+    roomId,
+    connected: status === 'connected',
+    historyHours: roomSettings ? (roomSettings.history_hours ?? 0) : null,
+    socketRef: wsRef,
+  });
 
   const addActivity = useCallback((kind: ActivityItem['kind'], text: string, timestamp: number) => {
     setActivity((prev) =>
@@ -356,6 +374,19 @@ export default function App() {
     ws.send(JSON.stringify(frame));
     return true;
   };
+
+  // Pause (anyone here), start and resume (owners) for the team's plan.
+  const { control: plan, onReply: onPlanReply } = usePlanControl({
+    brief,
+    isOwner,
+    connected: status === 'connected',
+    send: (frame) => {
+      const ws = wsRef.current;
+      if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+      ws.send(JSON.stringify(frame));
+      return true;
+    },
+  });
 
   /** Owner resolve actions (hold_release, queue_order, nudge). */
   const sendOwnerFrame = (frame: HoldRelease | QueueOrder | Nudge, done: string): boolean => {
@@ -430,6 +461,7 @@ export default function App() {
       title: task.title,
       body: task.body,
       files: task.files,
+      ...(task.areas.length ? { areas: task.areas } : {}),
       depends_on: task.dependsOn,
       repo_id: repos.size === 1 ? [...repos][0] : '',
       suggested_for: task.suggestedFor,
@@ -443,8 +475,9 @@ export default function App() {
         return false;
       }
       try {
-        const sealed = await decoder.sealTask({ title: task.title, body: task.body, files: task.files });
+        const sealed = await decoder.sealTask(task);
         Object.assign(frame, { title: '', body: '', files: sealed.files, e2e: sealed.e2e });
+        if (sealed.areas.length) frame.areas = sealed.areas;
       } catch {
         showToast('Could not encrypt the task');
         return false;
@@ -460,7 +493,10 @@ export default function App() {
       return false;
     }
     if (reply.task?.dashboard_tag) setMyTaskTag(reply.task.dashboard_tag);
-    showToast(`Added ${reply.task?.task_id ?? 'the task'}`);
+    const added = `Added ${reply.task?.task_id ?? 'the task'}`;
+    // Nobody should believe a directory is reserved when it is not.
+    const ignored = areasIgnored(task.areas, reply.task);
+    showToast(ignored ? `${added}, but this relay does not support areas, so none are reserved` : added);
     return true;
   };
 
@@ -751,6 +787,9 @@ export default function App() {
           }
           if (item.type === 'room_settings' && rosterPhase === 'waiting') {
             rosterPhase = 'collecting';
+            // The catch-up brings the brief again if the room still has one: a
+            // plan cleared while this socket was down must not stay on screen.
+            setBrief(null);
             rosterTimer = setTimeout(finishRoster, ROSTER_SETTLE_MS);
           }
           recordFeedEvent(item);
@@ -850,6 +889,10 @@ export default function App() {
               setTasks((prev) => applyTaskEvent(prev, item));
               break;
 
+            case 'brief_update':
+              setBrief((prev) => applyBriefEvent(prev, item));
+              break;
+
             case 'exploration_update':
               setExplorationCounters((prev) => applyExplorationUpdate(prev, item));
               break;
@@ -924,7 +967,7 @@ export default function App() {
             break;
 
           case 'history_chunk':
-            // Room history for the replay view, decoded like live frames.
+            // Room history for the replay view or the recap, decoded like live frames.
             void publishHistoryChunk(msg, (item) => e2e.decode(item));
             break;
 
@@ -952,6 +995,7 @@ export default function App() {
           case 'room_policy_update':
           case 'task_update':
           case 'negotiation_update':
+          case 'brief_update':
           case 'nudged':
           case 'hold_released':
           case 'queue_reordered':
@@ -971,6 +1015,10 @@ export default function App() {
             }
             break;
           }
+
+          case 'brief_reply':
+            if (onPlanReply(msg) && msg.ok) setBrief((prev) => applyBriefReply(prev, msg.brief));
+            break;
 
           case 'merge_order':
             if (!isOurAnswer(msg)) break;
@@ -1072,6 +1120,7 @@ export default function App() {
       setConflicts([]);
       setConflictHistory([]);
       setTasks({});
+      setBrief(null);
       setNegotiations({});
       recordFeedEvent({ type: 'reset' });
       setRoomSettings(null);
@@ -1092,7 +1141,7 @@ export default function App() {
       paths.clear();
       repos.clear();
     };
-  }, [wsUrl, e2eKey, roomId, joinAttempt, recordFeedEvent, showToast, addActivity]);
+  }, [wsUrl, e2eKey, roomId, joinAttempt, recordFeedEvent, showToast, addActivity, onPlanReply]);
 
   const copyText = (label: string, text: string) => {
     void copyToClipboard(text).then((ok) => showToast(ok ? `${label} copied` : `Could not copy ${label.toLowerCase()}`));
@@ -1146,10 +1195,7 @@ export default function App() {
   }, [tasks]);
   // Who a dashboard's task can be suggested for: each person's main name
   // (agent lanes are "<person>-<agent>").
-  const taskPeople = useMemo(() => {
-    const ids = Object.keys(users);
-    return ids.filter((id) => !ids.some((other) => other !== id && id.startsWith(`${other}-`))).sort();
-  }, [users]);
+  const taskPeople = useMemo(() => mainNames(Object.keys(users)), [users]);
   const laneDerived = useMemo(
     () => Object.fromEntries(displayUserIds.map((id) => [id, deriveLane(dash.log, id, users[id], laneNow)])),
     [dash.log, users, displayUserIds, laneNow],
@@ -1272,6 +1318,9 @@ export default function App() {
     vote: sendVote,
     retryJoin: () => setJoinAttempt((n) => n + 1),
     refreshMergeOrder: () => askMergeOrder.current(0),
+    pickRecap,
+    dismissRecap,
+    setMe,
   };
 
   const model: V3Model = {
@@ -1282,6 +1331,7 @@ export default function App() {
     rttMs,
     rttHistory,
     isOwner,
+    me,
     settings: roomSettings,
     requireApproval,
     shareUrl,
@@ -1295,6 +1345,7 @@ export default function App() {
     log: dash.log,
     stats: dash.stats,
     prevention: dash.prevention,
+    recap,
     exploration: explorationTotals(explorationCounters),
     feedback,
     votes: myVotes,
@@ -1306,6 +1357,7 @@ export default function App() {
     mergeOrder,
     negotiations,
     highlightFile,
+    plan,
     actions,
   };
 
@@ -1313,6 +1365,7 @@ export default function App() {
   // close over refs).
   const getCommands = () => buildCommands(actions, {
     isOwner,
+    plan,
     toggleTheme: () => {
       const dark = document.documentElement.dataset.theme === 'dark';
       setThemePref(dark ? 'light' : 'dark');
@@ -1375,6 +1428,7 @@ export default function App() {
           </div>
         </section>
       ) : null}
+      <PlanStrip control={plan} view={view} />
     </>
   );
 
@@ -1467,6 +1521,18 @@ export default function App() {
       break;
     case 'agents':
       page = feedView;
+      break;
+    case 'plan':
+      page = (
+        <PlanView
+          brief={brief}
+          tasks={tasks}
+          nowSeconds={laneNow}
+          connected={status === 'connected'}
+          onCopy={copyText}
+          controls={<PlanControls control={plan} compact />}
+        />
+      );
       break;
     case 'tasks':
       page = (

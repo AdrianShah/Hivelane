@@ -29,7 +29,9 @@ managing the daemon, or for advanced and scripted use.
 | [`blame`](#hivelane-blame) | Which agent, prompt and task wrote these lines ([prompt blame](prompt-blame.md)). |
 | [`notes`](#hivelane-notes) | Prompt-blame notes: `status`, and an explicit `push` / `fetch`. |
 | [`ghost-merge`](#hivelane-ghost-merge) | Approve the check command a ghost merge runs. |
+| [`kickoff`](#hivelane-kickoff) | Turn a conversation into a [shared plan](kickoff.md): a brief and tasks the team's agents split. |
 | [`task`](#hivelane-task) | The room's shared task list: add, claim, finish (a claimed task reserves its files). |
+| [`autopilot`](#hivelane-autopilot) | Let your agents work through the room's plan on their own (off by default). |
 
 Global options: `--version` prints `hivelane X.Y.Z`; `-h`/`--help` works on
 every command.
@@ -69,7 +71,9 @@ through the background daemon. Safe to re-run.
    is a symlink, or leads outside the checkout, is never written through, and
    `up` says so instead.
 2. **Room**: `--room`, else `.hivelane.toml` (when present), else the room
-   remembered for this repo on this machine (`~/.hivelane/config.toml`), else an
+   remembered for this repo on this machine (`~/.hivelane/config.toml`; a
+   brand-new repo keeps its room through its first commit and when you add an
+   origin), else an
    automatic lookup on the relay by hashed repository identity
    (`GET /rooms/by-repo/<key>`), else a new room created on the relay
    (automatically bound to that repo lookup key unless `--no-repo-lookup` is
@@ -260,7 +264,7 @@ hivelane doctor [--root PATH] [--port PORT]
 
 Runs every check and prints a fix for each failure: Python version, git
 repository, `.hivelane.toml`, agent hooks, daemon running, repo connected, relay
-reachable, protocol compatibility, and clock skew against the relay. Exits 1 if
+reachable, protocol compatibility, the end-of-turn hook if you have it, and clock skew against the relay. Exits 1 if
 any check fails.
 
 | Option | Description |
@@ -370,14 +374,15 @@ coordinate, there is nothing to wait for and it exits 0 at once.
 ## hivelane task
 
 ```text
-hivelane task add TITLE [--body TEXT] [--files A,B] [--after T1,T2] [--for NAME]
+hivelane task add TITLE [--body TEXT] [--files A,B] [--areas A,B] [--check COMMAND]
+                  [--landing pr|push] [--after T1,T2] [--for NAME]
 hivelane task import-github --label LABEL [--limit N]
 hivelane task list [--all] [--mine] [--json]
 hivelane task show ID [--json]
 hivelane task claim [ID | --next] [--wait DURATION] [--lease DURATION]
 hivelane task renew ID [--lease DURATION]
 hivelane task note ID TEXT
-hivelane task done ID [RESULT]
+hivelane task done ID [RESULT] [--pr N]
 hivelane task release ID
 hivelane task cancel ID [REASON]
 ```
@@ -386,12 +391,69 @@ The room's shared task list. A claimed task reserves its files: teammates'
 agents are blocked from editing them until the task is done, released, or its
 lease (default 30 minutes, renewed by your own edits to those files) runs
 out. Exit status is 0 on success and 1 when the relay refuses (for example,
-nothing is ready, or the task is someone else's). `--for` suggests a task for
+nothing is ready, or the task is someone else's); a refused claim says what
+the task is waiting for. `claim` prints the whole task: body, check, what the
+tasks it builds on came to, and recent notes. `--areas` reserves directories,
+`--check` names a command to run before `done` (Hivelane never runs it), and
+`--landing` makes later tasks wait until the work lands. `--for` suggests a task for
 a teammate (`claim --next` offers it to them first). `import-github` adds the
 repo's open issues with a label as tasks through the GitHub CLI (`gh`),
 skipping issues already on the list. `list` marks the steps of agents' own
-plans (`[step of adrian-claude's plan, current step]`). Details and rules are
+plans (`[step of adrian-claude's plan, current step]`), drafts, and where
+finished work stands (`[not landed yet, PR #12]`). Details and rules are
 in [Room tasks](tasks.md).
+
+## hivelane kickoff
+
+```text
+hivelane kickoff [--from NOTES]
+hivelane kickoff publish FILE [--dry-run] [--replace REV]
+hivelane kickoff show [--full] [--json]
+hivelane kickoff start [REV]
+hivelane kickoff pause | resume
+hivelane kickoff clear [--yes]
+```
+
+The room's shared plan: a brief and the tasks that carry it out. On its own the
+command prints how your coding agent writes one, with `--from` followed by the
+notes or transcript to work from. `publish` checks the plan (JSON) and shares
+it as a draft nobody can claim from; it exits 1 and shares nothing when
+something has to be fixed. `start` opens the tasks once a person agreed to that
+revision. The format and an example are in
+[From a conversation to a shared plan](kickoff.md).
+
+## hivelane landing
+
+```text
+hivelane landing [status] [--json] [--port PORT]
+hivelane landing mark ID [--undo] [--force] [--json]
+```
+
+Shows how this repo lands work (pull requests or direct pushes) and what each
+finished task that has not landed waits for: a commit, a push, a pull request,
+checks, a review or the merge. `mark` says by hand that a task landed, for when
+GitHub cannot be reached; it is refused while GitHub says the pull request is
+still open, unless `--force` is given, and `--undo` takes it back. Exit status
+is 1 when the daemon or the relay refuses. Details in
+[Knowing it landed](tasks.md#knowing-it-landed).
+
+## hivelane github
+
+```text
+hivelane github mirror on [--take-over]
+hivelane github mirror off
+hivelane github mirror status [--json]
+hivelane github mirror sync
+```
+
+Shows the room's tasks as labelled GitHub issues, one way, through your own
+`gh` login. `on` says who will be able to read them (**on a public repo, the
+plan becomes public**) and needs you at a terminal to type a code; it is
+refused in an encrypted room and while another machine mirrors the repo, which
+`--take-over` replaces. `off` stops at once and leaves the issues. `status`
+tells what is published and, with exit status 1, why nothing is being
+published now. `sync` publishes without waiting for the next look (every 15
+seconds). Details in [GitHub issues mirror](github.md).
 
 ## hivelane order
 
@@ -461,6 +523,30 @@ a person at a terminal (stdin and stdout a TTY), so an agent's shell tool
 cannot do it. Lowering trust and denying always work. See
 [Trust and approval](negotiation.md#trust-and-approval).
 
+## hivelane autopilot
+
+```text
+hivelane autopilot on [--tasks N] [--minutes N] [--port PORT]
+hivelane autopilot approve [ID] [--port PORT]
+hivelane autopilot off [--all] [--port PORT]
+hivelane autopilot status [--port PORT]
+```
+
+`on` prints the room's brief and open tasks in full, asks how many tasks (1 to
+100, default 10) and minutes (1 to 1440, default 120) a run may take unless
+`--tasks` and `--minutes` say so, and turns autopilot on once you type back a
+code. `approve` does the same for tasks added since, or for the one named by
+`ID`, which is the only way to approve a task that came from a dashboard or a
+GitHub issue. `on` also adds the agents' end-of-turn hook to your user-level
+agent settings, after naming the files, and `off` removes it once autopilot is
+on in no room. `on` and `approve` refuse to run without a person at a terminal, or in a shell
+that belongs to an agent. `off` (with `--all`, in every room and without the
+daemon) and `status` always work. Exit 1 when nothing was approved because you
+did not confirm, the plan cannot be read or the relay refused, and when a hook
+could not be added (autopilot is then on, but that agent does not carry on by
+itself). See
+[Autopilot](autopilot.md#approving-what-your-agents-may-do-on-their-own).
+
 ## hivelane relay
 
 ```text
@@ -499,7 +585,7 @@ blocks `hivelane up` there until you stop it.
 
 ```text
 hivelane hook claude-code [--port PORT] [--hold SECONDS]
-hivelane hook install claude-code [--global]
+hivelane hook install claude-code [--global] [--autopilot]
 hivelane hook uninstall claude-code [--global]
 ```
 
@@ -522,10 +608,27 @@ hivelane hook uninstall claude-code [--global]
   `.claude/settings.json` in the current directory (`--global`:
   `~/.claude/settings.json`), leaving your other hooks untouched. `hivelane up`
   does the install for you.
+- `hook install --autopilot` (any of the four agents) also adds the
+  end-of-turn hook autopilot uses to hand an agent its next task. `hivelane up`
+  does not add it for you: without autopilot it would only start a process at
+  the end of every turn. It goes into your user-level settings, whatever the
+  scope of the other hooks, and covers all your repos. Once one agent has it,
+  `hivelane up` and `hook install` keep it current and add it for your other
+  agents. The hook waits up to 25 s for work (`--hold 25`, with a 35 s timeout;
+  `--hold 0` never waits, and later installs keep that). Gemini CLI waits 10 s
+  at most, with a 20 s timeout, because Esc does not end its hooks. In
+  Claude Code and Codex, press Esc to stop waiting; in Cursor that is
+  unverified. `hook uninstall --global` removes it with the rest.
 - `gemini-cli` works the same way: `hivelane hook install gemini-cli` adds
   BeforeAgent/BeforeTool/AfterTool hooks (matching `write_file` and `replace`)
   to `.gemini/settings.json` (`--global`: `~/.gemini/settings.json`). A block
   is returned as `{"decision": "deny"}`; a warn as a `systemMessage`.
+- With `--autopilot`, the end-of-turn hook is `AfterAgent` in
+  `~/.gemini/settings.json` and `stop` in `~/.cursor/hooks.json`. Cursor stops
+  continuing a conversation after 50 follow-ups; set a lower `loop_limit` on
+  the `stop` entry if you want one, and later installs keep it. Continuing is
+  meant for the Cursor desktop app: in the terminal agent (`cursor-agent`) it is
+  unverified and probably does nothing.
 - Every adapter also hooks the agent's shell tool (Claude Code and Codex
   `Bash`, Gemini CLI `run_shell_command`, Cursor `Shell`), so edits made by
   shell commands are coordinated too; see
@@ -550,6 +653,7 @@ blame_excerpt_chars = 280     # prompt excerpt cap, 0-2000
 calibration = "advisory"      # outcome calibration of warnings: "off", "advisory" or "on" (docs/outcomes.md)
 share_ledger = true           # false: keep the outcome ledger off the room's dashboard
 shell_edits = "warn"          # shell commands: "warn" | "block" | "observe" | "off"
+landing = "pr"                # "push": finished work may go straight to the shared branch, if GitHub allows it (docs/landing.md)
 exploration = "summaries"     # shared exploration memory: "paths", "local" or "off" share less (docs/exploration.md)
 negotiation_context = true    # false: teammates' requests (hivelane ask) never reach agents' context, approved or not
 ```
@@ -562,7 +666,9 @@ is not coordinated until it is fixed.
 holds `name`, `relay`, `agent`, per-repo remembered rooms (`rooms`), and the
 per-room secrets that must never be committed: `room_keys`, `owner_tokens`,
 `invite_secrets` (from invite links) and `member_tokens` (issued by the relay
-once you were let in; the daemon writes these). The last three are bound to
+once you were let in; the daemon writes these). It also holds your `trust`
+levels and `autopilot` approvals, which are refused in `.hivelane.toml`.
+`owner_tokens`, `invite_secrets` and `member_tokens` are bound to
 the relay that issued them (`secret_relays`) and only ever sent to that relay:
 a link or a cloned repo's `.hivelane.toml` that names the same room on another
 relay gets none of them. It can't override `.hivelane.toml`'s room or conflict
@@ -570,7 +676,7 @@ windows, so one person's file never splits them from the team.
 
 **Precedence**, highest first: command-line flags, environment variables,
 personal file, project file, built-in defaults. The room and windows come only
-from flags or the project file.
+from flags or the project file, and `landing` only from the project file.
 
 ## Environment variables
 
@@ -601,10 +707,12 @@ Runs an MCP server over stdio (protocol `2025-11-25`; also accepts
 `2025-06-18`, `2025-03-26`, `2024-11-05`) for agents that have no native
 hooks. Tools: `room_status(root?)` (is this repo connected, to which room, who is there, and the prompt to hand a teammate; works with the daemon stopped), `join_room(room?, root?, name?, switch?)` (connects the repo as `hivelane up -y` does, starting the daemon if needed; `room` is a code or a share link, and without one `up` creates a room, but stops rather than join a room found by repo lookup, which needs a person's yes on a terminal; a repo already in another room is only moved with `switch: true`), `check_file(path)` (asks whether a teammate is in the file),
 `declare_intent(text, files?)`, `who_is_here()` and `report_edit(path)`, plus
-the [room task](tasks.md) tools `task_list(all?)`, `task_add(title, body?,
-files?, after?)`, `task_claim(task_id? | next?, lease_minutes?)`,
+the [room task](tasks.md) tools `task_list(all?)`, `task_show(task_id)`,
+`task_add(title, body?, files?, areas?, check?, landing?, after?, for?)`,
+`task_claim(task_id? | next?, lease_minutes?)` (returns the whole task),
 `task_note(task_id, text)`, `task_done(task_id, result?)` and
-`task_release(task_id)`, `why_code(path, start_line?, end_line?)` ([prompt blame](prompt-blame.md): which agent, prompt and task wrote the lines; reads git, so it works with the daemon down), the [shared exploration](exploration.md) tools `share_exploration(area, summary, files?)` and `explored_here()`, and the [negotiation](negotiation.md) tools `ask_holder(path, text, symbols?, to?)`, `reply_request(request_id, text)`, `yield_file(request_id, text?)` and `list_requests()` (no approve, deny or trust tool: those decisions are yours, at a terminal). If the daemon is down, tools return an error text and the server keeps running.
+`task_release(task_id)`, the [shared plan](kickoff.md) tools `kickoff_show(guide?, full?)`,
+`kickoff_publish(brief, tasks, dry_run?, replace?)` and `kickoff_start(rev)`, `why_code(path, start_line?, end_line?)` ([prompt blame](prompt-blame.md): which agent, prompt and task wrote the lines; reads git, so it works with the daemon down), the [shared exploration](exploration.md) tools `share_exploration(area, summary, files?)` and `explored_here()`, and the [negotiation](negotiation.md) tools `ask_holder(path, text, symbols?, to?)`, `reply_request(request_id, text)`, `yield_file(request_id, text?)` and `list_requests()` (no approve, deny or trust tool: those decisions are yours, at a terminal). If the daemon is down, tools return an error text and the server keeps running.
 `--agent` sets the agent id sent to the room (default `unknown`).
 
 `--print-config` prints a JSON snippet for your MCP client's config.

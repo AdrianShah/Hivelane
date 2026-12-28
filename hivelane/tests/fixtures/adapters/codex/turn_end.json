@@ -1,0 +1,2 @@
+{"payload": {"session_id": "c1", "turn_id": "t1", "transcript_path": null, "cwd": "{tmp}", "hook_event_name": "Stop", "model": "gpt-5-codex", "permission_mode": "default", "stop_hook_active": false, "last_assistant_message": null},
+ "expect": [{"kind": "turn_end", "cwd": "{tmp}", "stop_active": false, "hold": null}]}

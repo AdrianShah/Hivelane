@@ -10,6 +10,8 @@ hours:
   open. Per person, per room.
 - **Replay** scrubs through the room's recent history on the dashboard.
   Opt-in per room with `history_hours`.
+- **While you were away** sums up what the room did while the dashboard's tab
+  was in the background, or closed if the room keeps history.
 
 What the relay keeps for each, and the protections around it, are in
 [security.md](security.md#history-and-webhooks).
@@ -148,7 +150,7 @@ On the dashboard, **Notifications → Browser notifications**:
    notifications for the site in the browser's settings first.
 2. Choose which **edit blocks** notify you: anyone's, **only blocks involving
    me** (enter the name you joined with, e.g. `ada`; it matches blocks of your
-   agent and blocks your edits caused), or none.
+   agents, `ada-codex` included, and blocks your edits caused), or none.
 3. Keep **Conflict alerts** on or off. Warnings never notify.
 
 **Send a test notification** checks that it works. The setting is stored per
@@ -201,3 +203,59 @@ most 200 feed events each, in order, exactly as the feed carried them, with
 `timestamp`. A room without history answers with one empty, done chunk, and
 a socket that asks again within 10 seconds is ignored. The frames are in
 [protocol/schema.json](../protocol/schema.json).
+
+## While you were away
+
+Come back to a dashboard after a minute or more away, and the Dashboard view
+opens with a short recap of that time: the tasks that were finished, landed,
+started, cancelled or added, the edits that were held, overlapped or drew a
+warning (with the ones still held or overlapping first), who edited what, and
+the plans that were declared. It stays until you dismiss it or are away again.
+
+**Last hour** and **Today** recap that time instead, whether or not you were
+away. Pick one again to bring it up to date. When nothing happened while you
+were away, only this choice is shown.
+
+Pick your name on the card, or under **Settings → You**, and the recap opens
+with what **affects you**: an edit waiting for yours, your own held edits and
+overlaps, files someone changed that you have unpushed changes in or edited
+earlier, plans to change them, and tasks suggested for you that became ready.
+When the edits say which functions they touched, one to a function you worked
+on is named ("lin changed `login` in login.ts"), and one to other parts of the
+file ranks lower. "Edited earlier" reaches back as far as the
+tab was open, or up to four hours before you left when history is loaded.
+
+- Your agents' lanes (`ada-codex` for `ada`) count as you. So does a teammate
+  whose name looks like one: `ada-lee` is taken for a lane of `ada`.
+- It is the same name as in **Only blocks involving me**, kept per room in this
+  browser only. It changes what you see, and is no proof of who you are.
+
+- The same people colliding over several files are one line, but the summary
+  counts every collision.
+- Tasks are read off the task list as it is now. Steps of an agent's own plan
+  are left out, and a task that was claimed and given back is not mentioned.
+
+Click a line to open it onto the edits behind it: the latest diff of each file
+it names, and both sides of a collision with the relay's reason. **Copy as
+standup** copies the recap as plain text for a chat. It uses everyone's name
+rather than "you", and holds file names and what each agent was asked to do,
+but no diffs and no room code. In an e2e room that is the decrypted text, so
+mind where you paste it.
+
+- **Tab in the background:** the recap is built in the browser from the events
+  the tab received, so it needs no setting.
+- **Tab closed, or the page reloaded:** the dashboard asks the relay for the
+  room's history, so this needs `history_hours` (see [Replay](#replay)).
+  Without it there is no recap, because the relay sends a new tab only each
+  member's latest state. **Last hour** and **Today** then start when the tab
+  was opened.
+- **Connection lost** (a laptop that slept, for example): history fills the
+  gap. Without it the recap covers what the tab did receive.
+- When something is missing, the recap says that it may be incomplete: the
+  room keeps no history, or its history does not reach back to when you left
+  (you were away longer than `history_hours`, the relay restarted, or nothing
+  happened in the four hours before you left to show that it does).
+- When you were last here is remembered per room in this browser only
+  (`localStorage`, key `hivelane:last-seen:<relay>|<ROOM>`).
+- A dashboard that is visible on another screen is not "away", even when you
+  are working in another window.

@@ -20,6 +20,9 @@ Usage:
     .venv/Scripts/python scripts/bench_hook.py --shell --relay          # a Bash PreToolUse
     .venv/Scripts/python scripts/bench_hook.py --shell --relay --repo .  # ... snapshotting this repo
 
+--stop times the end of a turn (the hook autopilot adds), answered with nothing
+to do: what a person who has it installed pays per turn while it has no work.
+
 --shell times a shell command's PreToolUse instead of an edit: the hook
 parses the command (hivelane/shell_parse.py), and with --relay the daemon
 edit-checks its target and takes the git snapshot (hivelane/shell_watch.py)
@@ -101,6 +104,20 @@ def shell_payload(target: Path, agent: str = "claude-code") -> bytes:
             "tool_name": tool,
             "tool_use_id": "toolu_bench",
             "tool_input": {"command": command, "description": "bench"},
+        }
+    ).encode()
+
+
+def stop_payload(target: Path) -> bytes:
+    """The end of a turn; Claude Code and Codex share the fields."""
+    return json.dumps(
+        {
+            "session_id": "bench",
+            "cwd": str(target.parent),
+            "permission_mode": "default",
+            "hook_event_name": "Stop",
+            "stop_hook_active": False,
+            "last_assistant_message": "Done.",
         }
     ).encode()
 
@@ -190,6 +207,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--command", default=None, help="hook command line (default: the installed hivelane script)")
     parser.add_argument("--relay", action="store_true", help="also time the full hook -> daemon -> relay round trip")
     parser.add_argument("--shell", action="store_true", help="time a shell command's PreToolUse instead of an edit")
+    parser.add_argument("--stop", action="store_true", help="time the end-of-turn hook instead of an edit")
     parser.add_argument("--repo", default=None, help="with --shell --relay: snapshot this existing git repo")
     args = parser.parse_args(argv)
 
@@ -208,6 +226,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             else:
                 subprocess.run(["git", "init", "-q", str(work_path)], check=True)
             stdin = shell_payload(target, args.agent)
+        elif args.stop:
+            stdin = stop_payload(target)
         else:
             stdin = payload(target, args.agent)
 

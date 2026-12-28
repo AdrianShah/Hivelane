@@ -1,0 +1,3 @@
+{"unverified": "The docs do not say whether a continuation runs UserPromptSubmit.",
+ "payload": {"session_id": "c1", "turn_id": "t2", "cwd": "{tmp}", "hook_event_name": "UserPromptSubmit", "permission_mode": "default", "prompt": "Hivelane autopilot: build the login page"},
+ "expect": [{"kind": "intent", "prompt": "Hivelane autopilot: build the login page", "stop_active": true}]}

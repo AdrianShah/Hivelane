@@ -1,0 +1,2 @@
+{"payload": {"session_id": "s1", "cwd": "{tmp}", "permission_mode": "plan", "hook_event_name": "Stop", "stop_hook_active": false, "last_assistant_message": "Here is the plan."},
+ "expect": []}

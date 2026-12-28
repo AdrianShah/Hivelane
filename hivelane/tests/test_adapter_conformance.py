@@ -268,6 +268,40 @@ def test_render_never_raises(agent: str, name: str, workdir: Path) -> None:
         assert notice.exit_code == 0 and not _denies(notice) and not _approves(notice)
 
 
+# Agents whose end-of-turn hook Hivelane knows (not every agent has one).
+TURN_END_AGENTS = [a for a in AGENTS if (FIXTURES / a / "turn_end.json").is_file()]
+NOTHING_TO_DO: list[Any] = GARBAGE_ACKS + list(ACKS.values()) + [
+    {"continue_with": c} for c in ("", "  \n", None, 3, ["work"], {"a": 1})
+]
+
+
+@pytest.mark.parametrize("agent", TURN_END_AGENTS)
+def test_turn_end_continues_only_with_something_to_do(agent: str, workdir: Path) -> None:
+    """Carrying on is never a permission decision, and any answer that does
+    not clearly name work lets the agent stop."""
+    adapter = adapters.load(agent)
+    payload, _ = load_fixture(agent, "turn_end", workdir)
+    (event,) = adapter.normalize(payload)
+    out = adapter.render(event, EventAck(continue_with="Build the login page.\nThen run the tests.").model_dump())
+    assert out.exit_code == 0 and not _approves(out)
+    assert "permission" not in out.stdout.lower()
+    assert "Build the login page.\nThen run the tests." in " ".join(str(v) for v in json.loads(out.stdout).values())
+    for ack in NOTHING_TO_DO:
+        assert _is_allow(adapter.render(event, ack)), ack
+    assert _is_allow(adapter.render_notice(event, "Hivelane offline"))
+
+
+@pytest.mark.parametrize("agent", TURN_END_AGENTS)
+def test_turn_end_text_is_capped_and_printable(agent: str, workdir: Path) -> None:
+    adapter = adapters.load(agent)
+    payload, _ = load_fixture(agent, "turn_end", workdir)
+    (event,) = adapter.normalize(payload)
+    out = json.loads(adapter.render(event, {"continue_with": "a\x1b[2J\u202eb\r\n" + "x" * 50_000}).stdout)
+    text = max((v for v in out.values() if isinstance(v, str)), key=len)
+    assert len(text) <= base.MAX_CONTINUE_CHARS + 50 and text.endswith("\u2026")
+    assert all(ch.isprintable() or ch in "\n\t" for ch in text)
+
+
 def test_strictest_ack_wins() -> None:
     a, b, c = {"file_path": "a"}, {"file_path": "b"}, {"file_path": "c"}
     picked = base.strictest([(a, ACKS["allow"]), (b, ACKS["block"]), (c, ACKS["warn"])])

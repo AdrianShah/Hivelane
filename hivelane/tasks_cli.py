@@ -7,7 +7,8 @@ lapses (server/tasks.py). Every command talks to the local daemon (POST
 /tasks), which sends it to the room of the repo the current directory is in.
 
 Imports nothing from hivelane.cli: the CLI passes in what this needs (how
-to reach the daemon, how to print), so the two never import each other.
+to reach the daemon, how to print), so the two never import each other. What
+a claimed task says to the agent doing it is hivelane/task_text.py's.
 """
 
 from __future__ import annotations
@@ -21,6 +22,8 @@ import subprocess
 import time
 from typing import Any, Callable
 
+from hivelane import task_text
+
 # How often `claim --wait` asks again while nothing is ready.
 CLAIM_RETRY_SECONDS = 5.0
 # The daemon waits up to 5 s for the relay's reply.
@@ -29,10 +32,13 @@ REQUEST_TIMEOUT = 10.0
 _REASONS = {
     "not_found": "there is no task {id} in this room",
     "not_ready": "{id} is waiting on tasks it depends on",
+    "not_landed": "{id} is waiting for finished work it depends on to land on the shared branch",
+    "draft": "{id} is part of a draft plan; it can be claimed once someone starts the plan",
     "claimed": "{id} is already claimed by someone else",
     "not_claimer": "only the agent that claimed {id} can do that",
     "not_owner": "only whoever created or claimed {id} can do that",
     "closed": "{id} is already done or cancelled",
+    "not_done": "{id} is not done yet, so it cannot have landed",
     "none_ready": "no task is ready to claim in this repo",
     "limit": "the room's task list is full; finish or cancel some tasks first",
     "rate_limited": "too many task changes at once; try again in a moment",
@@ -59,6 +65,28 @@ def _csv(raw: str) -> list[str]:
     return [part.strip() for part in (raw or "").split(",") if part.strip()]
 
 
+def areas(raw: Any) -> list[str]:
+    """Directories as people and agents write them ("api", "api/", "api/**";
+    a list, or one comma-separated string) as plain names. Raises ValueError
+    for anything else: an area is a prefix, so a pattern such as "a*" would
+    reserve nothing while looking as if it did."""
+    names = []
+    for item in _csv(raw) if isinstance(raw, str) else raw or []:
+        given = str(item).strip()
+        name = given.rstrip("/\\*")
+        if name in ("", ".") or "*" in name or given[len(name):].startswith("*"):
+            raise ValueError(f"{given!r} is not a directory to reserve; name one such as api or web/src")
+        names.append(name)
+    return names
+
+
+def _areas(raw: str) -> list[str]:
+    try:
+        return areas(raw)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+
+
 def register(sub: Any, port_help: str, run: Callable[[argparse.Namespace], int]) -> None:
     """Add `hivelane task` and its subcommands to the CLI's parser; `run`
     (hivelane.cli.cmd_task) handles them."""
@@ -79,6 +107,9 @@ def register(sub: Any, port_help: str, run: Callable[[argparse.Namespace], int])
     add.add_argument("title", help="what needs doing, in one line")
     add.add_argument("--body", default="", help="more detail")
     add.add_argument("--files", type=_csv, default=[], metavar="A,B", help="files the task covers (reserved while claimed)")
+    add.add_argument("--areas", type=_areas, default=[], metavar="A,B", help="directories the task covers, for files that do not exist yet (e.g. api)")
+    add.add_argument("--check", default="", metavar="COMMAND", help="a command to run before calling it done (whoever claims it is told; Hivelane never runs it)")
+    add.add_argument("--landing", choices=("pr", "push"), default="", help="tasks after this one wait until its work lands on the shared branch, by pull request or by push")
     add.add_argument("--after", type=_csv, default=[], metavar="T1,T2", help="tasks that must be done first")
     add.add_argument("--for", dest="suggested_for", default="", metavar="NAME", help="suggest it for a teammate (`claim --next` offers it to them first)")
 
@@ -115,6 +146,7 @@ def register(sub: Any, port_help: str, run: Callable[[argparse.Namespace], int])
     done = actions.add_parser("done", parents=[common], help="mark your claimed task done (frees its files)")
     done.add_argument("task_id", metavar="ID")
     done.add_argument("result", nargs="?", default="", help="what came of it, e.g. a PR link")
+    done.add_argument("--pr", type=int, default=None, metavar="N", help="its pull request (found by itself when `gh` can read the repo)")
 
     release = actions.add_parser("release", parents=[common], help="give up your claim (the task is open again)")
     release.add_argument("task_id", metavar="ID")
@@ -132,6 +164,67 @@ def refusal(reply: dict[str, Any], task_id: str) -> str:
     return f"hivelane: {text}"
 
 
+Listing = Callable[[], list[dict[str, Any]]]
+
+
+def listing(call: Callable[[dict[str, Any]], dict[str, Any]], cwd: str) -> Listing:
+    """The room's whole list, asked for only when something needs it. It adds
+    detail to an answer we already have (a claim that went through, a
+    refusal), so a daemon that cannot give it now leaves that answer as it is."""
+
+    def ask() -> list[dict[str, Any]]:
+        try:
+            reply = call({"cwd": cwd, "op": "list", "include_closed": True})
+        except Exception:
+            return []
+        return list(reply.get("tasks") or []) if reply.get("ok") else []
+
+    return ask
+
+
+def claim_refusal(reply: dict[str, Any], task_id: str, ask: Listing) -> str:
+    """refusal(), naming what holds the task (or every task) up. Worked out
+    from the list: a relay may say only that a task is not ready."""
+    plain = refusal(reply, task_id)
+    reason = reply.get("reason")
+    if reason == "none_ready":
+        why = task_text.nothing_ready(ask())
+        return f"{plain}: {why}" if why else plain
+    if reason in ("not_ready", "not_landed", "draft") and task_id:
+        tasks = ask()
+        found = find(tasks, task_id)
+        why = task_text.waiting_on(found, tasks) if found else ""
+        return f"hivelane: {why}" if why else plain
+    return plain
+
+
+def full_text(task: dict[str, Any], me: str, ask: Listing) -> str:
+    """The whole task for the agent doing it; the list is fetched only when
+    the task builds on others."""
+    return task_text.describe(task, ask() if task.get("depends_on") else (), me)
+
+
+def not_kept(asked: dict[str, Any], reply: dict[str, Any]) -> list[str]:
+    """Which of the newer fields we sent are missing from the created task: a
+    daemon or relay from before them drops them without a word. Areas the
+    daemon refused by name (ignored_areas) are not among them."""
+    task = reply["task"]
+    names = ("check", "landing") if reply.get("ignored_areas") else ("areas", "check", "landing")
+    return [name for name in names if asked.get(name) and not task.get(name)]
+
+
+def reserves(task: dict[str, Any]) -> list[str]:
+    """What claiming task reserves: its areas (as "api/"), then its files."""
+    return [*task_text.area_names(task), *(task.get("files") or [])]
+
+
+def find(tasks: list[dict[str, Any]], task_id: str) -> dict[str, Any] | None:
+    """The task called task_id ("t3" and "3" mean T3), or None."""
+    wanted = task_id.strip().upper()
+    wanted = wanted if wanted.startswith("T") else f"T{wanted}"
+    return next((t for t in tasks if t.get("task_id") == wanted), None)
+
+
 def _printable(line: str) -> str:
     """line with every control, escape, bidi and other non-printable
     character turned into a space. Titles, bodies, notes, files and names come
@@ -140,7 +233,7 @@ def _printable(line: str) -> str:
     return "".join(ch if ch.isprintable() else " " for ch in str(line))
 
 
-def _left(task: dict[str, Any]) -> str:
+def time_left(task: dict[str, Any]) -> str:
     lease = task.get("lease_until")
     if not lease:
         return ""
@@ -148,19 +241,35 @@ def _left(task: dict[str, Any]) -> str:
     return f"{minutes} min left" if minutes < 120 else f"{minutes // 60} h left"
 
 
+def _landing(task: dict[str, Any]) -> str:
+    """" [not landed yet, PR #12]": how the task's work reaches the shared
+    branch, or whether it has ("" when nobody tracks that)."""
+    parts = []
+    if task.get("landed"):
+        parts.append("landed")
+    elif task.get("landing"):
+        parts.append("not landed yet" if task.get("status") == "done" else f"lands by {task['landing']}")
+    if task_text.number(task.get("pr")):
+        parts.append(f"PR #{task['pr']}")
+    if task_text.number(task.get("issue")):
+        parts.append(f"issue #{task['issue']}")
+    return f" [{', '.join(parts)}]" if parts else ""
+
+
 def task_line(task: dict[str, Any]) -> str:
     status = task.get("status", "?")
-    who = ""
+    who = " [draft]" if task.get("draft") else ""
     if status == "claimed":
-        who = f" [{task.get('claimer')}, {_left(task)}]"
+        who += f" [{task.get('claimer')}, {time_left(task)}]"
     elif status == "open" and task.get("depends_on"):
-        who = f" [after {', '.join(task['depends_on'])}]"
+        who += f" [after {', '.join(task['depends_on'])}]"
     if task.get("source") == "agent_plan":
         current = ", current step" if task.get("active") else ""
         who += f" [step of {task.get('lane') or task.get('created_by')}'s plan{current}]"
     elif status == "open" and task.get("suggested_for"):
         who += f" [for {task['suggested_for']}]"
-    files = task.get("files") or []
+    who += _landing(task)
+    files = reserves(task)
     shown = f"  ({', '.join(files[:3])}{', …' if len(files) > 3 else ''})" if files else ""
     return _printable(f"{task.get('task_id', '?'):>4}  {status:<9} {task.get('title') or '(encrypted)'}{who}{shown}")
 
@@ -169,7 +278,13 @@ def _details(task: dict[str, Any]) -> list[str]:
     lines = [task_line(task)]
     if task.get("body"):
         lines.extend(f"      {_printable(line)}" for line in str(task["body"]).split("\n"))
-    lines.append(_printable(f"      created by {task.get('created_by')}"))
+    if task.get("check"):
+        lines.extend(f"      check before done: {_printable(line)}" for line in str(task["check"]).split("\n"))
+    unverified = " (from a dashboard; nobody checked the name)" if task.get("dashboard_tag") else ""
+    lines.append(_printable(f"      created by {task.get('created_by')}{unverified}"))
+    done_in = [part for part in task_text.where(task) if not part.startswith("PR ")]
+    if done_in:
+        lines.append(_printable(f"      work is on {', '.join(done_in)}"))
     for note in task.get("notes") or []:
         label = {"done": "result", "cancel": "cancelled"}.get(note.get("kind"), "note")
         lines.append(_printable(f"      {label} from {note.get('user_id')}: {note.get('text')}"))
@@ -195,12 +310,11 @@ def cmd_task(
             return 1
         tasks = list(reply.get("tasks") or [])
         if action == "show":
-            wanted = task_id.strip().upper()
-            wanted = wanted if wanted.startswith("T") else f"T{wanted}"
-            tasks = [t for t in tasks if t.get("task_id") == wanted]
-            if not tasks:
-                say(refusal({"reason": "not_found"}, wanted), err=True)
+            found = find(tasks, task_id)
+            if found is None:
+                say(refusal({"reason": "not_found"}, task_id), err=True)
                 return 1
+            tasks = [found]
         if getattr(args, "mine", False):
             tasks = [t for t in tasks if t.get("claimer") == reply.get("me")]
         if args.json:
@@ -222,7 +336,7 @@ def cmd_task(
     if action == "add":
         body.update(
             op="create", title=args.title, body=args.body, files=args.files, depends_on=args.after,
-            suggested_for=args.suggested_for,
+            suggested_for=args.suggested_for, areas=args.areas, check=args.check, landing=args.landing,
         )
     elif action == "claim":
         if not task_id and not args.next:
@@ -235,6 +349,8 @@ def cmd_task(
         body.update(text=args.text)
     elif action == "done":
         body.update(text=args.result)
+        if args.pr is not None:
+            body.update(pr=args.pr)
     elif action == "cancel":
         body.update(text=args.reason)
 
@@ -242,7 +358,7 @@ def cmd_task(
     announced = False
     while True:
         reply = call(body)
-        retry = action == "claim" and reply.get("reason") in ("none_ready", "not_ready", "claimed")
+        retry = action == "claim" and reply.get("reason") in ("none_ready", "not_ready", "not_landed", "draft", "claimed")
         if reply.get("ok") or not retry or time.monotonic() >= deadline:
             break
         if not announced:
@@ -250,8 +366,9 @@ def cmd_task(
             announced = True
         time.sleep(min(CLAIM_RETRY_SECONDS, max(0.0, deadline - time.monotonic())))
 
+    ask = listing(call, cwd)
     if not reply.get("ok"):
-        say(refusal(reply, task_id), err=True)
+        say(claim_refusal(reply, task_id, ask) if action == "claim" else refusal(reply, task_id), err=True)
         return 1
     task = reply.get("task") or {}
     tid = task.get("task_id", task_id.upper())
@@ -259,16 +376,31 @@ def cmd_task(
         say(_printable(f"hivelane: created {tid}: {task.get('title') or args.title}"))
         if reply.get("ignored_files"):
             say(f"hivelane: not reserving ignored files: {', '.join(reply['ignored_files'])}", err=True)
+        if reply.get("ignored_areas"):
+            say(
+                _printable(
+                    f"hivelane: cannot reserve as an area: {', '.join(reply['ignored_areas'])} "
+                    "(name a directory inside the repo that is not ignored)"
+                ),
+                err=True,
+            )
+        lost = not_kept(body, reply)
+        if lost:
+            say(f"hivelane: the daemon or relay is too old for {', '.join(lost)}; the task was created without", err=True)
     elif action == "claim":
-        files = task.get("files") or []
-        reserved = f"; reserved for you: {', '.join(files)}" if files else ""
-        say(_printable(f"hivelane: claimed {tid}: {task.get('title') or ''} ({_left(task)}{reserved})"))
+        reserved = task_text.reserved(task)
+        reserved = f"; reserved for you: {reserved}" if reserved else ""
+        say(_printable(f"hivelane: claimed {tid}: {task.get('title') or ''} ({time_left(task)}{reserved})"))
+        # An agent often claims from a shell: this output is all it gets.
+        say(full_text(task, str(reply.get("me") or ""), ask))
     elif action == "renew":
-        say(f"hivelane: renewed {tid} ({_left(task)})")
+        say(f"hivelane: renewed {tid} ({time_left(task)})")
     elif action == "note":
         say(f"hivelane: noted on {tid}")
     elif action == "done":
         say(f"hivelane: {tid} is done; its files are free")
+        if reply.get("landing_note"):
+            say(_printable(f"hivelane: {reply['landing_note']}"))
     elif action == "release":
         say(f"hivelane: released {tid}; it is open again")
     elif action == "cancel":
@@ -316,12 +448,14 @@ def _import_github(
         say(refusal(listed, ""), err=True)
         return 1
     titles = [str(t.get("title") or "") for t in listed.get("tasks") or []]
+    # Issues the GitHub mirror made from tasks are not new work.
+    mirrored = {t.get("issue") for t in listed.get("tasks") or [] if t.get("issue")}
     added = skipped = 0
     for issue in issues if isinstance(issues, list) else []:
         if not isinstance(issue, dict) or issue.get("number") is None:
             continue
         prefix = f"#{issue['number']} "
-        if any(title.startswith(prefix) for title in titles):
+        if issue["number"] in mirrored or any(title.startswith(prefix) for title in titles):
             skipped += 1
             continue
         parts = (str(issue.get("url") or ""), str(issue.get("body") or "")[:1500])

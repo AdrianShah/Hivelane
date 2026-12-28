@@ -11,6 +11,7 @@ import { threadHeadline, threadList, threadState } from '../dashboard/negotiatio
 import { EditsChart, Sparkline } from './Charts';
 import { LaneRow } from './LaneRow';
 import MergeOrderCard from './MergeOrderCard';
+import RecapCard from './RecapCard';
 import SetupGuide from './SetupGuide';
 import { CONN_LABEL, type ActivityItem, type LaneView, type V3Model } from './model';
 
@@ -237,6 +238,8 @@ export default function DashboardView({ model }: { model: V3Model }) {
             </button>
           </div>
         </section>
+
+        <RecapCard model={model} />
 
         <div className="v3-stats">
           <StatCard

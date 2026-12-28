@@ -450,6 +450,13 @@ attaches an approval to it. A repo can keep requests out of agent context
 entirely with `negotiation_context = false`. In an e2e room the text travels
 only inside `"negotiate"` blobs, and the path and symbols are keyed hashes.
 
+The room's [brief](briefs.md) is teammate text too. Your agent is told only
+that one exists until you published it yourself, approved exactly that text,
+or trust its author fully. Each daemon also keeps the last brief and its tasks
+in `HIVELANE_HOME/briefs/`, readable by your account only, to give them back
+to a relay that lost them. From an encrypted room that copy is plain text on
+your disk, like the room key next to it, and it is never sent out unsealed.
+
 By default nothing a teammate sends reaches your agent until you approve
 that message. Each person sets per-teammate trust (`approve`, `partial`,
 `full`) in their personal config only, never in `.hivelane.toml`, which is
@@ -466,6 +473,35 @@ human-only. There is no MCP tool for it, nothing in hook payloads or from the
 relay can approve, and the CLI demands a person at a terminal. An agent that
 can run arbitrary code as you is outside what Hivelane can stop
 ([details](negotiation.md#why-your-agent-cant-approve-for-you)).
+
+### Autopilot approvals
+
+With [autopilot](autopilot.md) on, text written by teammates directs your
+agent without you reading each task first. What keeps that in your hands:
+
+- **Off by default and personal.** It is stored per relay and room in your
+  personal config (mode 0600, replaced atomically). `.hivelane.toml` is
+  refused if it contains `autopilot`.
+- **Approval is of content.** You approve SHA-256 digests of the brief and
+  tasks as they were printed to you. The relay and teammates are not trusted
+  to say what was approved: reusing a task id or revision for other text, or
+  editing a task afterwards, leaves it unapproved. A malformed, unreadable or
+  90-day-old entry approves nothing.
+- **What you read is what the agent gets.** Hidden, control and bidi
+  characters are shown by code point and make a task unapprovable, as does
+  ciphertext this machine cannot open. Teammates' text is wrapped behind a
+  margin, so it cannot imitate the prompt.
+- **Outside tasks stand apart.** Tasks from dashboards (unverified names) and
+  imported GitHub issues are approved only one at a time, by ID.
+- **Human-only.** `hivelane autopilot on` and `approve` need a terminal, a
+  typed random code and a shell no agent has marked as its own. No MCP tool or
+  daemon endpoint approves. As with trust, an agent that can run arbitrary
+  code as you is outside what Hivelane can stop
+  ([details](autopilot.md#why-your-agent-cant-approve-for-you)).
+
+A relay that lies about name bindings could pass off a task as written by a
+teammate you trust at `full`. If you do not trust the relay that far, leave
+everyone below `full`, and every later task waits for you.
 
 ### Tasks from dashboards
 
@@ -605,6 +641,11 @@ dashboard that already receives the feed shows them, the preference sits in
 that browser's `localStorage` (`hivelane:notify:<CODE>`), and nothing about
 them reaches the relay.
 
+The dashboard also keeps the time it last showed each room there
+(`hivelane:last-seen:<relay>|<CODE>`), for the "While you were away" recap. The
+relay sees it only as the `since` of a `history_request`, in a room that keeps
+history.
+
 ## Daemon and hooks
 
 Every machine runs one Hivelane daemon on `127.0.0.1:4600` (or `HIVELANE_PORT`).
@@ -685,7 +726,7 @@ is encrypted), the daemon replaces likely secrets with `[REDACTED:<kind>]`
 | `mysql-password` | `mysql … -pSECRET` / `--password=SECRET` |
 | `private-key` | `-----BEGIN … PRIVATE KEY-----` and PGP `PRIVATE KEY BLOCK` armour (to the END line, or the end of a truncated diff); a PuTTY key's `Private-Lines` |
 | `jwt` | `eyJ….eyJ….…` |
-| `secret` | a quoted literal of 8+ characters (optionally `f"…"`, `b"…"`, `r"…"`) assigned to a secret-sounding name (`api_key = "…"`, `"password": "…"`, `const apiKey: string = "…"`); for password/passphrase/secret names the value may contain spaces. Unquoted `key: value` too in `.yaml`, `.toml`, `.ini`, `.cfg`, `.conf`, `.properties` files and in prompts and plans |
+| `secret` | a quoted literal of 8+ characters (optionally `f"…"`, `b"…"`, `r"…"`) assigned to a secret-sounding name (`api_key = "…"`, `"password": "…"`, `const apiKey: string = "…"`); for password/passphrase/secret names the value may contain spaces. Unquoted `key: value` too in `.yaml`, `.toml`, `.ini`, `.cfg`, `.conf`, `.properties` files and in prompts and plans. In prompts and plans also in the middle of a sentence (`log in with password=…`), if the value has a letter and a digit and does not read as code or a file path |
 | `env-value` | every value of a `KEY=value` line in a file named `.env*` or `*.env` |
 | `custom` | anything matching the repo's `redact_patterns` |
 
@@ -800,7 +841,9 @@ room without being able to read it.
   id and a boolean).
 
 It still sees: who is in the room and when, display names and agent kinds,
-which hashed files and symbols each person touches and how often, line-range
+which hashed files and symbols each person touches and how often, which
+hashed directories each checked file is in (so the shape of the folder tree,
+not its names; this is how [reserved areas](tasks.md#areas) work), line-range
 numbers, timing and message sizes (blobs are padded to size buckets, so
 sizes are coarse: 256 B, powers of two to 16 KiB, then 16 KiB steps). The
 repo id is a keyed hash in e2e rooms (`hash("repo:" + repo_id)`): the plain

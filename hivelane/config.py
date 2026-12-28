@@ -10,8 +10,8 @@ repo (`rooms`), and the secrets that must never be committed: e2e room keys
 the relay that issued it (`secret_relays`) and is only ever handed to that
 relay, so a share link or a cloned repo naming another relay gets none of them.
 Precedence, highest first: explicit overrides (CLI flags) > environment >
-personal file > project file > defaults, except `room`, the windows, `e2e` and
-`history_hours`, which the project file owns when present so one person's
+personal file > project file > defaults, except `room`, the windows, `e2e`,
+`landing` and `history_hours`, which the project file owns when present so one person's
 personal config cannot silently split them from the team.
 
 Stdlib only (tomllib for reading, a tiny writer for the handful of keys we
@@ -65,6 +65,7 @@ _PROJECT_KEYS = (
     "share_diffs",
     "plan_tasks",
     "shell_edits",
+    "landing",
     "negotiation_context",
     "e2e",
     "calibration",
@@ -87,6 +88,8 @@ _PERSONAL_KEYS = (
     "secret_relays",
     "rooms",
     "trust",
+    "autopilot",
+    "github_mirror",
 )
 # Secrets: personal file only. One found in the committed project file has
 # already leaked to everyone with the repo, so it is an error, not ignored.
@@ -112,6 +115,10 @@ _PLAIN_RELAY_RE = re.compile(r"^wss?://[A-Za-z0-9.:\[\]-]+(?:/[A-Za-z0-9._~/-]*)
 # (no check, only report what changed), or "off".
 SHELL_EDIT_MODES = ("warn", "block", "observe", "off")
 DEFAULT_SHELL_EDITS = "warn"
+# How finished work reaches the shared branch where GitHub leaves the choice to
+# the team (hivelane/landing_rules.py): a pull request, or a direct push.
+LANDING_MODES = ("pr", "push")
+DEFAULT_LANDING = "pr"
 # Shared exploration memory settings, most to least shared.
 EXPLORATION_MODES = ("summaries", "paths", "local", "off")
 
@@ -139,6 +146,10 @@ class HivelaneConfig:
     plan_tasks: bool = True
     # Shell commands as edits: one of SHELL_EDIT_MODES.
     shell_edits: str = DEFAULT_SHELL_EDITS
+    # How finished work lands, one of LANDING_MODES (the team's choice: project
+    # file only). It counts only in a repo with no rules of its own on GitHub;
+    # hivelane.landing_rules.effective() combines the two.
+    landing: str = DEFAULT_LANDING
     # Shared exploration memory (hivelane/exploration.py): what agents read
     # and summarise is shared so teammates' agents need not re-read it.
     # "summaries" (paths and published summaries), "paths" (paths only),
@@ -493,6 +504,21 @@ def _apply(base: dict[str, Any], data: dict[str, Any], path: Path, *, project: b
                 f"cannot decide whose messages reach your agent. Remove it, and set levels "
                 f"with `hivelane trust NAME LEVEL` (kept in {personal_config_path()})"
             )
+        if "autopilot" in data:
+            # Nor may it switch your agents to working on their own.
+            raise ConfigFileError(
+                f"{path}: autopilot must never be in the committed project file: a repository "
+                f"cannot decide that your agents work on their own. Remove it, and turn it on "
+                f"with `hivelane autopilot on` (kept in {personal_config_path()})"
+            )
+        if "github_mirror" in data:
+            # It publishes the room's plan under one person's GitHub login.
+            raise ConfigFileError(
+                f"{path}: github_mirror must never be in the committed project file: a "
+                f"repository cannot decide to publish your team's tasks with your GitHub "
+                f"login. Remove it, and run `hivelane github mirror on` yourself (kept in "
+                f"{personal_config_path()})"
+            )
     for key in ("room", "relay", "name", "agent"):
         if key in data:
             if not isinstance(data[key], str) or not data[key].strip():
@@ -554,6 +580,12 @@ def _apply(base: dict[str, Any], data: dict[str, Any], path: Path, *, project: b
         if not isinstance(mode, str) or mode.strip().lower() not in SHELL_EDIT_MODES:
             raise ConfigFileError(f"{path}: shell_edits must be one of {', '.join(SHELL_EDIT_MODES)}")
         base["shell_edits"] = mode.strip().lower()
+    if "landing" in data:
+        mode = data["landing"]
+        if not isinstance(mode, str) or mode.strip().lower() not in LANDING_MODES:
+            raise ConfigFileError(f'{path}: landing must be "pr" or "push"')
+        if project:  # the team's: one person cannot start pushing past the others
+            base["landing"] = mode.strip().lower()
     if "exploration" in data:
         value = data["exploration"]
         if value is True:
@@ -961,6 +993,33 @@ def forget_room(repo_id: str) -> bool:
     merged = {str(k): dict(v) if isinstance(v, dict) else v for k, v in current.items() if str(k) != key}
     write_personal_config(rooms=merged)
     return True
+
+
+def room_of_checkout(root: Path, repo_id: str) -> Optional[tuple[str, str]]:
+    """The remembered `(room, relay)` of the repo at `root`: under its
+    identity, else under the checkout's own id, which is all a repo with no
+    origin can be recognised by once its first commit or its remote gives it
+    a new identity."""
+    from hivelane import gitinfo
+
+    return remembered_room(repo_id) or remembered_room(gitinfo.checkout_id(root))
+
+
+def remember_checkout(root: Path, repo_id: str, room: str, relay: str) -> None:
+    """remember_room for the repo at `root`, also under the checkout's own id
+    while its identity can still change (no origin yet)."""
+    from hivelane import gitinfo
+
+    remember_room(repo_id, room, relay)
+    checkout = gitinfo.checkout_id(root, create=not gitinfo.has_origin(root))
+    remember_room(checkout, room, relay)
+
+
+def forget_checkout(root: Path, repo_id: str) -> bool:
+    from hivelane import gitinfo
+
+    known = forget_room(repo_id)
+    return forget_room(gitinfo.checkout_id(root)) or known
 
 
 def _update_file(
