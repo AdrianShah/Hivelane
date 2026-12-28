@@ -1,0 +1,2 @@
+{"payload": {"session_id": "s1", "cwd": "{tmp}", "permission_mode": "acceptEdits", "hook_event_name": "Stop", "stop_hook_active": true, "last_assistant_message": "Done.", "background_tasks": [], "session_crons": []},
+ "expect": [{"kind": "turn_end", "stop_active": true}]}

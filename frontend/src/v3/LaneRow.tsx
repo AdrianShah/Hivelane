@@ -4,6 +4,8 @@ import Bee from '../components/Bee';
 import Icon from '../components/Icon';
 import { laneBuckets, type LineRange } from '../dashboard/charts';
 import { unpushedText } from '../dashboard/laneReducer';
+import { heldPlanTask, heldPlanTaskLabel } from '../dashboard/planControl';
+import { leaseLabel } from '../dashboard/taskReducer';
 import { LANE_STATE_LABEL } from '../dashboard/laneState';
 import { diffFor, type SessionLog } from '../dashboard/sessionLog';
 import type { ConflictAlert } from '../types';
@@ -97,6 +99,7 @@ function LaneRowImpl({ lane, log, conflicts, lanes, held, open, onToggle, isOwne
   const intent = lane.intent ?? lane.plan?.summary ?? lane.caption;
   const problem = lane.state === 'blocked' || lane.state === 'waiting' || lane.state === 'conflict';
   const step = lane.planProgress && lane.planProgress.total > 0 ? lane.planProgress : null;
+  const planTask = heldPlanTask(lane.claimedTasks);
 
   return (
     <li id={`lane-${lane.id}`} className={nested ? 'v3-lanes__sub' : undefined}>
@@ -121,6 +124,12 @@ function LaneRowImpl({ lane, log, conflicts, lanes, held, open, onToggle, isOwne
               </span>
             ) : null}
           </span>
+          {planTask ? (
+            <span className="v3-lane-row__task" title={heldPlanTaskLabel(planTask)}>
+              <Icon name="claim" size={13} className="shrink-0" />
+              <span>{heldPlanTaskLabel(planTask)}</span>
+            </span>
+          ) : null}
         </span>
         <span className="v3-lane-row__file" title={file ?? undefined}>
           {file ? <bdi>{file}</bdi> : <span className="v3-faint">no edits yet</span>}
@@ -140,6 +149,12 @@ function LaneRowImpl({ lane, log, conflicts, lanes, held, open, onToggle, isOwne
           ) : (
             <p className="v3-lane-detail__intent v3-faint">No intent shared yet.</p>
           )}
+          {planTask ? (
+            <p className="v3-label">
+              {heldPlanTaskLabel(planTask)} · {leaseLabel(planTask.task, nowSeconds)} · claimed as {lane.id}, by any of
+              their chats
+            </p>
+          ) : null}
           {step ? (
             <p className="v3-label">
               Plan: {step.done}/{step.total} steps done

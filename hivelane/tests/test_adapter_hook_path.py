@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from hivelane import adapters, hook_fast
-from hivelane.tests.test_adapter_conformance import ACKS, load_fixture
+from hivelane.tests.test_adapter_conformance import ACKS, TURN_END_AGENTS, load_fixture
 from hivelane.tests.test_hook_fast import HEAVY, SLOW_STDLIB, stub_daemon, unused_port  # noqa: F401
 
 PROBE = r"""
@@ -86,6 +86,43 @@ def test_hook_never_imports_the_daemon_stack(
         (event,) = adapter.normalize(payload)
         expected = adapter.render_notice(event, hook_fast.OFFLINE_NOT_RUNNING).stdout
         assert json.loads(stdout) == json.loads(expected)
+
+
+@pytest.mark.parametrize("agent", TURN_END_AGENTS)
+@pytest.mark.parametrize("scenario", ["nothing", "work", "no-daemon"])
+def test_turn_end_hook_is_cheap_and_silent(
+    agent: str, scenario: str, stub_daemon: tuple[int, dict[str, Any]], tmp_path: Path  # noqa: F811
+) -> None:
+    """The real command, in a process of its own: the same import budget as an
+    edit's hook, and not a byte of output unless there is work."""
+    port, state = stub_daemon
+    payload, _ = load_fixture(agent, "turn_end", tmp_path)
+    if scenario == "work":
+        state["ack"] = {"decision": "allow", "continue_with": "build it"}
+    if scenario == "no-daemon":
+        port = unused_port()
+    # A repo that would have its daemon started by an edit.
+    (tmp_path / ".hivelane.toml").write_text('room = "ABC"\n', encoding="utf-8")
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "token").write_text("t" * 43, encoding="ascii")
+    state["proof_token"] = "t" * 43
+    result = subprocess.run(
+        [sys.executable, "-c", PROBE, agent],
+        input=json.dumps(payload).encode(),
+        env=dict(os.environ, HIVELANE_PORT=str(port), HIVELANE_HOME=str(home)),
+        capture_output=True,
+        timeout=30,
+    )
+    stderr = result.stderr.decode(errors="replace")
+    assert result.returncode == 0 and "CODE=0" in stderr, stderr
+    loaded_line = next(line for line in stderr.splitlines() if line.startswith("LOADED="))
+    roots = {name.split(".")[0] for name in ast.literal_eval(loaded_line.removeprefix("LOADED="))}
+    assert not roots & (HEAVY | SLOW_STDLIB)
+    assert bool(result.stdout) == (scenario == "work")
+    assert [e["kind"] for e in state["events"]] == ([] if scenario == "no-daemon" else ["turn_end"])
+    # Neither a daemon started nor an offline notice recorded.
+    assert sorted(p.name for p in home.iterdir()) == ["token"]
 
 
 def _run(agent: str, payload: Any, port: int, monkeypatch: pytest.MonkeyPatch, home: Path) -> tuple[int, str]:

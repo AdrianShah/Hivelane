@@ -31,6 +31,7 @@ managing the daemon, or for advanced and scripted use.
 | [`ghost-merge`](#hivelane-ghost-merge) | Approve the check command a ghost merge runs. |
 | [`kickoff`](#hivelane-kickoff) | Turn a conversation into a [shared plan](kickoff.md): a brief and tasks the team's agents split. |
 | [`task`](#hivelane-task) | The room's shared task list: add, claim, finish (a claimed task reserves its files). |
+| [`autopilot`](#hivelane-autopilot) | Let your agents work through the room's plan on their own (off by default). |
 
 Global options: `--version` prints `hivelane X.Y.Z`; `-h`/`--help` works on
 every command.
@@ -263,7 +264,7 @@ hivelane doctor [--root PATH] [--port PORT]
 
 Runs every check and prints a fix for each failure: Python version, git
 repository, `.hivelane.toml`, agent hooks, daemon running, repo connected, relay
-reachable, protocol compatibility, and clock skew against the relay. Exits 1 if
+reachable, protocol compatibility, the end-of-turn hook if you have it, and clock skew against the relay. Exits 1 if
 any check fails.
 
 | Option | Description |
@@ -504,6 +505,30 @@ a person at a terminal (stdin and stdout a TTY), so an agent's shell tool
 cannot do it. Lowering trust and denying always work. See
 [Trust and approval](negotiation.md#trust-and-approval).
 
+## hivelane autopilot
+
+```text
+hivelane autopilot on [--tasks N] [--minutes N] [--port PORT]
+hivelane autopilot approve [ID] [--port PORT]
+hivelane autopilot off [--all] [--port PORT]
+hivelane autopilot status [--port PORT]
+```
+
+`on` prints the room's brief and open tasks in full, asks how many tasks (1 to
+100, default 10) and minutes (1 to 1440, default 120) a run may take unless
+`--tasks` and `--minutes` say so, and turns autopilot on once you type back a
+code. `approve` does the same for tasks added since, or for the one named by
+`ID`, which is the only way to approve a task that came from a dashboard or a
+GitHub issue. `on` also adds the agents' end-of-turn hook to your user-level
+agent settings, after naming the files, and `off` removes it once autopilot is
+on in no room. `on` and `approve` refuse to run without a person at a terminal, or in a shell
+that belongs to an agent. `off` (with `--all`, in every room and without the
+daemon) and `status` always work. Exit 1 when nothing was approved because you
+did not confirm, the plan cannot be read or the relay refused, and when a hook
+could not be added (autopilot is then on, but that agent does not carry on by
+itself). See
+[Autopilot](autopilot.md#approving-what-your-agents-may-do-on-their-own).
+
 ## hivelane relay
 
 ```text
@@ -542,7 +567,7 @@ blocks `hivelane up` there until you stop it.
 
 ```text
 hivelane hook claude-code [--port PORT] [--hold SECONDS]
-hivelane hook install claude-code [--global]
+hivelane hook install claude-code [--global] [--autopilot]
 hivelane hook uninstall claude-code [--global]
 ```
 
@@ -565,10 +590,27 @@ hivelane hook uninstall claude-code [--global]
   `.claude/settings.json` in the current directory (`--global`:
   `~/.claude/settings.json`), leaving your other hooks untouched. `hivelane up`
   does the install for you.
+- `hook install --autopilot` (any of the four agents) also adds the
+  end-of-turn hook autopilot uses to hand an agent its next task. `hivelane up`
+  does not add it for you: without autopilot it would only start a process at
+  the end of every turn. It goes into your user-level settings, whatever the
+  scope of the other hooks, and covers all your repos. Once one agent has it,
+  `hivelane up` and `hook install` keep it current and add it for your other
+  agents. The hook waits up to 25 s for work (`--hold 25`, with a 35 s timeout;
+  `--hold 0` never waits, and later installs keep that). Gemini CLI waits 10 s
+  at most, with a 20 s timeout, because Esc does not end its hooks. In
+  Claude Code and Codex, press Esc to stop waiting; in Cursor that is
+  unverified. `hook uninstall --global` removes it with the rest.
 - `gemini-cli` works the same way: `hivelane hook install gemini-cli` adds
   BeforeAgent/BeforeTool/AfterTool hooks (matching `write_file` and `replace`)
   to `.gemini/settings.json` (`--global`: `~/.gemini/settings.json`). A block
   is returned as `{"decision": "deny"}`; a warn as a `systemMessage`.
+- With `--autopilot`, the end-of-turn hook is `AfterAgent` in
+  `~/.gemini/settings.json` and `stop` in `~/.cursor/hooks.json`. Cursor stops
+  continuing a conversation after 50 follow-ups; set a lower `loop_limit` on
+  the `stop` entry if you want one, and later installs keep it. Continuing is
+  meant for the Cursor desktop app: in the terminal agent (`cursor-agent`) it is
+  unverified and probably does nothing.
 - Every adapter also hooks the agent's shell tool (Claude Code and Codex
   `Bash`, Gemini CLI `run_shell_command`, Cursor `Shell`), so edits made by
   shell commands are coordinated too; see
@@ -606,7 +648,9 @@ is not coordinated until it is fixed.
 holds `name`, `relay`, `agent`, per-repo remembered rooms (`rooms`), and the
 per-room secrets that must never be committed: `room_keys`, `owner_tokens`,
 `invite_secrets` (from invite links) and `member_tokens` (issued by the relay
-once you were let in; the daemon writes these). The last three are bound to
+once you were let in; the daemon writes these). It also holds your `trust`
+levels and `autopilot` approvals, which are refused in `.hivelane.toml`.
+`owner_tokens`, `invite_secrets` and `member_tokens` are bound to
 the relay that issued them (`secret_relays`) and only ever sent to that relay:
 a link or a cloned repo's `.hivelane.toml` that names the same room on another
 relay gets none of them. It can't override `.hivelane.toml`'s room or conflict

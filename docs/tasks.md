@@ -314,6 +314,20 @@ When a team has published a plan (a brief together with its tasks, from
   waiting. Every task lists what it waits for, what it came after and what it
   unlocks; choosing one of those jumps to it.
 
+**Pause new work** stops the whole room's agents from picking up new tasks on
+their own. It does not interrupt an agent that is already on a task, and people
+can still claim tasks by hand. Anyone whose dashboard was let into the room can
+press it; from a dashboard, only the room's owner can **resume** a paused plan
+or **start** a draft (members have `hivelane kickoff resume` and `start`). The
+button is on the Plan view, at the top of the main view and in the command menu
+(⌘K or Ctrl+K). While the plan is a draft or paused, a line above every other
+view says so.
+
+On the main view, the lane of someone who holds a task from the plan names that
+task. The claim is under the person's name, so it may be any of their chats.
+The dashboard does not show who lets their agent work on its own: that setting
+never leaves their machine.
+
 Tasks added by hand, and agents' own plan steps, stay in the Tasks view.
 Everything on the page is shown as plain text. In an encrypted room the brief
 and the task titles need the room key; without it the page shows where each

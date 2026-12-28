@@ -1,0 +1,2 @@
+{"payload": {"session_id": "s1", "cwd": "{tmp}", "hook_event_name": "SubagentStop", "stop_hook_active": false, "agent_id": "a1", "agent_type": "Explore", "last_assistant_message": "Found it."},
+ "expect": [{"kind": "subagent_stop", "subagent_id": "a1", "subagent_type": "Explore", "stop_active": null}]}

@@ -14,7 +14,7 @@ import hashlib
 import json
 from typing import Any, Mapping
 
-TASK_FIELDS = ("title", "body", "files", "areas", "check")
+TASK_FIELDS = ("title", "body", "files", "areas", "check", "landing")
 BRIEF_FIELDS = ("title", "goal", "stack", "constraints", "out_of_scope", "contracts", "landing")
 
 

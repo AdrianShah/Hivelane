@@ -1,0 +1,2 @@
+{"payload": {"conversation_id": "conv1", "generation_id": "g1", "model": "auto", "cursor_version": "2.0", "workspace_roots": ["{tmp}"], "user_email": null, "transcript_path": null, "hook_event_name": "stop", "status": "completed", "loop_count": 0},
+ "expect": [{"kind": "turn_end", "session_id": "conv1", "cwd": "{tmp}", "stop_active": false, "hold": null}]}

@@ -46,6 +46,8 @@ import { useMyName } from './dashboard/useMyName';
 import { useDashboardState, viewFromParam } from './dashboard/useDashboardState';
 import { useThemePref } from './dashboard/useTheme';
 import { readViewParam } from './dashboard/useUrlState';
+import { applyBriefReply } from './dashboard/planControl';
+import { usePlanControl } from './dashboard/usePlanControl';
 import {
   applyFeedbackUpdate,
   decisionScope,
@@ -111,6 +113,7 @@ import {
 } from './v3/model';
 import { buildCommands } from './v3/menuCommands';
 import { CommandMenu, InviteContent, InviteSheet, Toasts } from './v3/Overlays';
+import { PlanControls, PlanStrip } from './v3/PlanControls';
 import { useToasts } from './v3/useToasts';
 import PlanView from './v3/PlanView';
 import SetupGuide from './v3/SetupGuide';
@@ -371,6 +374,19 @@ export default function App() {
     ws.send(JSON.stringify(frame));
     return true;
   };
+
+  // Pause (anyone here), start and resume (owners) for the team's plan.
+  const { control: plan, onReply: onPlanReply } = usePlanControl({
+    brief,
+    isOwner,
+    connected: status === 'connected',
+    send: (frame) => {
+      const ws = wsRef.current;
+      if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+      ws.send(JSON.stringify(frame));
+      return true;
+    },
+  });
 
   /** Owner resolve actions (hold_release, queue_order, nudge). */
   const sendOwnerFrame = (frame: HoldRelease | QueueOrder | Nudge, done: string): boolean => {
@@ -1000,6 +1016,10 @@ export default function App() {
             break;
           }
 
+          case 'brief_reply':
+            if (onPlanReply(msg) && msg.ok) setBrief((prev) => applyBriefReply(prev, msg.brief));
+            break;
+
           case 'merge_order':
             if (!isOurAnswer(msg)) break;
             if (msg.reason === 'rate_limited') {
@@ -1121,7 +1141,7 @@ export default function App() {
       paths.clear();
       repos.clear();
     };
-  }, [wsUrl, e2eKey, roomId, joinAttempt, recordFeedEvent, showToast, addActivity]);
+  }, [wsUrl, e2eKey, roomId, joinAttempt, recordFeedEvent, showToast, addActivity, onPlanReply]);
 
   const copyText = (label: string, text: string) => {
     void copyToClipboard(text).then((ok) => showToast(ok ? `${label} copied` : `Could not copy ${label.toLowerCase()}`));
@@ -1337,6 +1357,7 @@ export default function App() {
     mergeOrder,
     negotiations,
     highlightFile,
+    plan,
     actions,
   };
 
@@ -1344,6 +1365,7 @@ export default function App() {
   // close over refs).
   const getCommands = () => buildCommands(actions, {
     isOwner,
+    plan,
     toggleTheme: () => {
       const dark = document.documentElement.dataset.theme === 'dark';
       setThemePref(dark ? 'light' : 'dark');
@@ -1406,6 +1428,7 @@ export default function App() {
           </div>
         </section>
       ) : null}
+      <PlanStrip control={plan} view={view} />
     </>
   );
 
@@ -1507,6 +1530,7 @@ export default function App() {
           nowSeconds={laneNow}
           connected={status === 'connected'}
           onCopy={copyText}
+          controls={<PlanControls control={plan} compact />}
         />
       );
       break;

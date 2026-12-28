@@ -29,6 +29,14 @@ fetched 2026-10-04. What the docs say, and what this module relies on:
   (model-visible) and top-level `systemMessage` (UI notice) are supported on
   PreToolUse, PostToolUse and UserPromptSubmit.
 
+- Stop (matcher ignored; `stop_hook_active`, `permission_mode`; fetched
+  2026-12-24) runs when a turn ends. Its stdout must be JSON or empty, and
+  `{"decision": "block", "reason": ...}` does not refuse anything: Codex goes
+  on with `reason` as a new prompt. Subagents have SubagentStop, which is not
+  used, and an interrupted turn has Interrupt (that Stop then does not run is
+  implied by that, not stated). Hook text over about 2,500
+  tokens is replaced by a preview (base.MAX_CONTINUE_CHARS).
+
 Hence: can_block True, has_intent True, has_post_edit True, and the JSON
 response contract is the same as Claude Code's.
 """
@@ -64,6 +72,10 @@ SHELL_TOOL = SHELL_TOOLS[0]
 
 PRE_TOOL_TIMEOUT = 5
 OTHER_TIMEOUT = 10
+
+# Whether an install adds the Stop entry for everyone. Only when asked: see
+# hivelane/turn_end_hooks.py.
+TURN_END_HOOK = False
 
 # Header prefixes in Codex's patch format that name a file.
 PATCH_FILE_HEADERS: tuple[str, ...] = (
@@ -241,7 +253,17 @@ def normalize_payload(payload: Any) -> list[dict[str, Any]]:
         prompt = payload.get("prompt")
         if not isinstance(prompt, str) or not prompt.strip():
             return []
-        return [base.make_event(AGENT, "intent", session_id, cwd, prompt=prompt)]
+        # A continuation "acts as a new user prompt"; the docs do not say
+        # whether it also runs this hook. If so, the person did not type it.
+        ours = True if prompt.startswith(base.CONTINUE_PREFIX) else None
+        return [base.make_event(AGENT, "intent", session_id, cwd, prompt=prompt, stop_active=ours)]
+
+    if event_name == "Stop":
+        # In plan mode it may not build anything: nothing to hand it.
+        if payload.get("permission_mode") == "plan":
+            return []
+        ended = base.turn_end_event(AGENT, session_id, cwd, payload.get("stop_hook_active"))
+        return [ended] if ended is not None else []
 
     if event_name not in ("PreToolUse", "PostToolUse"):
         return []
@@ -289,6 +311,9 @@ def normalize_payload(payload: Any) -> list[dict[str, Any]]:
 def render_ack(event: dict[str, Any], ack: Any) -> str:
     """Stdout for Codex; "" means proceed. Same JSON contract as Claude Code."""
     kind = event.get("kind")
+    if kind == "turn_end":
+        text = base.continue_prompt(ack)
+        return hook_json.dumps({"decision": "block", "reason": text}) if text else ""
     if kind == "explore":
         note = base.context_note(ack)
         if not note:
@@ -365,9 +390,13 @@ class CodexAdapter(base.JsonHooksAdapter):
     capabilities = {"can_block": True, "has_intent": True, "has_post_edit": True}
     context_events = ("intent", "pre_edit", "post_edit", "plan")
     config_subpath = (".codex", "hooks.json")
+    turn_end_always = TURN_END_HOOK
 
     def hook_settings(self) -> dict[str, list[dict[str, Any]]]:
         return hook_settings(self.hook_command)
+
+    def turn_end_settings(self) -> dict[str, list[dict[str, Any]]]:
+        return {"Stop": [{"hooks": [base.turn_end_hook(self.hook_command)]}]}
 
     def normalize(self, payload: Any) -> list[dict[str, Any]]:
         try:

@@ -1589,6 +1589,77 @@
   background: none;
 }
 
+/* --- the team's plan: pause, start, resume ------------------------------------------ */
+
+.v3-plan-strip {
+  padding: 14px 28px;
+  border-bottom: 1px solid var(--v3-hairline);
+}
+
+.v3-plan {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+}
+
+.v3-plan.is-compact {
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+}
+
+.v3-plan__text {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+  outline: none;
+}
+
+.v3-plan__text .v3-label {
+  line-height: 1.5;
+  max-width: 84ch;
+}
+
+.v3-plan__title {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.v3-plan__refusal {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.v3-plan .v3-btn {
+  flex-shrink: 0;
+}
+
+.v3-plan .v3-btn[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.v3-lane-row__task {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--v3-ink-2);
+}
+
+.v3-lane-row__task > span {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* --- small screens ---------------------------------------------------------------- */
 
 @media (max-width: 1180px) {
@@ -1630,6 +1701,14 @@
   .v3-section,
   .v3-app .view-page {
     padding: 20px 16px;
+  }
+  .v3-plan-strip {
+    padding: 14px 16px;
+  }
+  .v3-plan,
+  .v3-plan.is-compact {
+    flex-direction: column;
+    align-items: flex-start;
   }
   .v3-stat {
     padding: 16px;
