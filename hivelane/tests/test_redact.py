@@ -329,6 +329,36 @@ def test_ordinary_files_are_not_withheld(path: str) -> None:
     assert not is_sensitive_file(path)
 
 
+@pytest.mark.parametrize("text, secret", [
+    ("Key: x and password=hunter2hunter2", "hunter2hunter2"),
+    ("log in with password: hunter2isgreat9, then retry", "hunter2isgreat9"),
+    ("(use DB_PASSWORD = s3cr3t-value-77).", "s3cr3t-value-77"),
+    ("curl with api_key=9f8a7b6c5d4e3f2a1b0c please", "9f8a7b6c5d4e3f2a1b0c"),
+    ("a=1 b=2 url:password=hunter2hunter2", "hunter2hunter2"),
+    ("first password=hunter2one1 and token=abcd1234efgh", "abcd1234efgh"),
+])
+def test_unquoted_secrets_inside_a_sentence_are_redacted(text: str, secret: str) -> None:
+    out = R.text(text)
+    assert out is not None and secret not in out and "[REDACTED:" in out
+    # In code the same words name a variable.
+    assert R.text(text, "app/main.py") == text
+
+
+@pytest.mark.parametrize("text", [
+    "make these pass: tests/test_a1.py:12 and hivelane/tests/test_b2.py",
+    "set token = user.token2 before the call",
+    "then secret=make_secret2(seed) runs",
+    "check that password == expected1234 and token != previous1234",
+    "the password: required, at least 12 characters",
+    "max_tokens=1000000a and token_url=example1234",
+    "a password => hash1234567 mapping, std::secret::value12345",
+    "password=${DB_PASSWORD1}, token=<your-token-1>",
+    "bypass: 2026-12-27T10:00Z",
+])
+def test_a_sentence_about_code_is_left_alone(text: str) -> None:
+    assert R.text(text) == text
+
+
 def test_unquoted_secrets_in_prompts_are_redacted() -> None:
     prompt = "use this config:\npassword: hunter2isgreat9\nmode: fast\npassword: required"
     out = R.text(prompt)
@@ -355,3 +385,11 @@ def test_pathological_200kb_inputs_stay_fast(unit: str) -> None:
     R.text(text, "app.py")
     R.diff("app.py", "--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n" + text)
     assert time.perf_counter() - started < 1.0, unit
+
+
+@pytest.mark.parametrize("unit", ["password=", "password=a1", "a=", "token :        ", "x" * 79 + ".token:b2 ", "password: " + "a1" * 200 + " "])
+def test_pathological_200kb_free_text_stays_fast(unit: str) -> None:
+    text = unit * (200_000 // len(unit))
+    started = time.perf_counter()
+    R.text(text)
+    assert time.perf_counter() - started < 1.0, unit[:20]

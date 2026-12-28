@@ -19,7 +19,7 @@ Two layers:
   passwords inside URLs and connection strings), quoted values assigned to
   secret-sounding names (`api_key = "..."`, `const apiKey: string = "..."`),
   `.env`-style `KEY=value` lines, unquoted `key: value` secrets in config
-  files and in prompts, plus a repo's own `redact_patterns` from
+  files and in prompts (there also mid-sentence), plus a repo's own `redact_patterns` from
   `.hivelane.toml`.
 
 A name is secret-sounding by its words, not by substring: `api_key`,
@@ -220,6 +220,13 @@ _UNQUOTED_ASSIGNMENT = re.compile(
     r"(?m)^[+\- ]?[ \t]*(?:export[ \t]+)?[\"']?(?P<name>[A-Za-z0-9_.\-]+)[\"']?"
     r"[ \t]*[:=][ \t]*(?P<value>[^\s\"'`#]{8,})[ \t]*$"
 )
+# The unquoted form in the middle of a sentence ("log in with password=..."),
+# in free text only. _inline_value() says which values count: a sentence about
+# code also says `token = user.token2` and `make it pass: tests/test_a1.py`.
+_INLINE_SEPARATOR = re.compile(r"(?<![=!<>:])[:=](?![=>:])")
+_INLINE_VALUE = re.compile(r"[ \t]{0,8}(?P<value>[^\s\"'`#]{8,400})")
+_DOTTED_NAME = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+")
+_FILE_PATH = re.compile(r"[\w.@-]+(?:/[\w.@-]+)+\.[A-Za-z]\w{0,7}(?::\d+)*")
 # KEY=value lines of a .env file: every value is a secret by convention. The
 # value starts with a non-space so `[ \t]*` and the value never compete for
 # the same characters (the old form was quadratic on a long run of spaces).
@@ -589,6 +596,35 @@ def _token_spans(text: str, lowered: Optional[str], folded: str) -> list[_Span]:
     return spans
 
 
+def _inline_value(value: str) -> str:
+    """The part of value to redact, "" when it reads as prose or code. Stricter
+    than a line of its own: it takes a letter and a digit."""
+    value = value.rstrip(".,;:!?)]}>")
+    if len(value) < 8 or not (any(c.isdigit() for c in value) and any(c.isalpha() for c in value)):
+        return ""
+    if "(" in value or _DOTTED_NAME.fullmatch(value) or _FILE_PATH.fullmatch(value):
+        return ""
+    return value if _looks_real(value) else ""
+
+
+def _inline_spans(text: str) -> list[_Span]:
+    spans: list[_Span] = []
+    for match in _INLINE_SEPARATOR.finditer(text):
+        end = match.start()
+        while end > 0 and match.start() - end < 8 and text[end - 1] in " \t":
+            end -= 1
+        # The name first: most separators have none, and reading a value at
+        # each one of a long `a=a=a=` run would be slow.
+        name = _name_at(text, end)
+        if not is_secret_name(name):
+            continue
+        found = _INLINE_VALUE.match(text, match.end())
+        value = _inline_value(found.group("value")) if found else ""
+        if found and value:
+            spans.append((found.start("value"), found.start("value") + len(value), 1, "secret"))
+    return spans
+
+
 def _assignment_spans(text: str, path: Optional[str]) -> list[_Span]:
     spans: list[_Span] = []
     for match in _QUOTED_VALUE.finditer(text):
@@ -615,6 +651,8 @@ def _assignment_spans(text: str, path: Optional[str]) -> list[_Span]:
                 continue  # prose: `password: required`, `token = refreshToken`
             if is_secret_name(match.group("name")) and _looks_real(value):
                 spans.append((match.start("value"), match.end("value"), 1, "secret"))
+    if path is None:
+        spans.extend(_inline_spans(text))
     if _is_env_file(path):
         for match in _ENV_LINE.finditer(text):
             if _looks_real(match.group("value")):
