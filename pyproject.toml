@@ -104,6 +104,9 @@ pattern = 'href="(?!https?:|mailto:|#)([^"]+)"'
 replacement = 'href="https://github.com/AdrianShah/Hivelane/blob/main/\1"'
 
 [tool.hatch.build.targets.wheel]
+# Newer hatchling writes 2.5 by default, which upload tools and PyPI have
+# refused. 2.4 has everything this package uses.
+core-metadata-version = "2.4"
 # server/ is the relay, for `hivelane relay` (deps: the `relay` extra). Its
 # modules import each other relatively, so it works as an installed package;
 # the flat-module fallback they carry is for Render's rootDir=server only and
@@ -119,6 +122,7 @@ exclude = [
 ]
 
 [tool.hatch.build.targets.sdist]
+core-metadata-version = "2.4"
 # Anchored with a leading slash: these are gitignore-style patterns, and a bare
 # "README.md" would sweep in every nested README in the repo.
 include = ["/hivelane", "/server", "/pyproject.toml", "/README.md"]
