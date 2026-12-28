@@ -163,7 +163,7 @@ uv tool install --editable .      # tracks your edits
 ```
 
 For working on Hivelane itself (relay, dashboard, tests), see
-[Development](../README.md#development).
+[Contributing](../CONTRIBUTING.md#set-up-a-checkout).
 
 ## Verify
 

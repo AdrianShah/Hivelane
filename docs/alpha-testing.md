@@ -34,20 +34,21 @@ hivelane up --relay wss://hivelane.onrender.com/ws
 ```
 
 This installs the agent hooks, creates a room, starts the background daemon
-and prints the room's dashboard link. It also writes `.hivelane.toml` with
-the room code and relay. Commit and push that file.
+and prints the room's dashboard link and an invite link. Send the invite link
+to the other person privately: whoever has it comes straight in.
 
 ## 4. The other person joins
 
-Pull the repo so `.hivelane.toml` is there, then run:
+In your own clone of the repo, run:
 
 ```bash
-hivelane up
+hivelane join "<invite link>"
 ```
 
-It reads the room and relay from `.hivelane.toml`. Without pulling, use
-`hivelane up --room CODE --relay wss://hivelane.onrender.com/ws`
-instead.
+For a whole team, the first person can add `--save-project` to `hivelane up` and
+commit the `.hivelane.toml` it writes. Teammates then only run `hivelane up`. The
+room code in that file does not let anyone in by itself, so the room's owner
+approves each of them.
 
 ## 5. Try a conflict
 

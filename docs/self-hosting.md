@@ -44,7 +44,7 @@ from the same address. Every option below runs the same code: the repo's
   in the relay process's memory, so several instances need Redis and routing
   by room code.
 
-Every variable is listed in the [README](../README.md#relay-server); the ones
+Every variable is listed in [configuration.md](configuration.md#relay-server); the ones
 for hosting are [below](#environment-variables-for-hosting).
 
 ## Connecting clients
