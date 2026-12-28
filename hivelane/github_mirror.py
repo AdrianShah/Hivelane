@@ -314,7 +314,7 @@ def _failure(done: Any, status: int = 0, headers: Optional[dict[str, str]] = Non
         elif headers.get("x-ratelimit-remaining") == "0" and headers.get("x-ratelimit-reset"):
             retry = float(headers["x-ratelimit-reset"]) - time.time()
     except ValueError:
-        pass
+        pass  # not a number (it may also be a date): the usual wait applies
     limited = status == 429 or (status == 403 and (retry > 0 or "rate limit" in said or "abuse" in said))
     if limited:
         return GhError(status, "GitHub asked to slow down", retry_after=max(0.0, retry), limited=True)
