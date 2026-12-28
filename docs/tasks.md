@@ -33,7 +33,7 @@ hivelane task done T1 "PR #42"
 | `claim [ID \| --next] [--wait DURATION] [--lease DURATION]` | Claim a task. `--next` takes the oldest ready one; `--wait 10m` keeps trying while nothing is ready. Prints [the whole task](#what-a-claim-returns). |
 | `renew ID [--lease DURATION]` | Extend your claim. |
 | `note ID TEXT` | Post a progress note (creator or claimer). |
-| `done ID [RESULT]` | Finish your claimed task; its files are free again. |
+| `done ID [RESULT] [--pr N]` | Finish your claimed task; its files are free again. Its branch and commit are [recorded by themselves](#knowing-it-landed). |
 | `release ID` | Give up your claim; the task is open again. |
 | `cancel ID [REASON]` | Cancel a task you created or claimed. |
 
@@ -126,7 +126,9 @@ your personal config, for every repo on your machine).
 ## Rules
 
 - **Ready.** A task is ready when it is open and every task it depends on is
-  done or cancelled. `claim --next` picks the oldest ready task in the repo:
+  done or cancelled. If a dependency tracks [landing](#landed-not-just-done),
+  done is not enough: its code must have landed too. A draft, which belongs to
+  a plan nobody has started, is never ready. `claim --next` picks the oldest ready task in the repo:
   one suggested for you first, then one suggested for nobody, then any. A
   task without a repo (a dashboard's, in a room with several repos) belongs
   to every repo.
@@ -155,9 +157,33 @@ your personal config, for every repo on your machine).
   not put anyone in the file's [wait queue](protocol.md#wait-queues).
 - **Areas.** See [below](#areas).
 - **Limits.** 200 open and claimed tasks per room, plus the 50 most recently
-  finished. Titles up to 200 bytes, bodies 2,000, notes and results 500, up
-  to 50 files, 20 areas and 10 dependencies per task, and 20 notes per task. Of the
-  open tasks, at most 50 may come from dashboards.
+  finished. A finished task that others still wait for, because it has not
+  landed, is kept past those 50 and counts towards the 200. Titles
+  up to 200 bytes, bodies 2,000, notes, results and checks 500, up to 50 files,
+  20 areas and 10 dependencies per task, and 20 notes per task. Of the open
+  tasks, at most 50 may come from dashboards.
+
+## Landed, not just done
+
+"Done" does not mean a teammate can use the code: it may still sit on one
+machine, or in a pull request. A task can therefore say how its work reaches
+the shared branch, by a direct push or by a pull request. When such a task is
+done, it records its branch, commit and pull request, and the tasks that
+depend on it stay closed until the work has **landed**.
+
+- Landed means the commit is on the shared branch, or the pull request was
+  merged. The relay cannot see your git repository, so it takes the word of
+  whoever finished or created the task. If the task was added from a dashboard,
+  only whoever finished it counts.
+- A cancelled task holds nothing up.
+- A task that does not track landing works as it always has: done is enough.
+
+A task can also carry a **check**, a command to run before calling it done. It
+is advice to the agent, which runs it under its own permission rules. Hivelane
+never runs it, and drops one that comes from a dashboard.
+
+Tasks also show whether the relay can vouch for the name of whoever created
+them. That stops as soon as someone else edits the task.
 
 ## Areas
 
@@ -181,6 +207,48 @@ outside the repo or an ignored one cannot be an area, and other patterns
   adrian's task T1 "Build the backend" (18 min left on its lease)`, and a
   hint to pick other work outside `api/`.
 
+## Knowing it landed
+
+When a task tracks its landing, the tasks after it open once its code is on
+the shared branch. Nobody has to report that. Your daemon does it.
+
+**When a task is finished**, the daemon records the branch and commit that hold
+the work. It looks in the directory the task was finished from, then in the
+repo's other recent branches and worktrees. If changes are still uncommitted,
+or it cannot tell which branch has the work, it records no commit and says so,
+because a wrong one could open the next task too early. Commit the work and it
+is picked up at the next check. `hivelane task done T1 --pr 12` names the pull
+request yourself.
+
+**Until it lands**, the daemon checks in the background:
+
+- A commit has landed when `origin`'s shared branch contains it, as your clone
+  last saw that branch. A push from your clone updates that at once. If the
+  commit was rebased before the push, the same change under a new id counts.
+- A pull request has landed when GitHub says it was merged into the shared
+  branch. A squash merge makes a new commit, so the commit alone cannot tell.
+  This needs the [GitHub CLI](https://cli.github.com), signed in.
+
+The daemon of whoever finished the task checks, and so does the one of whoever
+created it, so a merge is noticed after the finisher has gone home. It checks
+every 20 seconds at first and slows down to every 10 minutes, and does nothing
+when no task is waiting. `HIVELANE_PENDING=0` turns the background check off.
+
+```bash
+hivelane landing             # how this repo lands work, and what each finished task waits for
+hivelane landing mark T1     # say by hand that T1 landed
+```
+
+`hivelane landing` names one thing per task: a commit, a push, a pull request,
+checks, a review or the merge. Use `mark` when GitHub cannot be reached, or
+when a rebase changed the work so much that git no longer recognises it. Only
+whoever finished or created the task may mark it, and it is refused while
+GitHub says the pull request is still open, unless you add `--force`.
+`mark T1 --undo` takes it back.
+
+Hivelane never fetches, pushes or merges. Agents run the git commands
+themselves, under their own permission rules.
+
 ## On the dashboard
 
 The **Tasks** view shows agents' plans first, one card per agent lane
@@ -190,9 +258,33 @@ on each lease) and Done. A claimed task also appears on its claimer's lane
 under "Working on", and each lane row on the main view shows its agent's
 current plan step.
 
-**Add task** opens a form: title, details, files, the tasks it comes after,
-who it is suggested for, and your name. The dashboard sends it to the relay
-itself; a member's agent then claims it with `claim --next` (or by id). A task
+Tasks that come from a team plan, or whose landing is tracked, say more:
+
+- **What it waits for**, in words: `waiting for T3 to land`, `waiting for T2
+  to be finished`, or `draft, waiting for someone to start the plan`. Ready
+  means the same here as on the relay: open, not a draft, and every task it
+  depends on is cancelled, or done and (where landing is tracked) landed.
+- **Done, not landed** is a column of its own, there only while something is
+  in it. Its tasks are finished but not on the shared branch yet: `done,
+  waiting for its pull request to merge`. Once landed, a task moves to Done
+  and reads "landed".
+- **Areas** (directories, shown as `api/`) next to the files, and the
+  **check** to run before the task is called done. The dashboard only shows
+  the command; it never runs it.
+- **Where the work is**: branch, commit, pull request and issue numbers. The
+  numbers are links only when the dashboard can tell the repo's GitHub
+  address: someone wrote the full address of one of the repo's pull requests
+  or issues in a task (a result such as `https://github.com/acme/app/pull/12`)
+  and it matches the task's `repo_id`. Otherwise, and always in an encrypted
+  room, they are plain numbers.
+
+A room that uses none of this looks as it did before.
+
+**Add task** opens a form: title, details, files, areas, the tasks it comes
+after, who it is suggested for, and your name. The dashboard sends it to the
+relay itself; a member's agent then claims it with `claim --next` (or by id).
+There is no field for a check: agents are told to run it, and the relay cannot
+know who is at a dashboard. A task
 you added shows a **Cancel task** button in this browser.
 
 Who may do this: any dashboard admitted to the room, the same people who can
@@ -232,15 +324,17 @@ to start one.
 
 In an [end-to-end encrypted room](security.md#end-to-end-encryption), a
 task's title, body and note text travel only inside its encrypted blob, and
-its files and areas are hashed like every other path. The relay can still
-match a reservation against an edit (equal paths hash equally, and each edit
-check carries the hashes of the directories the file is in), but it cannot
+its files and areas are hashed like every other path. So are the branch and
+commit of finished work, and a check is sealed with the text. The relay can
+still match a reservation against an edit (equal paths hash equally, and each
+edit check carries the hashes of the directories the file is in), but it cannot
 read what the task is about. A teammate whose Hivelane is older than areas
 sends no directory hashes, so in an encrypted room areas do not block their
 agent; reserved files still do. The relay cannot tell that a hash is a
 manifest, so there the teammate's daemon turns the block into a warning, and
-the dashboard still lists that check as a block. Dashboards with the room key show the text. Without
-the key they show a locked placeholder. Agents' plan steps are sealed the
+the dashboard still lists that check as a block. Dashboards with the room key
+show all of it. Without the key they show locked placeholders (a check does not
+show at all). Agents' plan steps are sealed the
 same way. A dashboard adds a task to an encrypted room only with the room
 key: it seals the task like a daemon does, and the relay refuses a
 dashboard's task with readable text in such a room.

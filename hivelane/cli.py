@@ -2924,6 +2924,19 @@ def cmd_order(args: argparse.Namespace) -> int:
     )
 
 
+def cmd_landing(args: argparse.Namespace) -> int:
+    """`hivelane landing ...`: what finished work waits for before others can
+    build on it (hivelane/landing_cli.py)."""
+    from hivelane import landing_cli
+
+    port = resolve_port(args.port)
+    return landing_cli.cmd_landing(
+        args,
+        call=lambda body: _daemon_call(port, "/landing", body, timeout=landing_cli.REQUEST_TIMEOUT),
+        say=say,
+    )
+
+
 def cmd_explore(args: argparse.Namespace) -> int:
     """`hivelane explore ...`: shared exploration memory (hivelane/explore_cli.py)."""
     from hivelane import explore_cli
@@ -3196,6 +3209,10 @@ def build_parser() -> argparse.ArgumentParser:
     from hivelane import explore_cli
 
     explore_cli.register(sub, port_help, cmd_explore)
+
+    from hivelane import landing_cli
+
+    landing_cli.register(sub, port_help, cmd_landing)
 
     # `hivelane order` (hivelane/order_cli.py): stdlib imports only.
     from hivelane import order_cli

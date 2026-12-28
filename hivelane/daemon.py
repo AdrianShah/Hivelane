@@ -4092,6 +4092,10 @@ class Daemon:
         for raw in body.areas:
             area = self._area_path(raw, body.cwd, binding)
             (reserved if area else ignored_areas).append(area or raw)
+        where: dict[str, Any] = {"branch": body.branch, "commit": body.commit, "pr": body.pr}
+        landing_note = ""
+        if body.op == "done":
+            where, landing_note = await self.landing.where(binding, repo_id, body.cwd, body.task_id, where)
         answer = await conn.task_request(
             body.op,
             repo_id,
@@ -4108,13 +4112,15 @@ class Daemon:
             areas=list(dict.fromkeys(reserved)),
             check=red.text(body.check) or "",
             landing=body.landing,
-            branch=body.branch,
-            commit=body.commit,
-            pr=body.pr,
+            **where,
             landed=body.landed,
             issue=body.issue,
             claim_tag=body.claim_tag,
         )
+        if body.op == "done" and answer.get("ok"):
+            self.landing.finished(binding, repo_id)
+            if landing_note:
+                answer["landing_note"] = landing_note
         if ignored:
             answer["ignored_files"] = ignored
         if ignored_areas:
@@ -5414,6 +5420,7 @@ class Daemon:
             self._pending_task = asyncio.create_task(self._scan_pending_periodically(), name="pending")
         if ghost_merge.enabled_by_env() and self._ghost_task is None:
             self._ghost_task = asyncio.create_task(self._ghost_merge_periodically(), name="ghost-merge")
+        self.landing.start()
         self.outcomes.start()
 
     async def aclose(self) -> None:
@@ -5430,6 +5437,7 @@ class Daemon:
         if self._ghost_task is not None:
             self._ghost_task.cancel()
             self._ghost_task = None
+        await self.landing.aclose()
         self.briefs.close()
         with contextlib.suppress(Exception):
             await self.outcomes.aclose()
