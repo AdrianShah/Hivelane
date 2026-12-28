@@ -207,21 +207,33 @@ a socket that asks again within 10 seconds is ignored. The frames are in
 ## While you were away
 
 Come back to a dashboard after a minute or more away, and the Dashboard view
-opens with a short recap of that time: the edits that were held, overlapped or
-drew a warning (with the ones still held or overlapping first), who edited
-what, and the plans that were declared. It stays until you dismiss it or are
-away again. Nothing is shown when nothing happened.
+opens with a short recap of that time: the tasks that were finished, landed,
+started, cancelled or added, the edits that were held, overlapped or drew a
+warning (with the ones still held or overlapping first), who edited what, and
+the plans that were declared. It stays until you dismiss it or are away again.
+
+**Last hour** and **Today** recap that time instead, whether or not you were
+away. Pick one again to bring it up to date. When nothing happened while you
+were away, only this choice is shown.
 
 Pick your name on the card, or under **Settings → You**, and the recap opens
 with what **affects you**: an edit waiting for yours, your own held edits and
 overlaps, files someone changed that you have unpushed changes in or edited
-earlier, and plans to change them. "Edited earlier" reaches back as far as the
+earlier, plans to change them, and tasks suggested for you that became ready.
+When the edits say which functions they touched, one to a function you worked
+on is named ("lin changed `login` in login.ts"), and one to other parts of the
+file ranks lower. "Edited earlier" reaches back as far as the
 tab was open, or up to four hours before you left when history is loaded.
 
 - Your agents' lanes (`ada-codex` for `ada`) count as you. So does a teammate
   whose name looks like one: `ada-lee` is taken for a lane of `ada`.
 - It is the same name as in **Only blocks involving me**, kept per room in this
   browser only. It changes what you see, and is no proof of who you are.
+
+- The same people colliding over several files are one line, but the summary
+  counts every collision.
+- Tasks are read off the task list as it is now. Steps of an agent's own plan
+  are left out, and a task that was claimed and given back is not mentioned.
 
 Click a line to open it onto the edits behind it: the latest diff of each file
 it names, and both sides of a collision with the relay's reason. **Copy as
@@ -235,7 +247,8 @@ mind where you paste it.
 - **Tab closed, or the page reloaded:** the dashboard asks the relay for the
   room's history, so this needs `history_hours` (see [Replay](#replay)).
   Without it there is no recap, because the relay sends a new tab only each
-  member's latest state.
+  member's latest state. **Last hour** and **Today** then start when the tab
+  was opened.
 - **Connection lost** (a laptop that slept, for example): history fills the
   gap. Without it the recap covers what the tab did receive.
 - When something is missing, the recap says that it may be incomplete: the

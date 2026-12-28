@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import {
   NOT_AWAY,
   buildRecap,
+  clipRange,
   collisionDetail,
   collisionText,
   editsBehind,
@@ -15,6 +16,7 @@ import {
   foldHistory,
   personText,
   planText,
+  rangeWindow,
   recapSource,
   recapSummary,
   recapText,
@@ -32,7 +34,7 @@ import {
 } from '../../src/dashboard/sessionLog.ts';
 import { loadLastSeen, parseLastSeen, saveLastSeen } from '../../src/dashboard/lastSeen.ts';
 import { historyWaitMs, isLatestRequest, sendHistoryRequest } from '../../src/replay.ts';
-import type { FeedEvent } from '../../src/types.ts';
+import type { FeedEvent, Task } from '../../src/types.ts';
 import { activity, conflict, decision, intent, plan } from './fixtures.ts';
 
 const hide = (at: number, connected = true): AwayAction => ({ type: 'hide', at, connected });
@@ -45,7 +47,7 @@ const away = (...actions: AwayAction[]) => actions.reduce(reduceAway, NOT_AWAY);
 
 const log = (...actions: SessionLogAction[]) => actions.reduce(reduceSessionLog, createSessionLog());
 const WINDOW: AwayWindow = { from: 1000, to: 2000, partial: false, closed: false };
-const NOW: RecapContext = { held: [], conflicts: [], intents: {}, me: '', unpushed: [], nowSeconds: 2000 };
+const NOW: RecapContext = { held: [], conflicts: [], intents: {}, me: '', unpushed: [], tasks: {}, nowSeconds: 2000 };
 
 test('an absence of a minute or more is recapped, a shorter one is not', () => {
   assert.deepEqual(away(hide(1000), show(1060)).window, { from: 1000, to: 1060, partial: false, closed: false });
@@ -336,7 +338,7 @@ test('someone changed a file you edited before them, not after', () => {
 });
 
 test('unpushed changes count even when the log does not show the edit', () => {
-  const recap = recapFor('ada', [activity('lin', 1100, ['src/room.py'])], { unpushed: ['src/room.py'] });
+  const recap = recapFor('ada', [activity('lin', 1100, ['src/room.py'])], { unpushed: [{ path: 'src/room.py' }] });
   assert.deepEqual(recap.forYou?.map((item) => item.text), ['lin changed room.py, where you have unpushed changes']);
 });
 
@@ -478,16 +480,155 @@ test('the copied text names everyone and says what is still open', () => {
 });
 
 test('the copied text cuts long prompts and long lists, and skips empty parts', () => {
-  const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+  const warned = ['sam', 'lin', 'raj', 'mo', 'kim', 'bo', 'al'];
   const text = recapText(
     recapFor('', [
       intent('ada', 1050, 'x'.repeat(500)),
       activity('ada', 1100, ['a']),
-      ...files.map((file, i) => decision('sam', 1200 + i, file, 'warn')),
+      ...warned.map((user, i) => decision(user, 1200 + i, 'a', 'warn')),
     ]),
     'T',
   );
-  assert.match(text, /: x{119}…\n/);
+  assert.match(text, /: x{120}…\n/);
   assert.match(text, /- 2 more$/);
   assert.doesNotMatch(text, /Coming up|incomplete/);
+});
+
+// --- how close a change came ------------------------------------------------
+
+/** One edit to one file, in the named definitions. */
+const editOf = (user: string, at: number, file: string, symbols: string[]) =>
+  activity(user, at, [], { changes: [{ file_path: file, diff: '+x', symbols }] });
+
+test('a change to the same function names it, one elsewhere in the file ranks low', () => {
+  const recap = recapFor('ada', [
+    editOf('ada', 500, 'auth/login.ts', ['login']),
+    editOf('ada', 510, 'room.py', ['Room.join']),
+    editOf('sam', 1100, 'auth/login.ts', ['login', 'logout']),
+    editOf('lin', 1200, 'room.py', ['Room.leave']),
+    editOf('raj', 1300, 'room.py', ['Room']),
+    activity('mo', 1400, ['room.py']),
+    decision('ada', 1500, 'z.py', 'warn', { others: ['raj'] }),
+  ]);
+  assert.deepEqual(recap.forYou?.map(({ kind, text }) => [kind, text]), [
+    ['change', 'raj changed Room in room.py, which you edited earlier'],
+    ['change', 'sam changed login in login.ts, which you edited earlier'],
+    ['change', 'mo changed room.py, which you edited earlier'],
+    ['warn', 'You were warned about z.py'],
+    ['elsewhere', 'lin changed other parts of room.py, which you edited earlier'],
+  ]);
+});
+
+test('unpushed changes say which functions, or that it may be the whole file', () => {
+  const theirs = editOf('lin', 1100, 'room.py', ['join']);
+  const text = (symbols?: string[]) => yours('ada', [theirs], { unpushed: [{ path: 'room.py', symbols }] });
+  assert.deepEqual(text(['join']), ['lin changed join in room.py, where you have unpushed changes']);
+  assert.deepEqual(text(['leave']), ['lin changed other parts of room.py, where you have unpushed changes']);
+  assert.deepEqual(text([]), ['lin changed room.py, where you have unpushed changes']);
+});
+
+test('imports alone are no shared ground, and loose code could be anywhere', () => {
+  const both = (mine: string[], theirs: string[]) =>
+    yours('ada', [editOf('ada', 500, 'a.py', mine), editOf('lin', 1100, 'a.py', theirs)]);
+  assert.deepEqual(both(['<imports>'], ['<imports>']), ['lin changed other parts of a.py, which you edited earlier']);
+  assert.deepEqual(both(['join'], ['<module>']), ['lin changed a.py, which you edited earlier']);
+});
+
+test('the closest of several edits to a file decides, and a function only you edited later does not count', () => {
+  const mine = editOf('ada', 500, 'a.py', ['join']);
+  assert.deepEqual(yours('ada', [mine, editOf('lin', 1100, 'a.py', ['join']), editOf('lin', 1200, 'a.py', ['leave'])]), [
+    'lin changed join in a.py, which you edited earlier',
+  ]);
+  assert.deepEqual(yours('ada', [mine, editOf('lin', 1100, 'a.py', ['leave']), editOf('ada', 1200, 'a.py', ['leave'])]), [
+    'lin changed other parts of a.py, which you edited earlier',
+  ]);
+});
+
+// --- less noise -------------------------------------------------------------
+
+test('the same people colliding over several files are one line', () => {
+  const live = conflict(['sam', 'lin'], 1500, 'd.py');
+  const recap = recapFor(
+    '',
+    [
+      conflict(['lin', 'sam'], 1100, 'a.py'),
+      conflict(['sam', 'lin'], 1200, 'b.py'),
+      conflict(['sam', 'lin'], 1300, 'c.py'),
+      conflict(['raj', 'lin'], 1400, 'a.py'),
+      live,
+    ],
+    { conflicts: [live] },
+  );
+  assert.deepEqual(recap.collisions.map((c) => [collisionText(c), c.active]), [
+    ['sam and lin overlapped on d.py', true],
+    ['raj and lin overlapped on a.py', false],
+    ['sam and lin overlapped 3 times on c.py, b.py and 1 more', false],
+  ]);
+  assert.equal(recap.overlaps, 5, 'the summary still counts each one');
+  assert.deepEqual(collisionDetail(recap.collisions[2]).files, ['c.py', 'b.py', 'a.py']);
+});
+
+test("someone held by you and by others is not all put on you", () => {
+  const recap = recapFor('ada', [
+    decision('sam', 1100, 'a.py', 'block', { others: ['ada'] }),
+    decision('sam', 1200, 'b.py', 'block', { others: ['ada'] }),
+    decision('sam', 1300, 'c.py', 'block', { others: ['raj'] }),
+  ]);
+  assert.deepEqual(recap.forYou?.map((item) => item.text), ['sam was held twice by your edits to b.py and a.py']);
+  assert.deepEqual(recap.collisions.map(collisionText), ['sam was held on c.py']);
+});
+
+// --- a stretch of time picked by hand ---------------------------------------
+
+test('a picked range needs history only for the time before this tab', () => {
+  const now = new Date(2026, 5, 10, 15, 30).getTime() / 1000;
+  assert.deepEqual(rangeWindow('hour', now, now - 7200), { from: now - 3600, to: now, partial: false, closed: false });
+  assert.deepEqual(rangeWindow('hour', now, now - 60), { from: now - 3600, to: now, partial: true, closed: true });
+  const midnight = new Date(2026, 5, 10).getTime() / 1000;
+  assert.equal(rangeWindow('today', now, now).from, midnight);
+});
+
+test('without history a picked range covers what the tab saw', () => {
+  const window = rangeWindow('hour', 10_000, 9000);
+  const clipped = clipRange(window, 9000);
+  assert.deepEqual(clipped, { from: 9000, to: 10_000, partial: true, closed: false });
+  assert.equal(clipRange(clipped, 9500), clipped, 'only once');
+  // Reconnected after the range was picked.
+  assert.equal(clipRange(window, 11_000).from, 10_000);
+});
+
+// --- tasks ------------------------------------------------------------------
+
+test('tasks alone are worth a recap, and a task ready for you comes to you', () => {
+  const task = (id: string, fields: Partial<Task>): Task => ({
+    task_id: id,
+    title: `do ${id}`,
+    files: [],
+    depends_on: [],
+    status: 'open',
+    created_by: 'sam',
+    created_at: 1,
+    updated_at: 1,
+    notes: [],
+    ...fields,
+  });
+  const tasks = {
+    T1: task('T1', { status: 'done', claimer: 'lin', updated_at: 1500, landing: 'pr' }),
+    T2: task('T2', { depends_on: ['T3'], suggested_for: 'ada' }),
+    T3: task('T3', { status: 'done', claimer: 'sam', updated_at: 1600 }),
+  };
+  const news = [editOf('ada', 500, 'a.py', ['f']), editOf('lin', 1100, 'a.py', ['f'])];
+  assert.deepEqual(yours('ada', news, { tasks }), [
+    'T2 is ready for you: do T2',
+    'lin changed f in a.py, which you edited earlier',
+  ]);
+  const recap = recapFor('ada', [], { tasks });
+  assert.deepEqual(recap.forYou?.map((item) => item.text), ['T2 is ready for you: do T2']);
+  assert.equal(recapSummary(recap), '2 tasks finished.');
+  assert.match(
+    recapText(recap, 'T'),
+    /\nTasks\n- sam finished T3: do T3\n- lin finished T1: do T1 \(not landed yet\)$/,
+  );
+  const added = recapFor('', [], { tasks: { T9: task('T9', { created_at: 1500 }) } });
+  assert.equal(recapSummary(added), 'No edits, but the task list changed.');
 });

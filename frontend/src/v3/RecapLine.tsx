@@ -5,6 +5,8 @@ import { clockTime, diffStat, relativeTime } from '../dashboard/people';
 import { editsBehind, type RecapDetail } from '../dashboard/recap';
 import type { SessionLog } from '../dashboard/sessionLog';
 
+export type RecapDot = 'is-block' | 'is-warn' | 'is-wait' | 'is-live' | 'is-idle';
+
 /** Files opened up in one line's detail; a busy agent can have touched dozens. */
 const MAX_FILES = 8;
 
@@ -60,9 +62,9 @@ export default function RecapLine({
   log,
   detail,
 }: {
-  dot: 'is-block' | 'is-warn' | 'is-wait' | 'is-live';
+  dot: RecapDot;
   text: string;
-  /** "still held", when it is not over. */
+  /** How it stands now, like "still held". */
   still?: string;
   note?: string | null;
   timestamp?: number | null;
