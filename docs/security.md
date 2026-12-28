@@ -726,7 +726,7 @@ is encrypted), the daemon replaces likely secrets with `[REDACTED:<kind>]`
 | `mysql-password` | `mysql … -pSECRET` / `--password=SECRET` |
 | `private-key` | `-----BEGIN … PRIVATE KEY-----` and PGP `PRIVATE KEY BLOCK` armour (to the END line, or the end of a truncated diff); a PuTTY key's `Private-Lines` |
 | `jwt` | `eyJ….eyJ….…` |
-| `secret` | a quoted literal of 8+ characters (optionally `f"…"`, `b"…"`, `r"…"`) assigned to a secret-sounding name (`api_key = "…"`, `"password": "…"`, `const apiKey: string = "…"`); for password/passphrase/secret names the value may contain spaces. Unquoted `key: value` too in `.yaml`, `.toml`, `.ini`, `.cfg`, `.conf`, `.properties` files and in prompts and plans |
+| `secret` | a quoted literal of 8+ characters (optionally `f"…"`, `b"…"`, `r"…"`) assigned to a secret-sounding name (`api_key = "…"`, `"password": "…"`, `const apiKey: string = "…"`); for password/passphrase/secret names the value may contain spaces. Unquoted `key: value` too in `.yaml`, `.toml`, `.ini`, `.cfg`, `.conf`, `.properties` files and in prompts and plans. In prompts and plans also in the middle of a sentence (`log in with password=…`), if the value has a letter and a digit and does not read as code or a file path |
 | `env-value` | every value of a `KEY=value` line in a file named `.env*` or `*.env` |
 | `custom` | anything matching the repo's `redact_patterns` |
 

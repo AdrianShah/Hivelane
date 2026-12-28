@@ -186,7 +186,10 @@ def confirm_by_person(what: str, say: Callable[..., None]) -> bool:
         return False
     code = "".join(secrets.choice("ABCDEFGHJKMNPQRSTUVWXYZ23456789") for _ in range(4))
     try:
-        typed = read_line(f"hivelane: to confirm {what}, type {code}: ")
+        # On a short line of its own: at the end of a long one a narrow or
+        # resized terminal can cut it off.
+        say(f"hivelane: to confirm {what}, type this code and press Enter")
+        typed = read_line(f"hivelane: type {code}: ")
     except (EOFError, KeyboardInterrupt):
         typed = ""
     if typed.strip().upper() != code:

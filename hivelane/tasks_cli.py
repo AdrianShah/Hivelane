@@ -448,12 +448,14 @@ def _import_github(
         say(refusal(listed, ""), err=True)
         return 1
     titles = [str(t.get("title") or "") for t in listed.get("tasks") or []]
+    # Issues the GitHub mirror made from tasks are not new work.
+    mirrored = {t.get("issue") for t in listed.get("tasks") or [] if t.get("issue")}
     added = skipped = 0
     for issue in issues if isinstance(issues, list) else []:
         if not isinstance(issue, dict) or issue.get("number") is None:
             continue
         prefix = f"#{issue['number']} "
-        if any(title.startswith(prefix) for title in titles):
+        if issue["number"] in mirrored or any(title.startswith(prefix) for title in titles):
             skipped += 1
             continue
         parts = (str(issue.get("url") or ""), str(issue.get("body") or "")[:1500])
