@@ -46,6 +46,13 @@ def test_add_sends_files_and_dependencies(machine: Machine, capsys: pytest.Captu
     assert "created T1: Add rate limiting" in capsys.readouterr().out
 
 
+def test_add_sends_areas_and_says_which_were_refused(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:
+    sent = scripted(machine, [{"ok": True, "task": _task(areas=["api"]), "ignored_areas": [".."]}])
+    assert cli.main(["task", "add", "Backend", "--areas", "api,.."]) == 0
+    assert sent[0]["areas"] == ["api", ".."]
+    assert "cannot reserve as an area: .." in capsys.readouterr().err
+
+
 def test_list_and_mine(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:
     lease = time.time() + 25 * 60
     tasks = [_task(), _task(task_id="T2", status="claimed", claimer="ada", lease_until=lease, title="Docs", files=[])]

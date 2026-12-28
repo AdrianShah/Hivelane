@@ -9,7 +9,7 @@ What it can offer, in order of preference:
    seen them (tests/test_<stem>.py, <stem>_test.go, <stem>.test.ts, ...),
    else the next file of the requester's own active plan, else a file in the
    same directory; never one an active teammate is touching, planning or
-   queued for, and never a manifest or lockfile;
+   queued for, nor one a teammate's task reserves, and never a manifest or lockfile;
 2. how long to wait: when the blocking touch lapses, or how long the member
    ahead has left to take a released file.
 
@@ -30,6 +30,9 @@ HASH_PREFIX = "h:"
 # Room passes room.is_always_warn_file: manifests and lockfiles make poor
 # "work on this instead" suggestions.
 AlwaysWarn = Optional[Callable[[str], bool]]
+# Whether a teammate's task reserves a path. Asked only about the files that
+# would be offered, not about every path the room knows.
+Reserved = Optional[Callable[[str], bool]]
 
 # Test-file names for a module stem, across the ecosystems agents work in.
 _TEST_NAMES = (
@@ -105,6 +108,7 @@ def pick_alternative(
     own_plan: Iterable[str] = (),
     *,
     always_warn: AlwaysWarn = None,
+    reserved: Reserved = None,
 ) -> Optional[tuple[str, str]]:
     """(path, why) of a file to work on instead, or None. why is "tests",
     "plan" or "nearby"."""
@@ -120,23 +124,27 @@ def pick_alternative(
             and not (always_warn is not None and always_warn(path))
         )
 
+    def first_free(paths: Iterable[str]) -> Optional[str]:
+        return next((p for p in paths if reserved is None or not reserved(p)), None)
+
     candidates = sorted({path for path in known if usable(path)})
     directory = posixpath.dirname(file_path)
 
     if not is_test_path(file_path):
         names = test_names(file_path)
         tests = [path for path in candidates if posixpath.basename(path) in names]
-        if tests:
-            tests.sort(key=lambda path: (-_shared_dirs(posixpath.dirname(path), directory), path))
-            return tests[0], "tests"
+        tests.sort(key=lambda path: (-_shared_dirs(posixpath.dirname(path), directory), path))
+        test = first_free(tests)
+        if test is not None:
+            return test, "tests"
 
-    for path in own_plan:
-        if usable(path):
-            return path, "plan"
+    planned = first_free(path for path in own_plan if usable(path))
+    if planned is not None:
+        return planned, "plan"
 
-    nearby = [path for path in candidates if posixpath.dirname(path) == directory]
-    if nearby:
-        return nearby[0], "nearby"
+    nearby = first_free(path for path in candidates if posixpath.dirname(path) == directory)
+    if nearby is not None:
+        return nearby, "nearby"
     return None
 
 
@@ -156,12 +164,13 @@ def build_suggestion(
     own_plan: Iterable[str] = (),
     wait: Optional[WaitHint] = None,
     always_warn: AlwaysWarn = None,
+    reserved: Reserved = None,
 ) -> str:
     """The suggestion for a block or warn ("" for allow, or nothing to say)."""
     if decision not in ("block", "warn"):
         return ""
     alternative = pick_alternative(
-        file_path, known, busy or set(), own_plan, always_warn=always_warn
+        file_path, known, busy or set(), own_plan, always_warn=always_warn, reserved=reserved
     )
     alt = ""
     if alternative is not None:

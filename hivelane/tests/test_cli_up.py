@@ -243,8 +243,10 @@ def test_name_flag_wins_and_is_remembered(
 
 
 def test_derived_name_is_not_saved(machine: Machine) -> None:
+    from hivelane import config as cfg
+
     assert cli.main(["up"]) == 0
-    assert not (machine.home / ".hivelane" / "config.toml").exists()
+    assert "name" not in cfg.personal_values()
 
 
 def test_configured_name_beats_git(machine: Machine) -> None:

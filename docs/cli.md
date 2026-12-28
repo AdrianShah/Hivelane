@@ -29,6 +29,7 @@ managing the daemon, or for advanced and scripted use.
 | [`blame`](#hivelane-blame) | Which agent, prompt and task wrote these lines ([prompt blame](prompt-blame.md)). |
 | [`notes`](#hivelane-notes) | Prompt-blame notes: `status`, and an explicit `push` / `fetch`. |
 | [`ghost-merge`](#hivelane-ghost-merge) | Approve the check command a ghost merge runs. |
+| [`kickoff`](#hivelane-kickoff) | Turn a conversation into a [shared plan](kickoff.md): a brief and tasks the team's agents split. |
 | [`task`](#hivelane-task) | The room's shared task list: add, claim, finish (a claimed task reserves its files). |
 
 Global options: `--version` prints `hivelane X.Y.Z`; `-h`/`--help` works on
@@ -69,7 +70,9 @@ through the background daemon. Safe to re-run.
    is a symlink, or leads outside the checkout, is never written through, and
    `up` says so instead.
 2. **Room**: `--room`, else `.hivelane.toml` (when present), else the room
-   remembered for this repo on this machine (`~/.hivelane/config.toml`), else an
+   remembered for this repo on this machine (`~/.hivelane/config.toml`; a
+   brand-new repo keeps its room through its first commit and when you add an
+   origin), else an
    automatic lookup on the relay by hashed repository identity
    (`GET /rooms/by-repo/<key>`), else a new room created on the relay
    (automatically bound to that repo lookup key unless `--no-repo-lookup` is
@@ -399,6 +402,25 @@ plans (`[step of adrian-claude's plan, current step]`), drafts, and where
 finished work stands (`[not landed yet, PR #12]`). Details and rules are
 in [Room tasks](tasks.md).
 
+## hivelane kickoff
+
+```text
+hivelane kickoff [--from NOTES]
+hivelane kickoff publish FILE [--dry-run] [--replace REV]
+hivelane kickoff show [--full] [--json]
+hivelane kickoff start [REV]
+hivelane kickoff pause | resume
+hivelane kickoff clear [--yes]
+```
+
+The room's shared plan: a brief and the tasks that carry it out. On its own the
+command prints how your coding agent writes one, with `--from` followed by the
+notes or transcript to work from. `publish` checks the plan (JSON) and shares
+it as a draft nobody can claim from; it exits 1 and shares nothing when
+something has to be fixed. `start` opens the tasks once a person agreed to that
+revision. The format and an example are in
+[From a conversation to a shared plan](kickoff.md).
+
 ## hivelane order
 
 ```text
@@ -611,7 +633,8 @@ the [room task](tasks.md) tools `task_list(all?)`, `task_show(task_id)`,
 `task_add(title, body?, files?, areas?, check?, landing?, after?, for?)`,
 `task_claim(task_id? | next?, lease_minutes?)` (returns the whole task),
 `task_note(task_id, text)`, `task_done(task_id, result?)` and
-`task_release(task_id)`, `why_code(path, start_line?, end_line?)` ([prompt blame](prompt-blame.md): which agent, prompt and task wrote the lines; reads git, so it works with the daemon down), the [shared exploration](exploration.md) tools `share_exploration(area, summary, files?)` and `explored_here()`, and the [negotiation](negotiation.md) tools `ask_holder(path, text, symbols?, to?)`, `reply_request(request_id, text)`, `yield_file(request_id, text?)` and `list_requests()` (no approve, deny or trust tool: those decisions are yours, at a terminal). If the daemon is down, tools return an error text and the server keeps running.
+`task_release(task_id)`, the [shared plan](kickoff.md) tools `kickoff_show(guide?, full?)`,
+`kickoff_publish(brief, tasks, dry_run?, replace?)` and `kickoff_start(rev)`, `why_code(path, start_line?, end_line?)` ([prompt blame](prompt-blame.md): which agent, prompt and task wrote the lines; reads git, so it works with the daemon down), the [shared exploration](exploration.md) tools `share_exploration(area, summary, files?)` and `explored_here()`, and the [negotiation](negotiation.md) tools `ask_holder(path, text, symbols?, to?)`, `reply_request(request_id, text)`, `yield_file(request_id, text?)` and `list_requests()` (no approve, deny or trust tool: those decisions are yours, at a terminal). If the daemon is down, tools return an error text and the server keeps running.
 `--agent` sets the agent id sent to the room (default `unknown`).
 
 `--print-config` prints a JSON snippet for your MCP client's config.

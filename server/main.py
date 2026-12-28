@@ -29,7 +29,7 @@ from pydantic import BaseModel, ValidationError, model_validator
 
 try:
     from . import config, limits, logging_config, metrics
-    from . import dashboard, directory
+    from . import brief, dashboard, directory
     from . import exploration, history, ledger, merge_order_relay, negotiation, webhooks
     from .headers import SecurityHeadersMiddleware
     from .limits import (
@@ -131,6 +131,7 @@ except ImportError:  # Render runs with rootDir=server as a flat module tree
     if __package__:
         raise
     import config  # type: ignore[no-redef]
+    import brief  # type: ignore[no-redef]
     import dashboard  # type: ignore[no-redef]
     import exploration  # type: ignore[no-redef]
     import directory  # type: ignore[no-redef]
@@ -1633,6 +1634,7 @@ async def handle_task(room: Room, socket: WebSocket, user_id: str, raw: dict) ->
                     title=message.title,
                     body=message.body,
                     files=message.files,
+                    areas=message.areas,
                     depends_on=message.depends_on,
                     e2e=message.e2e,
                     claim=message.claim,
@@ -1650,6 +1652,7 @@ async def handle_task(room: Room, socket: WebSocket, user_id: str, raw: dict) ->
                     title=message.title,
                     body=message.body,
                     files=message.files,
+                    areas=message.areas if "areas" in message.model_fields_set else None,
                     e2e=message.e2e,
                     active=message.active,
                     lease_seconds=message.lease_seconds,
@@ -1727,6 +1730,8 @@ async def handle_dashboard_task(room: Room, socket: WebSocket, raw: dict) -> Non
             name = _task_name(message.as_name)
             if not name or (room.settings.e2e and (message.title or message.body or not message.e2e)):
                 raise TaskError("invalid")
+            if room.settings.e2e and not all(a.startswith("h:") for a in message.areas):
+                raise TaskError("invalid")  # a readable directory name, in a sealed room
             task = board.create(
                 name,
                 now,
@@ -1734,6 +1739,7 @@ async def handle_dashboard_task(room: Room, socket: WebSocket, raw: dict) -> Non
                 title=message.title,
                 body=message.body,
                 files=message.files,
+                areas=message.areas,
                 depends_on=message.depends_on,
                 e2e=message.e2e,
                 suggested_for=_task_name(message.suggested_for),
@@ -1843,6 +1849,9 @@ async def handle_edit_check(
     # Capped after the merge, so the legacy `symbol` cannot add one more.
     cap_edit_check(request)
     symbols = list(request.symbols)
+    room.note_requester(
+        user_id, request.repo_id, request.file_path, request.own_names, request.area_hashes
+    )
     verdict = room.evaluate_edit(
         user_id,
         request.file_path,
@@ -1855,6 +1864,7 @@ async def handle_edit_check(
         siblings=request.siblings,
         own_names=request.own_names,
         base_version=request.base_version,
+        area_hashes=request.area_hashes,
     )
     # The file's wait queue (server/file_queue.py) has the last word: it can
     # hold back an edit no touch blocks (the file is promised to whoever is
@@ -1890,7 +1900,7 @@ async def handle_edit_check(
         # this socket's own name counts: own_names is the sender's unverified
         # claim and must never extend a lease held by someone else.
         for renewed in room.tasks.renew_on_edit(
-            [user_id], request.repo_id, request.file_path, now
+            [user_id], request.repo_id, request.file_path, now, request.area_hashes
         ):
             await room.broadcast(TaskUpdate(task=renewed), spectators_only=True)
     reason = outcome.reason or verdict.reason or _edit_check_reason(
@@ -2362,6 +2372,7 @@ async def serve_spectator(
     catch_up.extend(ledger.catch_up(room))  # server/ledger.py
     catch_up.extend(room.exploration.snapshot(time.time()))
     catch_up.extend(room.latest_updates())
+    catch_up.extend(room.brief.catch_up())
     catch_up.extend(TaskUpdate(task=task) for task in room.tasks.all())
     catch_up.extend(NegotiationUpdate(thread=thread) for thread in room.negotiations.all())
     if admission.is_owner:
@@ -2378,6 +2389,8 @@ async def serve_spectator(
             raw = await receive_frame(socket)
             if quota is not None and not quota.take():
                 metrics.messages_dropped_total.inc("spectator_quota")
+                if isinstance(raw, dict) and raw.get("type") == "brief":
+                    await brief.refuse(room, socket, raw, "rate_limited")
                 continue
             if not isinstance(raw, dict):
                 metrics.messages_dropped_total.inc("invalid")
@@ -2405,6 +2418,8 @@ async def serve_spectator(
                 await handle_nudge(room, socket, raw)
             elif kind == "task":
                 await handle_dashboard_task(room, socket, raw)
+            elif kind == "brief":  # server/brief.py
+                await brief.handle_dashboard(room, socket, raw)
     except FrameTooLarge:
         metrics.messages_dropped_total.inc("frame_too_large")
         await _close_frame_too_large(socket)
@@ -2440,6 +2455,9 @@ async def serve_member(
         # What teammates' agents already read, so this one need not.
         for record in room.exploration.snapshot(time.time()):
             await room.send(socket, record)
+        # What the team is building. Daemons that predate it ignore the type.
+        for update in room.brief.catch_up():
+            await room.send(socket, update)
         await room.finish_catch_up(socket)
         log.info(
             "%s joined room %s as %s (%d in room%s)",
@@ -2485,6 +2503,8 @@ async def serve_member(
                     await _answer_task(room, socket, raw, reason="rate_limited")
                 elif kind == "negotiate":
                     await negotiation.refuse(room, socket, raw, "rate_limited")
+                elif kind == "brief":
+                    await brief.refuse(room, socket, raw, "rate_limited")
                 continue
             if kind in _QUEUE_JUDGED:
                 await room.tick_file_queues()
@@ -2504,6 +2524,8 @@ async def serve_member(
                 await handle_exploration(room, user_id, raw)
             elif kind == "task":
                 await handle_task(room, socket, user_id, raw)
+            elif kind == "brief":  # server/brief.py
+                await brief.handle(room, socket, user_id, raw)
             elif kind == "negotiate":  # server/negotiation.py
                 await negotiation.handle(room, socket, user_id, raw)
             elif kind == "decision_feedback":

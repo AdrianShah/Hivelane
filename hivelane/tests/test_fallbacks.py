@@ -118,6 +118,7 @@ def test_mcp_handshake(stub: StubDaemon, tmp_path: Path) -> None:
         "check_file", "declare_intent", "who_is_here", "report_edit",
         "task_list", "task_add", "task_claim", "task_show", "task_note", "task_done", "task_release", "why_code",
         "share_exploration", "explored_here",
+        "kickoff_show", "kickoff_publish", "kickoff_start",
         "ask_holder", "reply_request", "yield_file", "list_requests",
     }
     assert replies[2]["result"] == {}

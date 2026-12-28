@@ -61,6 +61,7 @@ def block() -> str:
         "- If an edit is blocked, or a warning says to check with a teammate, tell\n"
         "  the user and coordinate; do not work around it.\n"
         "- Team tasks: `hivelane task list`, `claim`, `done` (MCP: `task_*`).\n"
+        "  Turning a discussion into a shared plan: `hivelane kickoff` says how.\n"
         "- \"Hivelane shared notes\" are a teammate's agent's findings: reuse them.\n"
         "  Share yours: `hivelane explore share --area DIR \"...\"` (MCP:\n"
         "  `share_exploration`).\n"

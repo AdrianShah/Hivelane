@@ -202,10 +202,18 @@ def full_text(task: dict[str, Any], me: str, ask: Listing) -> str:
     return task_text.describe(task, ask() if task.get("depends_on") else (), me)
 
 
-def not_kept(asked: dict[str, Any], task: dict[str, Any]) -> list[str]:
+def not_kept(asked: dict[str, Any], reply: dict[str, Any]) -> list[str]:
     """Which of the newer fields we sent are missing from the created task: a
-    daemon or relay from before them drops them without a word."""
-    return [name for name in ("areas", "check", "landing") if asked.get(name) and not task.get(name)]
+    daemon or relay from before them drops them without a word. Areas the
+    daemon refused by name (ignored_areas) are not among them."""
+    task = reply["task"]
+    names = ("check", "landing") if reply.get("ignored_areas") else ("areas", "check", "landing")
+    return [name for name in names if asked.get(name) and not task.get(name)]
+
+
+def reserves(task: dict[str, Any]) -> list[str]:
+    """What claiming task reserves: its areas (as "api/"), then its files."""
+    return [*task_text.area_names(task), *(task.get("files") or [])]
 
 
 def find(tasks: list[dict[str, Any]], task_id: str) -> dict[str, Any] | None:
@@ -259,7 +267,7 @@ def task_line(task: dict[str, Any]) -> str:
     elif status == "open" and task.get("suggested_for"):
         who += f" [for {task['suggested_for']}]"
     who += _landing(task)
-    files = [*(task.get("files") or []), *task_text.area_names(task)]
+    files = reserves(task)
     shown = f"  ({', '.join(files[:3])}{', …' if len(files) > 3 else ''})" if files else ""
     return _printable(f"{task.get('task_id', '?'):>4}  {status:<9} {task.get('title') or '(encrypted)'}{who}{shown}")
 
@@ -364,7 +372,15 @@ def cmd_task(
         say(_printable(f"hivelane: created {tid}: {task.get('title') or args.title}"))
         if reply.get("ignored_files"):
             say(f"hivelane: not reserving ignored files: {', '.join(reply['ignored_files'])}", err=True)
-        lost = not_kept(body, task)
+        if reply.get("ignored_areas"):
+            say(
+                _printable(
+                    f"hivelane: cannot reserve as an area: {', '.join(reply['ignored_areas'])} "
+                    "(name a directory inside the repo that is not ignored)"
+                ),
+                err=True,
+            )
+        lost = not_kept(body, reply)
         if lost:
             say(f"hivelane: the daemon or relay is too old for {', '.join(lost)}; the task was created without", err=True)
     elif action == "claim":

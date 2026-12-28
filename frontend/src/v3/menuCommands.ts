@@ -15,7 +15,7 @@ export function buildCommands(actions: V3Actions, extra: { toggleTheme: () => vo
     label: item.label,
     group: 'Go to',
     icon: item.icon,
-    keywords: item.id === 'agents' ? ['lanes', 'agents'] : item.id === 'conflicts' ? ['overlaps', 'held', 'resolve'] : [],
+    keywords: item.id === 'agents' ? ['lanes', 'agents'] : item.id === 'conflicts' ? ['overlaps', 'held', 'resolve'] : item.id === 'plan' ? ['brief', 'kickoff'] : [],
     run: () => actions.navigate(item.id as AppView),
   }));
   const acts: MenuCommand[] = [

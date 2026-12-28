@@ -963,6 +963,33 @@ def forget_room(repo_id: str) -> bool:
     return True
 
 
+def room_of_checkout(root: Path, repo_id: str) -> Optional[tuple[str, str]]:
+    """The remembered `(room, relay)` of the repo at `root`: under its
+    identity, else under the checkout's own id, which is all a repo with no
+    origin can be recognised by once its first commit or its remote gives it
+    a new identity."""
+    from hivelane import gitinfo
+
+    return remembered_room(repo_id) or remembered_room(gitinfo.checkout_id(root))
+
+
+def remember_checkout(root: Path, repo_id: str, room: str, relay: str) -> None:
+    """remember_room for the repo at `root`, also under the checkout's own id
+    while its identity can still change (no origin yet)."""
+    from hivelane import gitinfo
+
+    remember_room(repo_id, room, relay)
+    checkout = gitinfo.checkout_id(root, create=not gitinfo.has_origin(root))
+    remember_room(checkout, room, relay)
+
+
+def forget_checkout(root: Path, repo_id: str) -> bool:
+    from hivelane import gitinfo
+
+    known = forget_room(repo_id)
+    return forget_room(gitinfo.checkout_id(root)) or known
+
+
 def _update_file(
     path: Path, values: dict[str, Any], keys: tuple[str, ...], header: str, *, private: bool = False
 ) -> Path:

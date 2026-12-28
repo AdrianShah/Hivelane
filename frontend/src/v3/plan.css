@@ -1,0 +1,248 @@
+/* The Plan view (PlanView.tsx). Same rules as v3.css: hairlines instead of
+   boxes, state as a small mark next to its word, every colour a --v3-* token. */
+
+@layer components {
+
+.v3-plan-text {
+  margin: 8px 0;
+  max-width: 72ch;
+  font-size: 13.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.v3-plan-state {
+  font-weight: 500;
+  color: var(--v3-ink);
+}
+
+.v3-plan-contracts {
+  margin: 0;
+  max-height: 340px;
+  overflow: auto;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--v3-sheet-sunk);
+  box-shadow: 0 0 0 1px var(--v3-hairline) inset;
+  font-family: 'Geist Mono', ui-monospace, monospace;
+  font-size: 12.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* --- state marks: shape as well as colour, so they read without colour ------ */
+
+.v3-plan-mark {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  color: var(--v3-sheet);
+  box-shadow: 0 0 0 1.5px var(--v3-idle) inset;
+}
+
+.v3-plan-mark.is-draft {
+  box-shadow: none;
+  border: 1.5px dashed var(--v3-idle);
+}
+.v3-plan-mark.is-ready {
+  box-shadow: 0 0 0 1.5px var(--v3-ink) inset;
+}
+.v3-plan-mark.is-working {
+  box-shadow: 0 0 0 1.5px var(--v3-live) inset, 0 0 0 3.5px var(--v3-sheet) inset;
+  background: var(--v3-live);
+}
+.v3-plan-mark.is-waiting {
+  box-shadow: 0 0 0 1.5px var(--v3-wait) inset;
+}
+.v3-plan-mark.is-done {
+  box-shadow: none;
+  background: var(--v3-warn);
+}
+.v3-plan-mark.is-landed {
+  box-shadow: none;
+  background: var(--v3-live);
+}
+
+/* --- progress ----------------------------------------------------------------- */
+
+.v3-plan-progress {
+  display: grid;
+  gap: 12px;
+}
+
+.v3-plan-bar {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.v3-plan-bar > span {
+  min-width: 4px;
+  background: var(--v3-bar);
+}
+.v3-plan-bar > .is-landed {
+  background: var(--v3-live);
+}
+.v3-plan-bar > .is-done {
+  background: var(--v3-warn);
+}
+.v3-plan-bar > .is-working {
+  background: color-mix(in oklab, var(--v3-live) 50%, var(--v3-sheet));
+}
+.v3-plan-bar > .is-ready {
+  background: var(--v3-ink-2);
+}
+
+/* --- tasks -------------------------------------------------------------------- */
+
+.v3-plan-area {
+  margin-top: 26px;
+}
+
+.v3-plan-area__name {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--v3-hairline-strong);
+  font-size: 13px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.v3-plan-row {
+  display: grid;
+  grid-template-columns: 13px minmax(0, 1fr);
+  gap: 12px;
+  padding: 13px 4px;
+  border-radius: 8px;
+}
+
+.v3-plan-row > .v3-plan-mark {
+  margin-top: 3px;
+}
+
+.v3-plan-row:focus {
+  outline: 2px solid var(--v3-accent);
+  outline-offset: -2px;
+}
+
+.v3-plan-row__main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
+}
+
+.v3-plan-row__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.v3-plan-row__title {
+  margin: 0;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.v3-plan-row__title .v3-mono {
+  margin-right: 4px;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.v3-plan-row__state {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--v3-ink-2);
+}
+
+.v3-plan-row.is-landed .v3-plan-row__title {
+  color: var(--v3-ink-2);
+}
+
+.v3-plan-links {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.v3-plan-links > .v3-label {
+  flex-shrink: 0;
+  width: 58px;
+}
+
+.v3-plan-links ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.v3-plan-links li {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.v3-plan-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 0 8px 0 6px;
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--v3-ink-2);
+  box-shadow: 0 0 0 1px var(--v3-hairline-strong);
+}
+
+.v3-plan-chip__title {
+  min-width: 0;
+  max-width: 26ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.v3-plan-chip:hover {
+  color: var(--v3-ink);
+  background: var(--v3-hover);
+}
+
+.v3-plan-more > summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.v3-plan-more > p {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 767px) {
+  .v3-plan-row__head {
+    flex-direction: column;
+    gap: 2px;
+  }
+}
+
+}

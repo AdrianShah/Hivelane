@@ -36,8 +36,11 @@ export const PBKDF2_ITERATIONS = 600_000;
 export const BLOB_PREFIX = '3.';
 const PAD_MIN = 256;
 const PAD_LINEAR_STEP = 16 * 1024;
-export const ENVELOPE_TYPES = ['activity', 'intent', 'plan', 'edit_check', 'task', 'pending', 'exploration', 'negotiate'] as const;
+export const ENVELOPE_TYPES = ['activity', 'intent', 'plan', 'edit_check', 'task', 'pending', 'exploration', 'negotiate', 'brief'] as const;
 export type EnvelopeType = (typeof ENVELOPE_TYPES)[number];
+
+/** The brief's text: empty on the frame in an e2e room, and the keys of its "brief" envelope. */
+export const BRIEF_TEXT_FIELDS = ['title', 'goal', 'stack', 'constraints', 'out_of_scope', 'contracts'] as const;
 
 const NONCE_BYTES = 12;
 const HASH_HEX = 32;
@@ -483,7 +486,7 @@ export class E2EDecoder {
     }
   }
 
-  private async open(blob: unknown): Promise<Envelope | null> {
+  private async open(blob: unknown, types: readonly string[] = ENVELOPE_TYPES): Promise<Envelope | null> {
     if (typeof blob !== 'string' || !blob) return null;
     if (!this.key) {
       this.setState('locked');
@@ -497,7 +500,7 @@ export class E2EDecoder {
       return null;
     }
     try {
-      const { envelope } = await openEnvelope(key, blob);
+      const { envelope } = await openEnvelope(key, blob, types);
       await this.learn(key, envelope);
       this.setState('ok');
       return envelope;
@@ -521,11 +524,13 @@ export class E2EDecoder {
     if (!frame || typeof frame !== 'object') return item;
     const blob = frame.e2e;
     const encrypted = typeof blob === 'string' && blob.length > 0;
-    // A task_update carries its blobs on the task and its notes, not the frame.
+    // A task_update carries its blobs on the task and its notes, not the frame;
+    // a thread and the brief carry theirs the same way.
     if (
       !encrypted &&
       frame.type !== 'task_update' &&
       frame.type !== 'negotiation_update' &&
+      frame.type !== 'brief_update' &&
       !JSON.stringify(frame).includes('"h:')
     )
       return item;
@@ -609,9 +614,12 @@ export class E2EDecoder {
           copy.title = typeof opened.title === 'string' ? opened.title : '';
           copy.body = typeof opened.body === 'string' ? opened.body : '';
           copy.files = asStrings(opened.files);
+          copy.areas = asStrings(opened.areas);
+          copy.check = typeof opened.check === 'string' ? opened.check : '';
         } else {
           if (taskBlob) copy.title = hidden;
           copy.files = asStrings(t.files).map((f) => this.name(f));
+          copy.areas = asStrings(t.areas).map((a) => this.name(a));
         }
         const notes: unknown[] = [];
         for (const note of Array.isArray(t.notes) ? t.notes : []) {
@@ -651,6 +659,25 @@ export class E2EDecoder {
         }
         if (replyBlob) copy.reply = answered && typeof answered.text === 'string' ? answered.text : hidden;
         out.thread = copy;
+        break;
+      }
+      case 'brief_update': {
+        const brief = frame.brief;
+        if (!brief || typeof brief !== 'object') break;
+        const b = brief as Record<string, unknown>;
+        const briefBlob = typeof b.e2e === 'string' && b.e2e.length > 0 ? b.e2e : '';
+        if (!briefBlob) break;
+        // Only a blob sealed as a brief: a teammate's task blob put in its
+        // place by the relay must not read as the team's plan.
+        const opened = await this.open(briefBlob, ['brief']);
+        const copy: Record<string, unknown> = { ...b };
+        for (const field of BRIEF_TEXT_FIELDS) {
+          copy[field] = opened && typeof opened[field] === 'string' ? opened[field] : '';
+        }
+        // A blob still on the brief is how the Plan view knows it is locked.
+        if (opened) copy.e2e = '';
+        else copy.title = hidden;
+        out.brief = copy;
         break;
       }
       case 'conflict_alert':
