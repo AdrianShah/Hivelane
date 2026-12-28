@@ -150,7 +150,7 @@ def test_on_shows_everything_and_approves_exactly_that(
     assert store.brief_ok(RELAY, ROOM, plan_digest.brief_digest(brief()))
     assert ok(shown) and ok(room.tasks[1]) and not ok(room.tasks[0])
     assert store.limits(RELAY, ROOM) == Limits(10, 120)
-    assert "up to 10 tasks or 120 minutes a run" in person["prompts"][-1]
+    assert "up to 10 tasks or 120 minutes a run" in out
     assert [path for path, _ in room.asked].count("/tasks") == 1  # not fetched again
 
 

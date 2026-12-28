@@ -59,7 +59,8 @@ def test_on_a_public_repo_says_the_plan_becomes_public(
     assert cli.main(["github", "mirror", "on"]) == 0
     out = capsys.readouterr().out
     assert f"{REPO} is PUBLIC" in out and "makes this room's plan public" in out and "opened by octo" in out
-    assert "making this plan public" in person[0]
+    assert "to confirm making this plan public" in out
+    assert len(person[0]) < 40  # the code fits a narrow terminal
     assert [body["op"] for body in sent] == ["check", "sync"]
     assert github_mirror.load_settings() == {KEY: github_mirror.Setting(REPO, 77, "public")}
 
