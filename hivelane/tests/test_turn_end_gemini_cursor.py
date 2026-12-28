@@ -243,8 +243,11 @@ def test_remove_takes_only_the_end_of_turn_entry(agent: str, machine: Machine) -
     assert (change.agent, change.path, change.events, change.error) == (agent, path, (STOP_EVENT[agent],), "")
     assert turn_end_hooks.install([agent]) == []
     assert turn_end_hooks.states() == {agent: "ok"}
-    assert [(c.agent, c.events) for c in turn_end_hooks.remove()] == [(agent, (STOP_EVENT[agent],))]
-    assert turn_end_hooks.states() == {} and turn_end_hooks.remove() == []
+    removed = turn_end_hooks.remove()
+    assert [(c.agent, c.events) for c in removed] == [(agent, (STOP_EVENT[agent],))]
+    assert turn_end_hooks.states() == {}
+    removed_again = turn_end_hooks.remove()
+    assert removed_again == []
     assert json.loads(path.read_text(encoding="utf-8")) == without
     assert adapter.is_installed(base.USER_SCOPE)
 
