@@ -43,6 +43,8 @@ class StubRelay:
         self.frames: dict[str, list[dict[str, Any]]] = defaultdict(list)
         self.decision: dict[str, str] = {}
         self.reject: dict[str, dict[str, Any]] = {}
+        # Rooms hung up on with this close code before their join is read.
+        self.hang_up: dict[str, int] = {}
         self.closed: dict[str, int] = defaultdict(int)
         self.port = 0
         self._server: Any = None
@@ -57,6 +59,9 @@ class StubRelay:
     async def _handler(self, ws: ServerConnection) -> None:
         room = (ws.request.path if ws.request else "").rsplit("/", 1)[-1]
         try:
+            if room in self.hang_up:
+                await ws.close(self.hang_up[room])
+                return
             async for raw in ws:
                 data = json.loads(raw)
                 if data.get("type") == "join":
@@ -419,6 +424,42 @@ def test_a_rejected_repo_does_not_take_the_others_down(tmp_path: Path) -> None:
             await daemon.register(bad, "BAD", relay=relay.url, name="ada")
             await wait_for(lambda: entry(bad)["connected"], "the retried room")
             assert entry(bad)["fatal"] is None
+            await daemon.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_a_missing_room_stops_the_retries_even_when_the_reason_is_lost(tmp_path: Path) -> None:
+    """The relay closes 4404 right after room_rejected, so the daemon's join can
+    fail to send and the frame go unread. It used to retry the dead room."""
+    repo = make_repo(tmp_path / "repo")
+
+    async def scenario() -> None:
+        async with StubRelay() as relay:
+            relay.hang_up["LOST"] = 4404
+            daemon = Daemon()
+            await daemon.start()
+            await daemon.register(repo, "LOST", relay=relay.url, name="ada")
+            await wait_for(lambda: daemon.status()["repos"][0]["fatal"], "the verdict")
+            fatal = daemon.status()["repos"][0]["fatal"]
+            assert "Room not found" in fatal and "hivelane up" in fatal
+            await daemon.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_other_close_codes_are_still_retried(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "repo")
+
+    async def scenario() -> None:
+        async with StubRelay() as relay:
+            relay.hang_up["BUSY"] = 1013
+            daemon = Daemon()
+            await daemon.start()
+            await daemon.register(repo, "BUSY", relay=relay.url, name="ada")
+            await wait_for(lambda: relay.closed["BUSY"], "the first hang-up")
+            relay.hang_up.clear()
+            await wait_for(lambda: daemon.status()["repos"][0]["connected"], "the retry")
             await daemon.aclose()
 
     asyncio.run(scenario())

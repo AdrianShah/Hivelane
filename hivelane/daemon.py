@@ -123,6 +123,8 @@ ORDER_REPLY_TIMEOUT = 5.0
 TASK_RATE_RETRIES = 8
 TASK_RATE_RETRY_SECONDS = 0.25
 MAX_BACKOFF = 30.0
+# The relay's close code for a room it does not have (server/main.py).
+CLOSE_ROOM_NOT_FOUND = 4404
 SHUTDOWN_GRACE = 5.0
 # How long a stopping connection waits for its outbox to reach the relay
 # before closing the socket anyway.
@@ -2638,6 +2640,14 @@ class RoomConnection:
         self.connected = False
         self._fail_open_waiters()
 
+    def _set_room_gone(self) -> None:
+        self._set_fatal(
+            f"Room not found: {self.room} is not on this relay. Rooms end when the relay "
+            "restarts or nobody is in them for a while.\n"
+            "If you started it, run `hivelane up` to get a new room. Otherwise ask whoever "
+            "did for the new invite link and run `hivelane up --room <link>`."
+        )
+
     def fail(self, message: str) -> None:
         """Go fatal now, closing the socket if one is open (a frame-driven
         fatal ends the receive loop by itself; this one may not get a frame)."""
@@ -2712,7 +2722,13 @@ class RoomConnection:
             except websockets.exceptions.InvalidURI as exc:
                 self._set_fatal(f"invalid relay URL {self.server!r}: {exc}")
             except (OSError, websockets.exceptions.WebSocketException) as exc:
-                if self.connected:
+                closed = getattr(exc, "rcvd", None)
+                if closed is not None and closed.code == CLOSE_ROOM_NOT_FOUND and self.fatal is None:
+                    # The relay refuses an unknown room and hangs up at once,
+                    # often before our join is sent: that send then fails and
+                    # the room_rejected frame is never read. The code says it.
+                    self._set_room_gone()
+                elif self.connected:
                     print(
                         f"hivelane: relay connection lost for room {self.room} ({exc})",
                         file=sys.stderr,
@@ -3249,6 +3265,9 @@ class RoomConnection:
                     f"an owner of room {self.room} turned this join away.\n"
                     "Ask them to let you in, then run `hivelane up` again."
                 )
+                return
+            if str(data.get("reason") or "").startswith("Room not found"):
+                self._set_room_gone()
                 return
             self._set_fatal(
                 f"the relay rejected room {self.room!r}: {data.get('reason', '')}\n"
