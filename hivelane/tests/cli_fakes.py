@@ -142,6 +142,8 @@ class FakeRelay:
     # POST .../invite/rotate replaces it with each of `rotations` in turn.
     invite_secret: Optional[str] = None
     rotations: list[str] = field(default_factory=list)
+    # Rooms the relay lost in a restart: GET /rooms/<code> says so.
+    gone: set[str] = field(default_factory=set)
     create_status: int = 200
     create_headers: dict[str, str] = field(default_factory=dict)
     health_status: int = 200
@@ -222,6 +224,8 @@ class FakeRelay:
                 json={"room_id": path.split("/")[2], "invite_required": True, "invite_secret": self.invite_secret},
                 headers=headers,
             )
+        if request.method == "GET" and path.startswith("/rooms/") and path.removeprefix("/rooms/") in self.gone:
+            return httpx.Response(404, json={"detail": "Room not found", "alive": False}, headers=headers)
         if request.method == "GET" and path == "/health":
             return httpx.Response(self.health_status, json={"status": "ok", "rooms": 1}, headers=headers)
         if request.method == "GET" and path == "/readyz":

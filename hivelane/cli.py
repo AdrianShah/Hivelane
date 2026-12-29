@@ -586,6 +586,24 @@ def bind_room_repo(relay: str, room: str, owner_token: str, repo_key: str) -> bo
     return response.status_code == 200
 
 
+def owned_room_gone(relay: str, room: str, owner_token: str) -> bool:
+    """Whether the relay says a room we own no longer exists (GET
+    /rooms/<code>). Only its explicit `"alive": false` counts: a relay that is
+    unreachable, asleep, throttling or too old to know must not cost anyone a
+    room that is fine."""
+    import httpx
+
+    try:
+        with http_client(timeout=3.0) as client:
+            response = client.get(
+                f"{http_origin(relay)}/rooms/{room}", headers={"X-Hivelane-Owner-Token": owner_token}
+            )
+        body = response.json()
+    except (httpx.HTTPError, ValueError, ConfigError):
+        return False
+    return response.status_code == 404 and isinstance(body, dict) and body.get("alive") is False
+
+
 def create_room_with_owner(
     relay: str, *, repo_key: Optional[str] = None
 ) -> tuple[str, Optional[str], Optional[str]]:
@@ -1276,6 +1294,7 @@ def _connect_and_finish(
     svc: Any,
     *,
     via_repo_lookup: bool = False,
+    created_room: bool = False,
 ) -> int:
     # 3. the daemon
     if args.foreground:
@@ -1303,7 +1322,11 @@ def _connect_and_finish(
         shown = bee.start(port)
         on = shown.startswith("on")
         say(f"  {mark('ok' if on else 'info')} desktop bee {shown}" + ("  (`hivelane bee off` hides it)" if on else ""))
-    print_summary(config, name_source)
+    # The relay answered for this room just now: it made it, or it knows us in it.
+    room_exists = created_room or (
+        entry is not None and bool(entry.get("connected") or entry.get("awaiting_approval"))
+    )
+    print_summary(config, name_source, share=room_exists)
     return 0
 
 
@@ -1366,8 +1389,31 @@ def cmd_up(args: argparse.Namespace) -> int:
     existing_file = cfg.canonical_room(config.room) if config.room else None
     existing = existing_file or (remembered[0] if remembered is not None else None)
     effective_relay = config.relay
+    relay_chosen = relay_flag is not None or bool(os.environ.get(cfg.RELAY_ENV, "").strip())
     created_room = False
     from_lookup = False
+    on_file = project_file_values(root)
+    # The room this run replaces, and whether it was end-to-end encrypted: its
+    # replacement must be too, or the team would drop to cleartext unasked.
+    replaced: Optional[str] = None
+    replaced_e2e = False
+    if room_flag is None and existing is not None:
+        # A relay without --state forgets its rooms when it restarts. Rejoining
+        # one that is gone can never work, and only its owner may be told.
+        room_relay = config.relay
+        if not existing_file and remembered is not None and not relay_chosen:
+            room_relay = remembered[1]
+        check_transport(room_relay, insecure)
+        owner = config.owner_token(existing, relay=room_relay)
+        if owner and owned_room_gone(room_relay, existing, owner):
+            say(
+                f"  {mark('info')} room {existing} no longer exists: the relay restarted, or nobody "
+                "was in it for a while"
+            )
+            replaced = existing
+            replaced_e2e = _effective_e2e(config, existing, on_file)
+            effective_relay = room_relay
+            existing_file = remembered = None
     if room_flag is not None:
         room = room_flag
         if existing and existing != room:
@@ -1393,7 +1439,7 @@ def cmd_up(args: argparse.Namespace) -> int:
         say(f"  {mark('ok')} joining room {room} from {cfg.PROJECT_FILE}")
     elif remembered is not None:
         room, remembered_relay = remembered
-        if relay_flag is None and not os.environ.get(cfg.RELAY_ENV, "").strip():
+        if not relay_chosen:
             effective_relay = remembered_relay
             check_transport(effective_relay, insecure)
         say(f"  {mark('ok')} joining remembered room {room} on {effective_relay}")
@@ -1427,7 +1473,9 @@ def cmd_up(args: argparse.Namespace) -> int:
         else:
             room, owner_token, invite_secret = create_room_with_owner(effective_relay, repo_key=lookup_key)
             created_room = True
-            say(f"  {mark('ok')} created room {room} on {effective_relay}")
+            say(f"  {mark('ok')} created room {room} on {effective_relay}" + (f" to replace {replaced}" if replaced else ""))
+            if replaced:
+                say("      links to the old room are dead: send teammates the new one")
             if lookup_key is not None:
                 say("      teammates who clone this repo will find it automatically")
             if owner_token:
@@ -1443,7 +1491,6 @@ def cmd_up(args: argparse.Namespace) -> int:
             if invite_secret:
                 save_secret("invite_secrets", room, invite_secret, effective_relay)
 
-    on_file = project_file_values(root)
     save_project = bool(getattr(args, "save_project", False))
     e2e_flag = bool(getattr(args, "e2e", False))
     updates: dict[str, Any] = {}
@@ -1486,7 +1533,7 @@ def cmd_up(args: argparse.Namespace) -> int:
         # An owner's share link carries the relay's current invite secret
         # (it may have been rotated from the dashboard since).
         current_invite_secret(config, effective_relay, room)
-    e2e_active = _effective_e2e(config, room, on_file, explicit_e2e=e2e_flag or bool(link_key))
+    e2e_active = _effective_e2e(config, room, on_file, explicit_e2e=e2e_flag or bool(link_key) or replaced_e2e)
     try:
         config = cfg.load_config(
             root,
@@ -1521,7 +1568,9 @@ def cmd_up(args: argparse.Namespace) -> int:
     except cfg.ConfigFileError as exc:
         raise ConfigError(str(exc)) from None
 
-    return _connect_and_finish(args, root, port, config, name, name_source, svc, via_repo_lookup=from_lookup)
+    return _connect_and_finish(
+        args, root, port, config, name, name_source, svc, via_repo_lookup=from_lookup, created_room=created_room
+    )
 
 
 def _copy_to_clipboard(text: str) -> bool:
@@ -1812,7 +1861,9 @@ def ensure_room_key(config: HivelaneConfig, room: str, *, may_generate: bool = T
     return True
 
 
-def print_summary(config: HivelaneConfig, name_source: str) -> None:
+def print_summary(config: HivelaneConfig, name_source: str, *, share: bool = True) -> None:
+    """What this repo is connected to and, with share, the invite to send. An
+    invite is only worth printing for a room the relay is known to have."""
     from hivelane.config import DEFAULT_RELAY
 
     room = config.room or ""
@@ -1824,6 +1875,10 @@ def print_summary(config: HivelaneConfig, name_source: str) -> None:
     if config.e2e:
         say("  e2e        on: paths, diffs and prompts are encrypted; the relay sees hashes")
     say()
+    if not share:
+        say(f"No invite link yet: the relay has not confirmed that room {room} still exists.")
+        say("Run `hivelane up` again in a minute to get one.")
+        return
     from hivelane.config import transport_problem
 
     invite = config.invite_secret(room)
