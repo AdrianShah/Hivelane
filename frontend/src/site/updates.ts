@@ -17,6 +17,23 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    slug: 'while-you-were-away',
+    date: '2026-12-28',
+    kind: 'changelog',
+    title: 'While you were away, and conflict hotspots',
+    summary:
+      'The dashboard now tells you what you missed and what needs you, and which files your agents keep colliding in.',
+    items: [
+      'Come back after a minute or more and a card sums up the time you were gone: finished tasks, who edited what, and any edits still held or files still overlapping.',
+      'Pick your name and the card opens with what affects you, such as a teammate waiting for your edit or a change to a file you worked on.',
+      'Click a line to see the edits behind it, recap the last hour or today, or copy the recap as text for a standup.',
+      'Conflict hotspots lists the files with the most collisions, who was involved, and, when there is a clear pattern, what might stop it.',
+      'To recap time when the dashboard was closed, turn on room history with history_hours in .hivelane.toml. It is off by default.',
+      'If the relay restarts and loses a room you started, running hivelane up again now creates a new one and prints an invite that works.',
+    ],
+    prs: [174, 175, 176, 177, 185, 186],
+  },
+  {
     slug: 'shared-plans-and-autopilot',
     date: '2026-12-24',
     kind: 'changelog',
