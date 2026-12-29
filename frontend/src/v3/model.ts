@@ -14,6 +14,7 @@ import type { SessionLog } from '../dashboard/sessionLog';
 import type { PlanControl } from '../dashboard/usePlanControl';
 import type { RoomStats } from '../dashboard/stats';
 import type { RecapView } from '../dashboard/useAwayRecap';
+import type { HotspotView } from '../dashboard/useHotspots';
 import type {
   AgentKind,
   ConflictAlert,
@@ -120,6 +121,8 @@ export interface V3Actions {
   /** Recap a stretch of time up to now, or null for the last absence. */
   pickRecap: (range: RecapRange | null) => void;
   dismissRecap: () => void;
+  /** Count hotspots over this time, loading the room's history if needed. */
+  pickHotspots: (range: RecapRange) => void;
   /** Say which name in the room is yours; "" for none. */
   setMe: (name: string) => void;
 }
@@ -153,6 +156,8 @@ export interface V3Model {
   prevention: PreventionSummary;
   /** The stretch of time the recap card is about. */
   recap: RecapView;
+  /** What the hotspots card counts, and over which time. */
+  hotspots: HotspotView;
   /** Shared exploration memory: re-reads avoided, summed over members. */
   exploration: ExplorationTotals;
   feedback: FeedbackMap;
