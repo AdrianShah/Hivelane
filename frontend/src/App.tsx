@@ -42,6 +42,7 @@ import { applyNegotiationEvent, threadActivity } from './dashboard/negotiationRe
 import { applyBriefEvent } from './dashboard/briefReducer';
 import { mainNames } from './dashboard/identity';
 import { useAwayRecap } from './dashboard/useAwayRecap';
+import { useHotspots } from './dashboard/useHotspots';
 import { useMyName } from './dashboard/useMyName';
 import { useDashboardState, viewFromParam } from './dashboard/useDashboardState';
 import { useThemePref } from './dashboard/useTheme';
@@ -346,12 +347,13 @@ export default function App() {
   // useReducer's dispatch: stable, so the connection effect never reconnects for it.
   const recordFeedEvent = dash.recordEvent;
   const [me, setMe] = useMyName(roomId);
-  const { recap, pickRecap, dismissRecap } = useAwayRecap({
-    roomId,
+  const historyAccess = {
     connected: status === 'connected',
     historyHours: roomSettings ? (roomSettings.history_hours ?? 0) : null,
     socketRef: wsRef,
-  });
+  };
+  const { recap, pickRecap, dismissRecap } = useAwayRecap({ roomId, ...historyAccess });
+  const { hotspots, pickHotspots } = useHotspots({ ...historyAccess, log: dash.log, recapHistory: recap.history });
 
   const addActivity = useCallback((kind: ActivityItem['kind'], text: string, timestamp: number) => {
     setActivity((prev) =>
@@ -1320,6 +1322,7 @@ export default function App() {
     refreshMergeOrder: () => askMergeOrder.current(0),
     pickRecap,
     dismissRecap,
+    pickHotspots,
     setMe,
   };
 
@@ -1346,6 +1349,7 @@ export default function App() {
     stats: dash.stats,
     prevention: dash.prevention,
     recap,
+    hotspots,
     exploration: explorationTotals(explorationCounters),
     feedback,
     votes: myVotes,

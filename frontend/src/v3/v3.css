@@ -2162,6 +2162,28 @@
   margin-top: 12px;
 }
 
+/* Conflict hotspots (HotspotsCard.tsx); its lines are the recap's. */
+.v3-hotspot__tip {
+  margin: 6px 0 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--v3-sheet-sunk);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.v3-hotspot__clashes {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.v3-feed .v3-hotspot__clashes li {
+  display: block;
+  padding: 0;
+  border: 0;
+}
+
 /* "Which one is you?" (MePicker.tsx). */
 .v3-me {
   appearance: auto;

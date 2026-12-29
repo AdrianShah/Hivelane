@@ -205,21 +205,33 @@ export interface RecapHistory {
   log: SessionLog;
   /** It reaches back to before `from`. */
   complete: boolean;
+  /** Since when it is known to hold everything; Infinity when it says nothing. */
+  reaches: number;
+  /** When the relay answered. */
+  asOf: number;
 }
 
 /**
  * Kept apart from the live log on purpose: hours-old holds and edits would
  * otherwise turn up in this session's counts and lane states.
  */
-export function foldHistory(events: readonly FeedEvent[], { from, to }: AwayWindow): RecapHistory {
+export function foldHistory(
+  events: readonly FeedEvent[],
+  { from, to }: Pick<AwayWindow, 'from' | 'to'>,
+  asOf = to,
+): RecapHistory {
   const safe = events.filter((e) => hasSafeKeys(e as { user_id?: unknown; decision_id?: unknown }));
+  const reaches = events.reduce(
+    (oldest, e) => (STAMPED_ON_BROADCAST.has(e.type) ? Math.min(oldest, eventTime(e) ?? oldest) : oldest),
+    Number.POSITIVE_INFINITY,
+  );
   return {
     from,
     to,
     log: sortEvents(safe).reduce<SessionLog>(reduceSessionLog, createSessionLog()),
-    complete: events.some(
-      (e) => STAMPED_ON_BROADCAST.has(e.type) && (eventTime(e) ?? Number.POSITIVE_INFINITY) <= from,
-    ),
+    complete: reaches <= from,
+    reaches,
+    asOf,
   };
 }
 
@@ -443,7 +455,7 @@ function affects(c: RecapCollision, me: string): boolean {
 }
 
 /** `Room` and `Room.join` are the same place: a class and a method in it. */
-function sameSymbol(a: string, b: string): boolean {
+export function sameSymbol(a: string, b: string): boolean {
   return a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
 }
 
@@ -452,12 +464,12 @@ function sameSymbol(a: string, b: string): boolean {
  * (an unsupported language), nor for "<module>", which is any code outside a
  * definition.
  */
-function isVague(symbols: string[]): boolean {
+export function isVague(symbols: string[]): boolean {
   return symbols.length === 0 || symbols.includes('<module>');
 }
 
 /** "<imports>" is a known place, but changing imports too is no news. */
-function namedSymbols(symbols: string[]): string[] {
+export function namedSymbols(symbols: string[]): string[] {
   return symbols.filter((name) => !name.startsWith('<'));
 }
 

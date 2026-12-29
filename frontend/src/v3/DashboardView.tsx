@@ -10,6 +10,7 @@ import { formatTokens } from '../dashboard/exploration';
 import { threadHeadline, threadList, threadState } from '../dashboard/negotiationReducer';
 import { EditsChart, Sparkline } from './Charts';
 import { LaneRow } from './LaneRow';
+import HotspotsCard from './HotspotsCard';
 import MergeOrderCard from './MergeOrderCard';
 import RecapCard from './RecapCard';
 import SetupGuide from './SetupGuide';
@@ -286,6 +287,8 @@ export default function DashboardView({ model }: { model: V3Model }) {
             onDot={(dot) => actions.navigate(dot.kind === 'conflict' ? 'conflicts' : 'timeline')}
           />
         </section>
+
+        {model.lanes.length > 0 ? <HotspotsCard model={model} /> : null}
 
         {model.lanes.length === 0 ? (
           <SetupGuide
