@@ -72,9 +72,9 @@ your machine.
 
 - **The relay above is a shared one for trying things out.** It runs on a free
   plan: it sleeps when nobody uses it, takes up to a minute to wake, and forgets
-  its rooms when it restarts. If you see "Room not found", run
-  `hivelane leave --forget`, then the `hivelane up` line above again, and send a new
-  link. For anything you rely on, [run your own](docs/self-hosting.md).
+  its rooms when it restarts. If you see "Room not found", whoever started the
+  room runs `hivelane up` again and sends the new link. For anything you rely
+  on, [run your own](docs/self-hosting.md).
 - **Your file paths, diffs and prompts go to the relay** and to the people in your
   room. You can [share less, or encrypt it](docs/faq.md#what-leaves-my-machine).
 - **If Hivelane breaks, your agents keep working.** Edits go ahead when the relay

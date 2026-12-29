@@ -68,8 +68,7 @@ approves each of them.
   after about 15 minutes with no traffic. The first connection after that
   takes up to a minute while it wakes; the daemon keeps retrying on its own.
   A restart also clears every room, and `hivelane status` then says "Room not
-  found". One person runs `hivelane leave --forget`, then
-  `hivelane up --relay wss://hivelane.onrender.com/ws`, and sends the new invite
-  link. The other runs `hivelane join` with it.
+  found". Whoever started the room runs `hivelane up` again, which creates a new
+  room, and sends the new invite link. The other runs `hivelane join` with it.
 - **Reporting a problem:** open an issue on the repo with the output of
   `hivelane doctor` and what the agents were doing.
