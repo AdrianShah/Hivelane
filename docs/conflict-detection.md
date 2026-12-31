@@ -366,27 +366,6 @@ the dashboard's "Collisions prevented (from outcomes)" card, and
 `hivelane stats --export DIR` writes them, anonymized, as new sessions for
 the benchmark below (`--sessions DIR`). All of it: [outcomes](outcomes.md).
 
-## Semantic matching (`server/semantic.py`)
-
-Pure, stdlib-only, no server imports.
-
-* `similar_intents(text, others, threshold=0.8)`, returns `(user_id, score)`
-  for peer intents describing the same task. Text is normalized (camelCase /
-  snake_case split, lowercase), stopwords and generic coding verbs dropped,
-  lightly stemmed; the score blends char-trigram cosine (0.5) with token
-  Jaccard (0.5), mapped onto a 0..1 confidence scale where 0.8 corresponds to
-  the calibrated lexical cutoff (0.32 raw).
-* `HIVELANE_EMBEDDINGS=fastembed` switches to sentence embeddings if the
-  optional `fastembed` package is installed (lazy import; any failure falls
-  back to lexical). It is not a dependency.
-* `files_mentioned(text, known_paths)`, fuzzy path/basename/stem/symbol
-  matching: "fix the room broadcast" → `server/room.py`.
-
-Calibration on `server/tests/fixtures/intent_pairs.json` (40 labelled pairs):
-precision 1.00, recall 1.00 at the default threshold, and anywhere in
-0.6–0.9. The fixture separates cleanly, so treat these numbers as an upper
-bound until real prompts are collected.
-
 ## Benchmark (`scripts/benchmark_decisions.py`)
 
 Replays `benchmarks/sessions/*.json` (31 sessions, 41 labelled `check_edit`
