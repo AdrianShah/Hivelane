@@ -38,6 +38,7 @@ from hivelane import __version__, areas, auth, crypto, ghost_merge, gitinfo, pro
 from hivelane import exploration as explore_mod
 from hivelane import pending as pending_work
 from hivelane.adapters import base as adapter_base
+from hivelane.bounded import bounded_put
 from hivelane.config import DEFAULT_SHELL_EDITS, PROJECT_FILE, SHELL_EDIT_MODES, transport_problem
 from hivelane.constants import DEFAULT_SERVER
 from hivelane.events import EventAck, NormalizedEvent
@@ -117,13 +118,6 @@ def _existing_dir(path: Path) -> Optional[Path]:
     except (OSError, ValueError):
         return None
     return None
-
-
-def _bounded_put(table: OrderedDict, key: Any, value: Any, limit: int) -> None:
-    table.pop(key, None)
-    table[key] = value
-    while len(table) > limit:
-        table.popitem(last=False)
 
 
 # How long a warn/block/ping keeps the desktop bee amber or red.
@@ -550,7 +544,7 @@ class Daemon:
         rel = self._wait_path(body.file_path, body.cwd, binding)
         if binding.ignore.matches(rel):
             return {"ok": False, "reason": "ignored", "file_path": rel}
-        waiting = [c for c in conns if (repo_id, rel) in c._queued]
+        waiting = [c for c in conns if (repo_id, rel) in c.waits.queued]
         conn = waiting[0] if waiting else primary
         return await conn.negotiation.request(
             "ask",
@@ -606,7 +600,7 @@ class Daemon:
             return {"free": True, "state": "ignored", "file_path": rel}
         conn = binding.connection
         repo_id = await conn.repo_id_for_cwd(cwd, binding)
-        return await conn.wait_for_file(rel, repo_id, timeout)
+        return await conn.waits.wait_for_file(rel, repo_id, timeout)
 
     # --- status ----------------------------------------------------------------
 
@@ -644,7 +638,7 @@ class Daemon:
             "peers": sorted(conn._peers),
             "queued_events": conn.queued_events,
             # Files this connection is waiting in line for (held edits).
-            "held": len(conn._queued),
+            "held": len(conn.waits.queued),
             # The newest warn/block/ping, while it is fresh (the desktop bee).
             "alert": fresh_alert(conn.last_alert, time.time()),
             "repo_id": self._binding_repo_id(binding),
@@ -688,7 +682,7 @@ class Daemon:
             # Teammates' files this connection is waiting in line for.
             "queued": [
                 {"file_path": rel, "position": queued.get("position", 0)}
-                for (_, rel), queued in conn._queued.items()
+                for (_, rel), queued in conn.waits.queued.items()
             ],
             # Rehearsed merges with teammates' in-flight work (None: off).
             "ghost_merge": self.ghost.status_for(
@@ -1103,7 +1097,7 @@ class Daemon:
                 self.lanes.note_delegation(event)
             return EventAck()
         if binding.root is not None and event.session_id:
-            _bounded_put(self._session_roots, event.session_id, binding.root, SESSION_ROOT_MEMORY)
+            bounded_put(self._session_roots, event.session_id, binding.root, SESSION_ROOT_MEMORY)
         if event.kind == "post_edit" and event.file_path:
             self.shell.note_edit(binding.root or repo_root(event.cwd), event.file_path)
         if event.kind == "delegate":
@@ -1162,7 +1156,7 @@ class Daemon:
         key = f"{event.agent}:{event.session_id}"
         if not event.session_id or key in self._status_told:
             return ack
-        _bounded_put(self._status_told, key, True, SESSION_ROOT_MEMORY)
+        bounded_put(self._status_told, key, True, SESSION_ROOT_MEMORY)
         status = f"{adapter_base.STATUS_ON} for this repo"
         if not conn.live:
             status += ", but its room is not connected yet; it keeps trying by itself, edits go through unchecked until then"
@@ -1475,7 +1469,7 @@ class Daemon:
     def _hold_intent(self, event: NormalizedEvent) -> None:
         if not event.session_id or not event.prompt:
             return
-        _bounded_put(self._pending_intents, event.session_id, (event, time.monotonic()), MAX_PENDING_INTENTS)
+        bounded_put(self._pending_intents, event.session_id, (event, time.monotonic()), MAX_PENDING_INTENTS)
 
     def _take_held_intent(self, event: NormalizedEvent) -> Optional[NormalizedEvent]:
         """A held intent of this session, replayed before its first routed

@@ -22,6 +22,7 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+from hivelane.bounded import bounded_put
 from hivelane.events import EventAck, NormalizedEvent
 from hivelane.names import lane_name, lane_suffix, relay_user_id
 from hivelane.outcome_book import OutcomeBook
@@ -153,9 +154,7 @@ class AgentLanes:
         now = time.monotonic()
         queue = [d for d in self._delegations.pop(event.session_id, []) if now - d[2] < DELEGATION_TTL]
         queue.append(((event.subagent_type or "").lower(), text, now))
-        self._delegations[event.session_id] = queue[-MAX_DELEGATIONS:]
-        while len(self._delegations) > MAX_DELEGATING_SESSIONS:
-            self._delegations.popitem(last=False)
+        bounded_put(self._delegations, event.session_id, queue[-MAX_DELEGATIONS:], MAX_DELEGATING_SESSIONS)
 
     def _take_delegation(self, session_id: str, subagent_type: Optional[str]) -> Optional[str]:
         """The oldest pending task of this session for this subagent type

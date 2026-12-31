@@ -32,6 +32,7 @@ from hivelane import exploration as explore_mod
 from hivelane import merge_order as merge_order_view
 from hivelane import pending as pending_work
 from hivelane.adapters import base as adapter_base
+from hivelane.bounded import bounded_put
 from hivelane.brief import open_brief, seal_request
 from hivelane.config import DEFAULT_SHELL_EDITS, ConfigFileError, room_key_env_name
 from hivelane.constants import DEFAULT_SERVER
@@ -44,6 +45,7 @@ from hivelane.edit_content import (
     truncate_utf8,
 )
 from hivelane.events import EventAck, NormalizedEvent
+from hivelane.file_waits import WAIT_SLICE_MAX, FileWaits
 from hivelane.ignore import IgnoreRules
 from hivelane.names import relay_user_id
 from hivelane.negotiate import NegotiationInbox
@@ -147,25 +149,18 @@ INLINE_SYMBOLS_BYTES = 40_000
 # A join request the owner has not answered is forgotten after this long (the
 # relay gives up on it well before).
 JOIN_REQUEST_TTL = 900.0
-# Wait queues. Mirrors server/file_queue.py RELEASE_GRACE_SECONDS: how long
-# the relay keeps a released file for us before offering it to the next in
-# line, so a file_released older than this no longer means "go".
-RELEASE_GRACE = 10.0
-# A file_released note is still shown on the session's next pre_edit for this long.
-RELEASE_NOTE_TTL = 60.0
 # Session-note key for whichever session of a connection asks first.
 ANY_SESSION = "*"
 # A ping's text as shown in the agent's chat (the relay caps it too).
 NUDGE_TEXT_MAX = 280
-# Files whose queue state (our place in line, a release) is remembered.
-QUEUE_MEMORY = 256
-# One POST /wait holds at most this long; `hivelane wait` polls in slices.
-WAIT_SLICE_MAX = 30.0
 # How long "a teammate is elsewhere in this file" stays said (_mark_told).
 TOLD_SECONDS = 30 * 60.0
+TOLD_MEMORY = 256
 # An unchanged report of pending work is re-sent only this often (the relay
 # keeps it meanwhile).
 PENDING_REFRESH_SECONDS = 600.0
+# Files a pull hint was given for, before the memory starts over.
+PULL_HINT_MEMORY = 256
 
 
 def will_ask_again(event: NormalizedEvent, ack: EventAck) -> bool:
@@ -359,9 +354,8 @@ class RoomConnection:
         self._order_waiters: dict[str, asyncio.Future[MergeOrder]] = {}
         # One task request at a time per connection, so a burst is paced.
         self._task_lock = asyncio.Lock()
-        # Wait queues (server/file_queue.py). (repo_id, path key) -> our place
-        # in line for a teammate's file: {"position", "sessions", "since"}.
-        self._queued: OrderedDict[tuple[str, str], dict[str, Any]] = OrderedDict()
+        # Our places in line for teammates' files (hivelane/file_waits.py).
+        self.waits = FileWaits(self)
         # The newest warn/block about this connection's own edits, or a ping
         # from the owner, for the desktop bee and the status line (status()
         # drops it once it is ALERT_FRESH_SECONDS old).
@@ -372,14 +366,6 @@ class RoomConnection:
         # (session, subagent, repo_id, path key, teammate) -> when that session
         # was last told about them in that file (_mark_told).
         self._told: OrderedDict[tuple[str, str, str, str, str], float] = OrderedDict()
-        # (repo_id, path key) -> a file_released not yet used: {"at", "sessions"}.
-        self._released: OrderedDict[tuple[str, str], dict[str, Any]] = OrderedDict()
-        # (repo_id, path key) -> the session that last edited it through us,
-        # i.e. who a teammate's file_requested is about.
-        self._last_editor: OrderedDict[tuple[str, str], str] = OrderedDict()
-        # `hivelane wait` callers: (repo_id, path key) -> futures resolved with
-        # how the file came free ("released" or "allowed").
-        self._file_waiters: dict[tuple[str, str], list[asyncio.Future[str]]] = {}
         # Pending (unpushed) work reports: repo_id -> (what the last report
         # said, monotonic time sent, the link it went out on), so an
         # unchanged report is not re-sent and a reconnect re-sends it.
@@ -412,7 +398,7 @@ class RoomConnection:
 
     # --- end-to-end encryption (hivelane/room_cipher.py) -----------------------
     # negotiate.py, brief.py and exploration.py seal and open what they define
-    # through the connection they are handed.
+    # through the connection they are handed, so these stay on it.
 
     @property
     def e2e_key(self) -> Optional[crypto.RoomKey]:
@@ -461,6 +447,14 @@ class RoomConnection:
         if isinstance(message, BriefRequest):
             return seal_request(self, key, message)
         return self.cipher.seal(message)
+
+    @property
+    def _queued(self) -> OrderedDict[tuple[str, str], dict[str, Any]]:
+        return self.waits.queued  # for negotiate.py
+
+    @property
+    def _last_editor(self) -> OrderedDict[tuple[str, str], str]:
+        return self.waits.last_editor  # for negotiate.py
 
     @property
     def queued_events(self) -> int:
@@ -520,7 +514,7 @@ class RoomConnection:
                 return ack  # the notes go on the answer the agent will read
             ack = self._mark_told(event, repo_id, rel, ack)
             for note in (
-                self._release_note(repo_id, rel, event.session_id, ack),
+                self.waits.release_note(repo_id, rel, event.session_id, ack),
                 self.deps.note_for(
                     rel, event.old_content, repo_id, session=f"{event.session_id}/{event.subagent_id or ''}",
                     editing=lambda: edit_symbols(rel, event.old_content, event.edit_hints)[0],
@@ -536,7 +530,7 @@ class RoomConnection:
             return EventAck(file_path=rel)
         if head is not None:
             self._heads[repo_id] = (head.branch or "", head.commit or "")
-        self._remember_bounded(self._last_editor, (repo_id, rel), event.session_id)
+        self.waits.edited(repo_id, rel, event.session_id)
         if self.outcomes is not None:
             self.outcomes.observe_edit(root, rel, event.session_id)
         return await self._handle_post_edit(
@@ -555,7 +549,7 @@ class RoomConnection:
         told = self._told.get(key)
         if told is not None and now - told < TOLD_SECONDS:
             return ack.model_copy(update={"told": True})
-        self._remember_bounded(self._told, key, now)
+        bounded_put(self._told, key, now, TOLD_MEMORY)
         return ack
 
     def _handle_intent(
@@ -640,7 +634,7 @@ class RoomConnection:
             self._remember_old(event.session_id, rel, event.old_content)
 
         if event.hold:
-            await self._wait_turn(rel, repo_id, min(event.hold, WAIT_SLICE_MAX))
+            await self.waits.wait_turn(rel, repo_id, min(event.hold, WAIT_SLICE_MAX))
         if not self.live:
             return EventAck(file_path=rel)
 
@@ -688,15 +682,9 @@ class RoomConnection:
             response = response.model_copy(update={"decision": "warn"})
         if response.decision == "block":
             if response.queue_position > 0:
-                queued = self._queued.get(key) or {"sessions": set(), "since": time.time()}
-                queued["sessions"].add(event.session_id)
-                queued["position"] = response.queue_position
-                self._remember_bounded(self._queued, key, queued)
+                self.waits.in_line(key, event.session_id, response.queue_position)
         else:
-            # Ours now (or never contested): out of line, and anyone running
-            # `hivelane wait` on it can stop.
-            self._queued.pop(key, None)
-            self._resolve_file_waiters(key, "allowed")
+            self.waits.allowed(key)
         suggestion = response.suggestion
         if response.scope == "task" and response.decision == "block":
             # Reserved by a claimed task: no line to wait in. In an area, the
@@ -723,16 +711,9 @@ class RoomConnection:
             )
         return ack
 
-    # --- wait queues -----------------------------------------------------------
+    # --- notes for the agent -----------------------------------------------------
 
-    @staticmethod
-    def _remember_bounded(table: OrderedDict, key: Any, value: Any) -> None:
-        table.pop(key, None)
-        table[key] = value
-        while len(table) > QUEUE_MEMORY:
-            table.popitem(last=False)
-
-    def _add_session_note(self, session_id: str, note: str) -> None:
+    def add_session_note(self, session_id: str, note: str) -> None:
         existing = self._session_notes.get(session_id)
         if existing and note in existing:
             return
@@ -754,73 +735,6 @@ class RoomConnection:
         ]
         return "; ".join(notes) or None
 
-    def _release_note(
-        self, repo_id: str, rel: str, session_id: str, ack: EventAck
-    ) -> Optional[str]:
-        """The "it's your turn" note for the first pre_edit of a file the relay released
-        to us, by a session that was waiting for it (any session, when the
-        release answered a `hivelane wait`). Used up either way; a block means
-        a holder came back, and the relay's answer stands."""
-        key = (repo_id, rel)
-        released = self._released.get(key)
-        if released is None:
-            return None
-        sessions = released["sessions"]
-        if sessions and session_id not in sessions:
-            return None
-        self._released.pop(key, None)
-        if ack.decision == "block" or time.time() - released["at"] > RELEASE_NOTE_TTL:
-            return None
-        if released.get("reason") == "owner":
-            return f"the room owner let you go first on {rel}, it's your turn"
-        return f"{rel} was released to you, it's your turn"
-
-    def _resolve_file_waiters(self, key: tuple[str, str], how: str) -> None:
-        for future in self._file_waiters.pop(key, []):
-            if not future.done():
-                future.set_result(how)
-
-    def _frame_path(self, data: dict[str, Any]) -> str:
-        """A queue frame's file_path as a repo-relative path: in an e2e room
-        it is a hash, which our own sends (or the requester's blob) explain."""
-        path = str(data.get("file_path") or "")
-        if self.e2e_key is not None:
-            blob = data.get("e2e")
-            if isinstance(blob, str) and blob:
-                self.cipher.open_blob(blob)
-            path = self.cipher.names.get(path, path)
-        return path
-
-    def _on_file_released(self, data: dict[str, Any]) -> None:
-        rel = self._frame_path(data)
-        if not rel:
-            return
-        key = (self.cipher.local_repo_id(str(data.get("repo_id") or "")), rel)
-        queued = self._queued.pop(key, None)
-        sessions = set(queued["sessions"]) if queued else set()
-        reason = str(data.get("reason") or "")
-        self._remember_bounded(
-            self._released, key, {"at": time.time(), "sessions": sessions, "reason": reason}
-        )
-        self._resolve_file_waiters(key, "released")
-        place = f" (you were #{queued['position']} in line)" if queued and queued.get("position") else ""
-        who = " (the room owner let you go first)" if reason == "owner" else ""
-        print(f"hivelane: room {self.room}: {rel} is free, your turn{place}{who}")
-
-    def _on_file_requested(self, data: dict[str, Any]) -> None:
-        rel = self._frame_path(data)
-        if not rel:
-            return
-        repo_id = self.cipher.local_repo_id(str(data.get("repo_id") or ""))
-        by = str(data.get("by") or "a teammate")
-        agent = str(data.get("agent") or "unknown")
-        session = self._last_editor.get((repo_id, rel))
-        self._add_session_note(
-            session or f"*:{repo_id}",
-            f"{by}'s agent is waiting for {rel}, finish up or hand it off",
-        )
-        print(f"hivelane: room {self.room}: {by} ({agent}) is waiting for {rel}")
-
     def _on_nudged(self, data: dict[str, Any]) -> None:
         """A room owner pinged this agent from the dashboard: shown in the
         agent's next hook output (whichever session asks first), in this
@@ -828,7 +742,7 @@ class RoomConnection:
         text = (clean_text(str(data.get("text") or "")) or "").strip()[:NUDGE_TEXT_MAX]
         by = str(data.get("by") or "room owner")[:64]
         note = f"the {by} pinged you" + (f": {text}" if text else "")
-        self._add_session_note(ANY_SESSION, note)
+        self.add_session_note(ANY_SESSION, note)
         self.last_alert = {"kind": "nudge", "text": note, "at": time.time()}
         print(f"hivelane: room {self.room}: {note}")
         desktop.notify(f"Hivelane · {self.room}", note[0].upper() + note[1:])
@@ -973,63 +887,6 @@ class RoomConnection:
             answer = merge_order_view.reveal(answer, name=lambda v: v, text=lambda v: v)
         answer.update({"ok": not order.reason, "me": self.name, "e2e": self.e2e_key is not None})
         return answer
-
-    async def _wait_turn(self, rel: str, repo_id: str, timeout: float) -> None:
-        """Wait until the relay releases a file we are in line for, at most
-        `timeout`. Quieter than wait_for_file: being blocked already put us in
-        line, and the holder is not told again by a file_request."""
-        key = (repo_id, rel)
-        released = self._released.get(key)
-        if key not in self._queued or (released is not None and time.time() - released["at"] <= RELEASE_GRACE):
-            return
-        future: asyncio.Future[str] = asyncio.get_running_loop().create_future()
-        self._file_waiters.setdefault(key, []).append(future)
-        try:
-            await asyncio.wait_for(future, timeout=timeout)
-        except asyncio.TimeoutError:
-            # Still taken: the edit check that follows gives the answer.
-            pass
-        finally:
-            self._forget_file_waiter(key, future)
-
-    def _forget_file_waiter(self, key: tuple[str, str], future: "asyncio.Future[str]") -> None:
-        waiters = self._file_waiters.get(key)
-        if waiters is not None and future in waiters:
-            waiters.remove(future)
-            if not waiters:
-                del self._file_waiters[key]
-
-    async def wait_for_file(self, rel: str, repo_id: str, timeout: float) -> dict[str, Any]:
-        """One slice of `hivelane wait`: ask the relay for the file (it answers
-        file_released when the file is, or becomes, ours to take) and wait up
-        to timeout for that, or for one of our edit checks on it to pass.
-
-        Every slice re-sends the file_request: the relay keeps our place and
-        restarts its expiry, and a request lost to a reconnect is renewed."""
-        key = (repo_id, rel)
-        result: dict[str, Any] = {"file_path": rel, "room": self.room}
-        if not self.live:
-            # Fail open, like every hook: edits are not checked right now.
-            return {**result, "free": True, "state": "offline"}
-        released = self._released.get(key)
-        if released is not None and time.time() - released["at"] <= RELEASE_GRACE:
-            return {**result, "free": True, "state": "released"}
-        future: asyncio.Future[str] = asyncio.get_running_loop().create_future()
-        self._file_waiters.setdefault(key, []).append(future)
-        self._send(FileRequest(file_path=rel, repo_id=repo_id))
-        try:
-            state = await asyncio.wait_for(asyncio.shield(future), timeout=max(0.0, timeout))
-        except asyncio.TimeoutError:
-            queued = self._queued.get(key) or {}
-            return {
-                **result,
-                "free": False,
-                "state": "waiting",
-                "queue_position": int(queued.get("position") or 0),
-            }
-        finally:
-            self._forget_file_waiter(key, future)
-        return {**result, "free": True, "state": state}
 
     async def _handle_post_edit(
         self,
@@ -1315,7 +1172,7 @@ class RoomConnection:
         if not behind or rel not in files or (repo_id, rel) in self._pull_hinted:
             return None
         self._pull_hinted.add((repo_id, rel))
-        if len(self._pull_hinted) > QUEUE_MEMORY:
+        if len(self._pull_hinted) > PULL_HINT_MEMORY:
             self._pull_hinted.clear()
         commits = "commit" if behind == 1 else "commits"
         return (
@@ -1525,8 +1382,7 @@ class RoomConnection:
                     # A fresh join: any approval wait belonged to the old socket,
                     # and so did our places in the relay's wait queues.
                     self.awaiting_approval = None
-                    self._queued.clear()
-                    self._released.clear()
+                    self.waits.reset()
                     await socket.send(self._join_payload())
                     # Not `connected` yet: that waits for the relay's first
                     # ordinary frame (_admit), so a join it is about to refuse
@@ -1711,7 +1567,7 @@ class RoomConnection:
             return
         note = plan_conflict_note(conflicts)
         if note:
-            self._add_session_note(session_id, note)
+            self.add_session_note(session_id, note)
 
     def _note_feedback(self, event: dict[str, Any]) -> None:
         """A dashboard's useful/noise tally (OutcomeBook ignores it: room-wide
@@ -1884,11 +1740,11 @@ class RoomConnection:
             return
 
         if kind == "file_released":
-            self._on_file_released(data)
+            self.waits.on_released(data)
             return
 
         if kind == "file_requested":
-            self._on_file_requested(data)
+            self.waits.on_requested(data)
             return
 
         if kind == "nudged":

@@ -112,7 +112,7 @@ def test_file_released_is_logged_and_becomes_your_turn_for_the_waiting_session(
             blocked = await daemon.handle_event(session_event("pre_edit", repo, "waiting"))
             await relay.push({"type": "file_released", "file_path": REL, "repo_id": "id-repo", "timestamp": 1.0})
             conn = daemon._all_bindings()[0].connection
-            await wait_for(lambda: conn._released, "the release")
+            await wait_for(lambda: conn.waits._released, "the release")
             relay.reply = {"decision": "allow"}
             other = await daemon.handle_event(session_event("pre_edit", repo, "someone-else"))
             mine = await daemon.handle_event(session_event("pre_edit", repo, "waiting"))
@@ -197,7 +197,7 @@ def test_wait_ends_when_one_of_our_checks_passes(tmp_path: Path) -> None:
             waiter = asyncio.create_task(daemon.wait_for_file(str(repo), REL, 5.0))
             # The waiter must be registered before the check that should end it.
             conn = daemon._all_bindings()[0].connection
-            await wait_for(lambda: conn._file_waiters, "the waiter to register")
+            await wait_for(lambda: conn.waits._waiters, "the waiter to register")
             relay.reply = {"decision": "allow"}
             await daemon.handle_event(event("pre_edit", repo, repo / REL))
             result = await asyncio.wait_for(waiter, 5.0)
@@ -215,7 +215,7 @@ def test_wait_on_an_uncoordinated_or_offline_file_does_not_hold_anyone_up(tmp_pa
         daemon = Daemon()
         uncoordinated = await daemon.wait_for_file(str(elsewhere), "a.py", 1.0)
         conn = RoomConnection("ROOM", "ada")
-        offline = await conn.wait_for_file(REL, "id", 1.0)
+        offline = await conn.waits.wait_for_file(REL, "id", 1.0)
         return uncoordinated, offline
 
     uncoordinated, offline = asyncio.run(scenario())
@@ -256,7 +256,7 @@ def test_hashed_queue_frames_are_read_back_as_real_paths(capsys: pytest.CaptureF
     )
     # Our own release: the hash is one we sent ourselves.
     conn._dispatch_frame({"type": "file_released", "file_path": hashed, "repo_id": "id", "timestamp": 1.0})
-    assert ("id", REL) in conn._released
+    assert ("id", REL) in conn.waits._released
     out = capsys.readouterr().out
     assert f"{REL} is free" in out and hashed not in out
 

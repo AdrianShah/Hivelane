@@ -19,9 +19,10 @@ from hivelane import auth
 from hivelane.config import DEFAULT_SHELL_EDITS
 from hivelane.constants import DEFAULT_SERVER
 from hivelane.events import EventAck, NormalizedEvent
+from hivelane.file_waits import WAIT_SLICE_MAX
 from hivelane.hook_wait import while_connected
 from hivelane.protocol import AgentKind, RoomSettings
-from hivelane.room_connection import WAIT_SLICE_MAX, will_ask_again
+from hivelane.room_connection import will_ask_again
 
 if TYPE_CHECKING:
     from hivelane.daemon import Daemon
