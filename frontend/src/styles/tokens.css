@@ -44,10 +44,8 @@
   --c-scrim: 0 0 0;
   --c-on-accent: 9 9 11;
 
-  --page-bg: #0b0b0c;
   --page-bg-image: none;
 
-  --panel-bg: #141416;
   --panel-bg-strong: #1c1c1e;
   --panel-border: rgba(255, 255, 255, 0.08);
   --panel-border-strong: rgba(255, 255, 255, 0.12);
@@ -57,7 +55,6 @@
   --control-bg-hover: rgba(255, 255, 255, 0.1);
   --control-border: rgba(255, 255, 255, 0.1);
 
-  --lane-bg: #141416;
   --lane-border: rgba(255, 255, 255, 0.08);
   --lane-hover-border: rgba(255, 255, 255, 0.18);
   --lane-hover-shadow: none;
@@ -101,14 +98,12 @@
   --chosen-bg: rgba(59, 149, 255, 0.12);
   --plan-border: rgba(255, 255, 255, 0.1);
   --plan-bg: rgba(255, 255, 255, 0.03);
-  --plan-mark: #3b95ff;
   --branch-fg: #d1d1d6;
   --branch-border: rgba(255, 255, 255, 0.12);
   --branch-bg: rgba(255, 255, 255, 0.05);
   --quality-bad: rgba(255, 69, 58, 0.35);
   --quality-good: #30d158;
 
-  --focus-ring: #3b95ff;
   --scrollbar-thumb: rgba(255, 255, 255, 0.16);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.26);
   --heat-empty: rgba(255, 255, 255, 0.1);
@@ -179,10 +174,8 @@
   --c-scrim: 0 0 0;
   --c-on-accent: 255 255 255;
 
-  --page-bg: #fbfbfa;
   --page-bg-image: none;
 
-  --panel-bg: #ffffff;
   --panel-bg-strong: #fbfbfa;
   --panel-border: rgba(14, 15, 18, 0.06);
   --panel-border-strong: rgba(0, 0, 0, 0.12);
@@ -192,7 +185,6 @@
   --control-bg-hover: rgba(0, 0, 0, 0.07);
   --control-border: rgba(0, 0, 0, 0.1);
 
-  --lane-bg: #ffffff;
   --lane-border: rgba(14, 15, 18, 0.06);
   --lane-hover-border: rgba(0, 0, 0, 0.18);
   --lane-hover-shadow: none;
@@ -236,14 +228,12 @@
   --chosen-bg: rgba(0, 98, 209, 0.08);
   --plan-border: rgba(0, 0, 0, 0.08);
   --plan-bg: rgba(0, 0, 0, 0.02);
-  --plan-mark: #0062d1;
   --branch-fg: #1d1d1f;
   --branch-border: rgba(0, 0, 0, 0.1);
   --branch-bg: rgba(0, 0, 0, 0.04);
   --quality-bad: rgba(196, 35, 26, 0.3);
   --quality-good: #15703d;
 
-  --focus-ring: #0062d1;
   --scrollbar-thumb: rgba(0, 0, 0, 0.2);
   --scrollbar-thumb-hover: rgba(0, 0, 0, 0.32);
   --heat-empty: rgba(0, 0, 0, 0.08);
@@ -290,6 +280,13 @@
 }
 
 :root {
+  /* What the older views call v3's page, sheet and accent. Follows the theme. */
+  --page-bg: var(--v3-page);
+  --panel-bg: var(--v3-sheet);
+  --lane-bg: var(--v3-sheet);
+  --focus-ring: var(--v3-accent);
+  --plan-mark: var(--v3-accent);
+
   /* v3 shape and motion: one easing curve everywhere. */
   --v3-radius: 10px;
   --v3-radius-sm: 8px;
