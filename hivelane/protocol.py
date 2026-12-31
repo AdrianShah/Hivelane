@@ -15,6 +15,9 @@ from typing import Annotated, Literal, Optional
 
 from pydantic import BaseModel, Field
 
+# Defaults are written Field(default=x), never Field(x): a type checker reads
+# only the keyword as a default, and would call the field required.
+
 Decision = Literal["allow", "warn", "block"]
 
 Verdict = Literal["overlapping", "related", "unrelated"]
@@ -84,7 +87,7 @@ class FileChange(BaseModel):
     # content after this change). Line numbers are only compared between
     # equal versions; across versions (two checkouts) symbols decide. "" if
     # unknown (an older client).
-    version: str = Field("", max_length=64)
+    version: str = Field(default="", max_length=64)
 
 
 # Must match server/models.py PROTOCOL_VERSION. Bump both together when the
@@ -201,10 +204,10 @@ class EditCheckRequest(BaseModel):
     own_names: list[str] = []
     # Fingerprint of the file version line_ranges are numbered in (the
     # requester's current content); see FileChange.version.
-    base_version: str = Field("", max_length=64)
+    base_version: str = Field(default="", max_length=64)
     # e2e rooms: hashes of the file's parent directories, nearest first, so the
     # relay can match a task's reserved areas without reading any path.
-    area_hashes: list[str] = Field([], max_length=32)
+    area_hashes: list[str] = Field(default=[], max_length=32)
 
 
 class FileRequest(BaseModel):
@@ -269,7 +272,7 @@ class ActivityUpdate(BaseModel):
     branch: str = ""
     # The sender's HEAD commit, as sent (a keyed hash in e2e rooms); lets
     # teammates rebuild in-flight work for a ghost merge. "" if unknown.
-    base_commit: str = Field("", max_length=80)
+    base_commit: str = Field(default="", max_length=80)
     e2e: E2EBlob = ""
 
 
@@ -308,11 +311,11 @@ class PlanMessage(BaseModel):
     symbols: list[str] = []
     repo_id: RepoId = ""
     branch: str = ""
-    ttl_seconds: float = Field(1800, ge=60, le=86400)
+    ttl_seconds: float = Field(default=1800, ge=60, le=86400)
     e2e: E2EBlob = ""
     # Echoed on the plan_conflicts reply, so a client with several plans in
     # flight can match each reply to its plan. Optional: "" when unset.
-    request_id: str = Field("", max_length=128)
+    request_id: str = Field(default="", max_length=128)
 
 
 class DecisionFeedback(BaseModel):
@@ -544,7 +547,7 @@ class ExploredPath(BaseModel):
 class ExplorationSummary(BaseModel):
     # The directory (or file) summarised.
     area: str
-    text: str = Field("", max_length=EXPLORATION_SUMMARY_CHARS)
+    text: str = Field(default="", max_length=EXPLORATION_SUMMARY_CHARS)
     files: list[str] = []
     at: float = 0
     e2e: E2EBlob = ""
@@ -555,10 +558,10 @@ class ExplorationStats(BaseModel):
     agents got, reads of files a teammate had just read, and the conservative
     estimates of reads (and tokens, net of what the notes cost) avoided."""
 
-    notes: int = Field(0, ge=0)
-    duplicate_reads: int = Field(0, ge=0)
-    reads_avoided: int = Field(0, ge=0)
-    tokens_saved: int = Field(0, ge=0)
+    notes: int = Field(default=0, ge=0)
+    duplicate_reads: int = Field(default=0, ge=0)
+    reads_avoided: int = Field(default=0, ge=0)
+    tokens_saved: int = Field(default=0, ge=0)
 
 
 class ExplorationReport(BaseModel):
@@ -680,7 +683,7 @@ class TaskRequest(BaseModel):
     type: Literal["task"] = "task"
     request_id: str = Field(..., max_length=128)
     op: TaskOp
-    task_id: str = Field("", max_length=16)
+    task_id: str = Field(default="", max_length=16)
     # claim: the oldest ready task of repo_id instead of task_id.
     next: bool = False
     title: str = ""
@@ -688,7 +691,7 @@ class TaskRequest(BaseModel):
     files: list[str] = []
     depends_on: list[str] = []
     repo_id: RepoId = ""
-    lease_seconds: float = Field(1800, ge=60, le=28800)
+    lease_seconds: float = Field(default=1800, ge=60, le=28800)
     # note / done / cancel: the text recorded on the task.
     text: str = ""
     # list: done and cancelled tasks too.
@@ -697,15 +700,15 @@ class TaskRequest(BaseModel):
     # create: claim it for yourself at once (under lease_seconds).
     claim: bool = False
     source: TaskSource = "manual"
-    lane: str = Field("", max_length=64)
+    lane: str = Field(default="", max_length=64)
     # create / update: the step the claimer is on now (agent_plan tasks).
     # update leaves it as it is when None.
     active: Optional[bool] = None
-    suggested_for: str = Field("", max_length=64)
+    suggested_for: str = Field(default="", max_length=64)
     # From a dashboard only: the name to credit (create) and the dashboard's
     # own random secret, which create records and cancel must present.
-    as_name: str = Field("", max_length=64)
-    dashboard_key: str = Field("", max_length=128)
+    as_name: str = Field(default="", max_length=64)
+    dashboard_key: str = Field(default="", max_length=128)
     # create / update (see Task).
     areas: list[str] = []
     check: str = ""
@@ -713,12 +716,12 @@ class TaskRequest(BaseModel):
     # done / land: where the work is. land also sets landed. None: unchanged.
     branch: str = ""
     commit: str = ""
-    pr: Optional[int] = Field(None, ge=0)
+    pr: Optional[int] = Field(default=None, ge=0)
     landed: Optional[bool] = None
     # link: the GitHub issue that mirrors the task.
-    issue: Optional[int] = Field(None, ge=0)
+    issue: Optional[int] = Field(default=None, ge=0)
     # claim: which of the claimer's chats takes it.
-    claim_tag: str = Field("", max_length=64)
+    claim_tag: str = Field(default="", max_length=64)
 
 
 class TaskReply(BaseModel):
@@ -782,7 +785,7 @@ class PlanTask(BaseModel):
     files: list[str] = []
     areas: list[str] = []
     depends_on: list[str] = []
-    suggested_for: str = Field("", max_length=64)
+    suggested_for: str = Field(default="", max_length=64)
     check: str = ""
     e2e: E2EBlob = ""
 
@@ -797,11 +800,11 @@ class BriefRequest(BaseModel):
     repo_id: RepoId = ""
     # publish: the revision it replaces (0: none), so two people cannot
     # overwrite each other unseen.
-    base_rev: int = Field(0, ge=0)
+    base_rev: int = Field(default=0, ge=0)
     brief: Optional[Brief] = None
-    tasks: list[PlanTask] = Field([], max_length=BRIEF_MAX_TASKS)
+    tasks: list[PlanTask] = Field(default=[], max_length=BRIEF_MAX_TASKS)
     # restore: the tasks as a daemon last saw them, for a room that lost them.
-    snapshot: list[Task] = Field([], max_length=BRIEF_MAX_SNAPSHOT)
+    snapshot: list[Task] = Field(default=[], max_length=BRIEF_MAX_SNAPSHOT)
 
 
 class BriefReply(BaseModel):
@@ -838,30 +841,30 @@ LEDGER_MAX_COUNT = 10_000_000
 
 class LedgerScopeCounts(BaseModel):
     scope: DecisionScope
-    issued: int = Field(0, ge=0, le=LEDGER_MAX_COUNT)
-    conflicts: int = Field(0, ge=0, le=LEDGER_MAX_COUNT)
-    false_alarms: int = Field(0, ge=0, le=LEDGER_MAX_COUNT)
+    issued: int = Field(default=0, ge=0, le=LEDGER_MAX_COUNT)
+    conflicts: int = Field(default=0, ge=0, le=LEDGER_MAX_COUNT)
+    false_alarms: int = Field(default=0, ge=0, le=LEDGER_MAX_COUNT)
 
 
 class LedgerCounts(BaseModel):
-    warnings: int = Field(0, ge=0, le=LEDGER_MAX_COUNT)
-    blocks: int = Field(0, ge=0, le=LEDGER_MAX_COUNT)
+    warnings: int = Field(default=0, ge=0, le=LEDGER_MAX_COUNT)
+    blocks: int = Field(default=0, ge=0, le=LEDGER_MAX_COUNT)
     # Labelled conflict, and the agent held off (blocked, or no edit to the
     # file within 2 minutes of the warning).
-    likely_prevented: int = Field(0, ge=0, le=LEDGER_MAX_COUNT)
+    likely_prevented: int = Field(default=0, ge=0, le=LEDGER_MAX_COUNT)
     # Labelled conflict, but the agent edited the file anyway.
-    conflicts_anyway: int = Field(0, ge=0, le=LEDGER_MAX_COUNT)
+    conflicts_anyway: int = Field(default=0, ge=0, le=LEDGER_MAX_COUNT)
     # Labelled no_conflict (a "noise" vote, or a clean landing elsewhere).
-    false_alarms: int = Field(0, ge=0, le=LEDGER_MAX_COUNT)
-    false_alarms_voted: int = Field(0, ge=0, le=LEDGER_MAX_COUNT)
+    false_alarms: int = Field(default=0, ge=0, le=LEDGER_MAX_COUNT)
+    false_alarms_voted: int = Field(default=0, ge=0, le=LEDGER_MAX_COUNT)
     # No outcome yet, or none within the horizon.
-    unlabelled: int = Field(0, ge=0, le=LEDGER_MAX_COUNT)
+    unlabelled: int = Field(default=0, ge=0, le=LEDGER_MAX_COUNT)
     # Warnings calibration turned into allow (calibration = "on").
-    quieted: int = Field(0, ge=0, le=LEDGER_MAX_COUNT)
+    quieted: int = Field(default=0, ge=0, le=LEDGER_MAX_COUNT)
     # Unix seconds of the oldest decision counted; 0 when none.
     since: float = 0
     calibration: Literal["off", "advisory", "on"] = "off"
-    by_scope: list[LedgerScopeCounts] = Field([], max_length=16)
+    by_scope: list[LedgerScopeCounts] = Field(default=[], max_length=16)
 
 
 class OutcomeLedger(BaseModel):
@@ -1134,7 +1137,7 @@ class Nudge(BaseModel):
 
     type: Literal["nudge"] = "nudge"
     to_user_id: str = Field(..., max_length=USER_ID_MAX_CHARS)
-    text: str = Field("", max_length=NUDGE_MAX_CHARS)
+    text: str = Field(default="", max_length=NUDGE_MAX_CHARS)
 
 
 class Nudged(BaseModel):
@@ -1251,16 +1254,16 @@ class NegotiateRequest(BaseModel):
     type: Literal["negotiate"] = "negotiate"
     request_id: str = Field(..., max_length=128)
     op: NegotiationOp
-    thread_id: str = Field("", max_length=32)
+    thread_id: str = Field(default="", max_length=32)
     repo_id: RepoId = ""
-    file_path: str = Field("", max_length=4096)
+    file_path: str = Field(default="", max_length=4096)
     symbols: list[str] = []
-    text: str = Field("", max_length=NEGOTIATION_TEXT_MAX)
-    to_user_id: str = Field("", max_length=USER_ID_MAX_CHARS)
+    text: str = Field(default="", max_length=NEGOTIATION_TEXT_MAX)
+    to_user_id: str = Field(default="", max_length=USER_ID_MAX_CHARS)
     e2e: E2EBlob = ""
     # ask: every name the sender's daemon speaks under (its agent lanes);
     # none of them is ever picked as the holder.
-    own_names: list[str] = Field([], max_length=32)
+    own_names: list[str] = Field(default=[], max_length=32)
 
 
 class NegotiateReply(BaseModel):
