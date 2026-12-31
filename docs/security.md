@@ -295,34 +295,28 @@ whose subdomains are HTTPS too). HTML responses, which is the bundled
 dashboard, also get `X-Frame-Options: DENY` and:
 
 ```
-default-src 'self'; script-src 'self' 'sha256-…' 'sha256-…' https://cdn.tailwindcss.com;
-style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com;
+default-src 'self'; script-src 'self' 'sha256-…';
+style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com;
 img-src 'self' data:; connect-src 'self' ws: wss: https:; object-src 'none'; base-uri 'self';
 form-action 'self'; frame-ancestors 'none'
 ```
 
-The dashboard loads Tailwind's browser build and Google Fonts, and has two
-inline scripts (the theme-before-paint snippet and the Tailwind config).
+The dashboard's script and CSS (Tailwind included) are compiled into files the
+relay serves itself; only Google Fonts comes from elsewhere. One inline script
+is left, the theme-before-paint snippet.
 Rather than `'unsafe-inline'`, the relay hashes the inline scripts of the
 `index.html` it serves and allows exactly those (`'sha256-…'`, recomputed when
 the file changes), so injected markup cannot run script. Other HTML the relay
-might serve falls back to `'unsafe-inline'` in `script-src`. `style-src` keeps
-`'unsafe-inline'` because the Tailwind Play CDN injects its CSS as `<style>`
-elements at runtime. `connect-src` allows any `ws:`, `wss:` and `https:`
-target because the relay URL is baked in at build time (`VITE_WS_URL`) and may
-differ from the page's origin. An unhandled error's `500` carries the same
-headers. `frame-ancestors 'none'` keeps other sites from framing an owner's
-Approve button.
-
-Still to do, once the redesigned dashboard compiles Tailwind at build time
-instead of loading the Play CDN (which Tailwind says not to use in production,
-and which cannot carry Subresource Integrity): drop
-`https://cdn.tailwindcss.com` from `script-src`, drop `'unsafe-inline'` from
-`style-src`, move the theme snippet into a bundled file, and narrow
-`connect-src` to `'self'` plus the configured relay origin. Until then a
-compromise of that CDN runs script on the dashboard's origin, where owner
-tokens sit in `localStorage`. A dashboard hosted elsewhere (GitHub Pages, a static host) gets its headers from that
-host, not from the relay.
+might serve falls back to `'unsafe-inline'` in `script-src`. `style-src` has no
+`'unsafe-inline'`: styles set by the dashboard's script through the DOM are
+allowed without it, while a `<style>` element or `style="…"` attribute in
+injected markup is blocked. `connect-src` allows any `ws:`, `wss:` and `https:`
+target because the relay cannot know which relay the page will use: a visitor
+can choose one in the browser (`?relay=` on a room link, or the Home page's
+relay field), and a build can name one in `VITE_WS_URL`. An unhandled error's
+`500` carries the same headers. `frame-ancestors 'none'` keeps other sites from
+framing an owner's Approve button. A dashboard hosted elsewhere (GitHub Pages, a
+static host) gets its headers from that host, not from the relay.
 
 CORS: `CORS_ORIGINS` is required outside development. In production the relay
 refuses to start when `CORS_ORIGINS` contains `*` or `CORS_ORIGIN_REGEX` is a
