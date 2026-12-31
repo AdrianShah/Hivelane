@@ -821,8 +821,8 @@ class RoomConnection:
         try:
             request = BriefRequest(
                 request_id=request_id,
-                op=op,
-                repo_id=repo_id,  # type: ignore[arg-type]
+                op=op,  # type: ignore[arg-type]
+                repo_id=repo_id,
                 base_rev=base_rev,
                 brief=brief,
                 tasks=tasks or [],

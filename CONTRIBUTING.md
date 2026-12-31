@@ -64,8 +64,9 @@ Run what CI runs for the parts you touched before you open a pull request.
 
 | Check | Command | When |
 |-------|---------|------|
-| Python tests | `pytest -q` | Any Python change. About 2,100 tests across `hivelane/tests`, `server/tests` and `tests/e2e`; CI runs them on Linux, macOS and Windows with Python 3.12 and 3.13. |
+| Python tests | `pytest -q` | Any Python change. About 3,900 tests across `hivelane/tests`, `server/tests` and `tests/e2e`; CI runs them on Linux, macOS and Windows with Python 3.12 and 3.13. |
 | Cross-cwd smoke test | `./scripts/smoke.sh` | Daemon, hook or relay changes. Needs bash, and `hivelane` and `uvicorn` on PATH (the venv above). CI runs it on Ubuntu. |
+| Python style and types | `ruff check . && ruff format --check . && mypy` | Any Python change. `ruff format .` fixes the second; CI runs mypy for Linux, macOS and Windows. |
 | Schema is current | `python protocol/generate.py --check` | Any change to `hivelane/protocol.py` (the contract tests also check it). |
 | Dashboard | `cd frontend && npm ci && npm run lint && npm run build` | Any change under `frontend/`. |
 | Extension | `cd editors/vscode && npm ci && npm test` | Any change under `editors/vscode/`. Runs against a mock daemon and a mock relay. |
