@@ -68,6 +68,7 @@ from hivelane.events import EventAck, NormalizedEvent
 from hivelane import merge_order as merge_order_view
 from hivelane.outcome_book import OutcomeBook
 from hivelane.hook_wait import while_connected
+from hivelane.plan_memory import PlanMemory
 from hivelane.plan_tasks import PlanTasks
 from hivelane.shell_watch import ShellWatch
 from hivelane import exploration as explore_mod
@@ -3767,7 +3768,7 @@ class Daemon:
         # session_id -> [(subagent type asked for, task text, monotonic)].
         self._delegations: OrderedDict[str, list[tuple[str, str, float]]] = OrderedDict()
         # Agents' plans mirrored as room tasks (hivelane/plan_tasks.py).
-        self.plan_tasks = PlanTasks()
+        self.plan_tasks = PlanTasks(PlanMemory())
         # One idea to agents that split the work: the brief, whether finished
         # work has landed, what an agent does next, and the GitHub mirror.
         # Imported here: these four name this module's classes in their types.
@@ -5475,6 +5476,7 @@ class Daemon:
         self.github.stop()
         with contextlib.suppress(Exception):
             await self.outcomes.aclose()
+        await self.plan_tasks.aclose()
         lanes = [lane.conn for lane in self._lanes.values() if lane.owned]
         self._lanes.clear()
         self._primary_holder.clear()

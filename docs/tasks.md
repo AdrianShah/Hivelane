@@ -114,11 +114,26 @@ happens). Cursor and Gemini CLI do not expose a plan in their hooks, so their
 work shows up only as edits.
 
 The daemon does this in the background, after the hook has answered, so it
-adds nothing to an agent's tool calls. It remembers which task belongs to
-which step for as long as it runs: after a daemon restart, a re-sent list
-makes new tasks (the old ones lapse with their leases). A pending step is
-held for 8 hours between updates, the active step 30 minutes (renewed by the
-agent's edits and by each new list).
+adds nothing to an agent's tool calls. A pending step is held for 8 hours
+between updates, the active step 30 minutes (renewed by the agent's edits and
+by each new list).
+
+Restarts do not make duplicates:
+
+- **Your daemon restarts.** The next time the agent updates its plan, the
+  daemon goes on with the tasks it made before, and takes back claims that
+  lapsed meanwhile. Until that update, newly edited files are not attached to
+  the step. If a teammate has claimed one of the tasks, it is theirs and is
+  left alone.
+- **The relay loses the room's tasks.** With the agent's next update, the steps
+  still to do are created again, once. (After both restarted, a step that the
+  agent only marks as started, without its text, stays away until its text
+  comes too.)
+
+For this the daemon keeps one small file per plan in `~/.hivelane/plans/`,
+readable by your account only. It holds task ids and states, and keyed hashes
+instead of any text, in encrypted rooms and in others. At most 64 plans are
+kept, and one that has not changed for 7 days is deleted.
 
 To turn it off for a repo, set `plan_tasks = false` in `.hivelane.toml` (or in
 your personal config, for every repo on your machine).
