@@ -12,7 +12,7 @@ from typing import Any, Callable, Optional
 
 import pytest
 
-from hivelane import cli, kickoff, kickoff_cli, mcp_server
+from hivelane import cli, cli_common, kickoff, kickoff_cli, mcp_server
 from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
 
 DOCS = Path(__file__).resolve().parents[2] / "docs" / "kickoff.md"
@@ -236,7 +236,7 @@ def test_start_without_a_revision_needs_a_person(desk: FakeDesk, capsys: pytest.
     assert cli.main(["kickoff", "start"]) == 1
     assert "Once a person has agreed" in capsys.readouterr().err
     assert "start" not in desk.ops()
-    monkeypatch.setattr(cli, "confirm", lambda question, **_: True)
+    monkeypatch.setattr(cli_common, "confirm", lambda question, **_: True)
     assert cli.main(["kickoff", "start"]) == 0
     assert desk.ops()[-1] == "start"
 

@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from hivelane.cli import ConfigError, load_settings, resolve_port
+from hivelane.cli_common import ConfigError, resolve_port
+from hivelane.hooks_cli import load_settings
 
 
 def test_non_object_settings_refuses_rather_than_overwriting(tmp_path: Path) -> None:

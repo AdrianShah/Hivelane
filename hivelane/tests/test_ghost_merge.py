@@ -406,7 +406,7 @@ def test_daemon_records_peer_activity_and_notes_the_next_edit_check(repo: tuple[
 
 
 def test_status_lines_show_findings_and_an_untrusted_check() -> None:
-    from hivelane.cli import _format_ghost_merge
+    from hivelane.status_cli import _format_ghost_merge
 
     lines = _format_ghost_merge(
         {

@@ -13,7 +13,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from hivelane import cli
+from hivelane import cli, relay_cli
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 STARTUP_TIMEOUT = 30.0
@@ -33,7 +33,7 @@ def test_relay_help_lists_its_options(capsys: pytest.CaptureFixture[str]) -> Non
 def test_relay_without_the_extra_says_how_to_install_it(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(cli, "relay_missing_module", lambda: "dotenv")
+    monkeypatch.setattr(relay_cli, "relay_missing_module", lambda: "dotenv")
 
     assert cli.main(["relay"]) == 1
 
@@ -58,16 +58,16 @@ def test_relay_rejects_a_dashboard_without_index_html(tmp_path: Path, capsys: py
     ],
 )
 def test_relay_public_host(bind: str, lan: str | None, expected: str) -> None:
-    assert cli.relay_public_host(bind, lan) == expected
+    assert relay_cli.relay_public_host(bind, lan) == expected
 
 
 def test_the_lan_join_line_carries_insecure_for_plaintext_relays() -> None:
     """A ws:// relay on another machine is refused without --insecure, so the
     printed line must work as pasted; a loopback relay needs no opt-in."""
-    assert cli.relay_join_command("ws://192.168.1.23:8000/ws") == (
+    assert relay_cli.relay_join_command("ws://192.168.1.23:8000/ws") == (
         "hivelane up --relay ws://192.168.1.23:8000/ws --insecure"
     )
-    assert cli.relay_join_command("ws://127.0.0.1:8000/ws") == "hivelane up --relay ws://127.0.0.1:8000/ws"
+    assert relay_cli.relay_join_command("ws://127.0.0.1:8000/ws") == "hivelane up --relay ws://127.0.0.1:8000/ws"
 
 
 @pytest.mark.parametrize(
@@ -103,17 +103,17 @@ def test_lan_address_is_never_loopback(
 
     monkeypatch.setattr(socket, "socket", Probe)
 
-    assert cli.lan_address() == expected
+    assert relay_cli.lan_address() == expected
 
 
 def test_the_source_checkouts_dashboard_build_is_found(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     build = tmp_path / "dist"
     build.mkdir()
     (build / "index.html").write_text("<!doctype html>", encoding="utf-8")
-    monkeypatch.setenv(cli.RELAY_STATIC_ENV, str(build))
+    monkeypatch.setenv(relay_cli.RELAY_STATIC_ENV, str(build))
 
-    assert cli.find_dashboard_build(None) == build.resolve()
-    assert cli.find_dashboard_build(str(tmp_path / "elsewhere")) == (tmp_path / "elsewhere").resolve()
+    assert relay_cli.find_dashboard_build(None) == build.resolve()
+    assert relay_cli.find_dashboard_build(str(tmp_path / "elsewhere")) == (tmp_path / "elsewhere").resolve()
 
 
 # --- a real relay in a subprocess ------------------------------------------------------
