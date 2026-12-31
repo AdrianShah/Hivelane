@@ -42,7 +42,7 @@ def deciding_area(reason: str, rel: str) -> str:
     """The directory whose reservation the relay's reason (hashes already
     turned back into names) reports, or "" when it is about the file itself.
     The answer has no field for the area; the reason has to start exactly this
-    way (server/room.py, _reservation_reason), so a task's title cannot
+    way (server/decision.py, _reservation_reason), so a task's title cannot
     imitate it."""
     for area in parent_dirs(rel):
         if reason.startswith(f"{rel} is in {area}/, reserved by "):

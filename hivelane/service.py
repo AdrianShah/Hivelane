@@ -42,7 +42,7 @@ STATUS_TIMEOUT = 1.0
 # failing fast; without this cap every "is it running?" would cost a second.
 CONNECT_PROBE = hook_fast.CONNECT_TIMEOUT
 # Registering a repo may run git twice (display name, repo identity) inside
-# the daemon, each bounded by hivelane.daemon.GIT_TIMEOUT.
+# the daemon, each bounded by hivelane.gitinfo.GIT_TIMEOUT.
 REGISTER_TIMEOUT = 15.0
 POLL_INTERVAL = 0.1
 

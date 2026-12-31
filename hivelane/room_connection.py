@@ -106,7 +106,7 @@ ORDER_REPLY_TIMEOUT = 5.0
 TASK_RATE_RETRIES = 8
 TASK_RATE_RETRY_SECONDS = 0.25
 MAX_BACKOFF = 30.0
-# The relay's close code for a room it does not have (server/main.py).
+# The relay's close code for a room it does not have (server/ws_frames.py).
 CLOSE_ROOM_NOT_FOUND = 4404
 SHUTDOWN_GRACE = 5.0
 # How long a stopping connection waits for its outbox to reach the relay
@@ -131,7 +131,7 @@ MAX_FILES_PER_MESSAGE = 50
 STABLE_SECONDS = 30.0
 BACKOFF_JITTER = 0.2
 # A join an owner must approve: the relay holds it for 5 minutes, then answers
-# "approval timed out" (server/main.py REASON_APPROVAL_*, short and stable).
+# "approval timed out" (server/join_handshake.py REASON_APPROVAL_*, short and stable).
 # That is not a refusal, so the daemon asks again after APPROVAL_RETRY_SECONDS,
 # up to APPROVAL_ATTEMPTS asks in all (about half an hour), and stays "waiting"
 # meanwhile. A full approval queue is retried the same way. Only an owner's
@@ -140,7 +140,7 @@ APPROVAL_TIMED_OUT = "approval timed out"
 APPROVAL_DECLINED = "an owner declined your request"
 APPROVAL_QUEUE_FULL_PREFIX = "too many join requests are waiting"
 # An owner revoked the grant this connection was admitted under
-# (server/main.py REASON_MEMBER_REVOKED).
+# (server/owner_relay.py REASON_MEMBER_REVOKED).
 MEMBER_REVOKED = "an owner removed you from this room"
 APPROVAL_RETRY_SECONDS = 60.0
 APPROVAL_ATTEMPTS = 6

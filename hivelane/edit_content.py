@@ -23,7 +23,7 @@ MAX_DIFF_BYTES = 60 * 1024
 MAX_DIFF_INPUT_BYTES = 512 * 1024
 TRUNCATED_MARKER = chr(10) + "[... truncated by hivelane]"
 
-# Mirrors server/room.py _ALWAYS_WARN_BASENAMES: files the relay always judges
+# Mirrors server/decision.py _ALWAYS_WARN_BASENAMES: files the relay always judges
 # at file level. In an e2e room it only sees a hashed path and cannot tell, so
 # the daemon sends such a file's edits with no symbols or line ranges, which
 # makes the relay's decision file-level for it too.

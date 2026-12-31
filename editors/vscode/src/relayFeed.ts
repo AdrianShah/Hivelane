@@ -14,7 +14,7 @@ import WebSocket from "ws";
  */
 export const PROTOCOL_VERSION = 1;
 
-/** Close codes the relay uses (server/main.py). */
+/** Close codes the relay uses (server/ws_frames.py). */
 export const WS_CLOSE_JOIN_REFUSED = 4403;
 export const WS_CLOSE_ROOM_NOT_FOUND = 4404;
 export const WS_CLOSE_VERSION_TOO_OLD = 4426;

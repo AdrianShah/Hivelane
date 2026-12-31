@@ -954,7 +954,7 @@ class UserJoined(BaseModel):
     worktree: MemberLabel = ""
     # The member's name is bound to a stable identity in this room (a member
     # token kept under the same name, an owner's approval, or the owner
-    # token; see name_binding in server/main.py). Informational: daemons cap
+    # token; see name_binding in server/join_handshake.py). Informational: daemons cap
     # per-teammate negotiation trust for names that are not.
     name_bound: bool = False
 

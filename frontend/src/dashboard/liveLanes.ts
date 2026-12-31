@@ -11,7 +11,7 @@ import type { ConflictAlert, LaneState as WireLaneState, PendingUpdate, PlanUpda
 import { withEntry } from '../safeKey.ts';
 import { conflictKey, replaceConflict } from './laneReducer.ts';
 
-/** Matches server/room.py CONFLICT_WINDOW_SECONDS. */
+/** Matches server/decision.py CONFLICT_WINDOW_SECONDS. */
 const CONFLICT_TTL_SECONDS = 120;
 /** How long a departed agent's greyed-out lane stays up before it is dropped. */
 const OFFLINE_LANE_TTL_MS = 10 * 60 * 1000;
