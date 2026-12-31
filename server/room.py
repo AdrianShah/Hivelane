@@ -41,7 +41,6 @@ try:
     from .declared import DeclaredWork
     from .delivery import Delivery, fit_e2e
     from .file_queue import (
-        CLAIM_MAX_SECONDS,
         MAX_QUEUED_PATH_CHARS,
         SWEEP_INTERVAL_SECONDS as QUEUE_SWEEP_INTERVAL_SECONDS,
         FileQueues,
@@ -81,6 +80,7 @@ try:
         TaskUpdate,
     )
     from .tasks import Reservation
+    from .turns import QueueOutcome, notify_holders, request_file, take_turn
 except ImportError:  # Render rootDir=server
     import config  # type: ignore[no-redef]
     import suggest  # type: ignore[no-redef]
@@ -111,7 +111,6 @@ except ImportError:  # Render rootDir=server
     from declared import DeclaredWork  # type: ignore[no-redef]
     from delivery import Delivery, fit_e2e  # type: ignore[no-redef]
     from file_queue import (  # type: ignore[no-redef]
-        CLAIM_MAX_SECONDS,
         MAX_QUEUED_PATH_CHARS,
         SWEEP_INTERVAL_SECONDS as QUEUE_SWEEP_INTERVAL_SECONDS,
         FileQueues,
@@ -151,6 +150,12 @@ except ImportError:  # Render rootDir=server
         TaskUpdate,
     )
     from tasks import Reservation  # type: ignore[no-redef]
+    from turns import (  # type: ignore[no-redef]
+        QueueOutcome,
+        notify_holders,
+        request_file,
+        take_turn,
+    )
 
 # What the rest of the relay imports from here. Some of it lives in the modules
 # imported above and is only passed on.
@@ -236,23 +241,6 @@ def settings_problem(settings: RoomSettings) -> Optional[str]:
             f"block window ({settings.block_window_seconds:g}s)"
         )
     return None
-
-
-@dataclass
-class QueueOutcome:
-    """Room.queue_edit_check's answer: the decision after the file's wait
-    queue had its say. reason is set only when the queue itself blocked (the
-    usual reason sentence describes touches, which then did not block)."""
-
-    decision: Decision
-    peers: list[FileTouch]
-    scope: DecisionScope = "file"
-    reason: str = ""
-    # 1-based place in the file's line; 0 = not queued.
-    queue_position: int = 0
-    wait: Optional[suggest.WaitHint] = None
-    # file_requested frames for the holders, to send after the reply.
-    notices: list[QueueNotice] = field(default_factory=list)
 
 
 @dataclass
@@ -1154,18 +1142,6 @@ class Room:
         await self.deliver_queue_notices(notices)
         self.ensure_queue_sweeper()
 
-    def _notify_holders(
-        self, key: QueueKey, entry: QueueEntry, holders: list[str], now: float
-    ) -> list[QueueNotice]:
-        """file_requested for each holder not yet told that entry waits."""
-        notices: list[QueueNotice] = []
-        for holder in dict.fromkeys(holders):
-            if holder == entry.user_id or holder in entry.notified or not self.is_active(holder):
-                continue
-            entry.notified.add(holder)
-            notices.append(QueueNotice("requested", holder, key, entry, now))
-        return notices
-
     def queue_edit_check(
         self,
         user_id: str,
@@ -1180,111 +1156,25 @@ class Room:
         line_ranges: Optional[list[tuple[int, int]]] = None,
         branch: str = "",
     ) -> QueueOutcome:
-        """Put an edit check's verdict through the file's wait queue.
-
-        Call tick_file_queues() (or sweep_file_queues()) first, so lapsed
-        holders have been released. Then:
-
-        * block: the requester joins (or keeps its place in) the line, and
-          the holders are told once that it waits;
-        * not blocked by any touch, but the file was just released to the
-          member ahead, or someone else just took it from the line (a
-          claim): blocked anyway, behind them;
-        * otherwise the verdict stands, and a requester that was in line
-          (or passes while others wait) takes the file.
-        """
-        key = (repo_id, file_path)
+        """Put an edit check's verdict through the file's wait queue (see
+        turns.take_turn). Call tick_file_queues() (or sweep_file_queues())
+        first, so lapsed holders have been released."""
         self.remember_path(repo_id, file_path)
-        queues = self.file_queues
-        block_window = self._settings.block_window_seconds
-        request = {"e2e": e2e, "symbols": symbols, "line_ranges": line_ranges, "branch": branch}
-
-        if verdict.decision == "block" and verdict.scope == "task":
-            # A task can hold its files for hours: no line to wait in, the
-            # reason points at the task instead.
-            return QueueOutcome("block", verdict.peers, "task", reason=verdict.reason)
-        if verdict.decision == "block":
-            position = queues.enqueue(key, user_id, agent, now, **request)
-            entry = queues.entry(key, user_id)
-            notices: list[QueueNotice] = []
-            if entry is not None:
-                if entry is queues.head(key):
-                    # A holder is back: any release to this member is void.
-                    entry.released_at = None
-                notices = self._notify_holders(
-                    key, entry, [touch.user_id for touch in verdict.peers], now
-                )
-            newest = max((touch.timestamp for touch in verdict.peers), default=now)
-            age = max(0.0, now - newest)
-            return QueueOutcome(
-                "block",
-                verdict.peers,
-                verdict.scope,
-                queue_position=position,
-                wait=suggest.WaitHint(block_window - age, f"they edited it {int(age)}s ago"),
-                notices=notices,
-            )
-
-        claimers = queues.claimers(key, exclude=user_id)
-        head = queues.head(key)
-        ahead: Optional[FileTouch] = None
-        reason = ""
-        wait: Optional[suggest.WaitHint] = None
-        if claimers:
-            taker, since = max(claimers.items(), key=lambda item: item[1])
-            reason = f"{taker} just took {file_path} from the wait queue ({int(now - since)}s ago)"
-            wait = suggest.WaitHint(
-                min(block_window, CLAIM_MAX_SECONDS) - (now - since), f"{taker} just took it"
-            )
-            ahead = FileTouch(
-                user_id=taker,
-                file_path=file_path,
-                diff="",
-                prompt=None,
-                timestamp=since,
-                agent=self.member_agent(taker),
-                repo_id=repo_id,
-                kind="planned",
-            )
-        elif head is not None and head.user_id != user_id and head.released_at is not None:
-            since = head.released_at
-            reason = (
-                f"{head.user_id} is next in line for {file_path} "
-                f"(released to them {int(now - since)}s ago)"
-            )
-            wait = suggest.WaitHint(
-                queues.grace_seconds - (now - since), f"{head.user_id} is next in line"
-            )
-            ahead = FileTouch(
-                user_id=head.user_id,
-                file_path=file_path,
-                diff="",
-                prompt=None,
-                timestamp=since,
-                agent=head.agent,  # type: ignore[arg-type]
-                repo_id=repo_id,
-                kind="planned",
-                e2e=head.e2e,
-            )
-        if ahead is not None:
-            position = queues.enqueue(key, user_id, agent, now, **request)
-            entry = queues.entry(key, user_id)
-            notices = (
-                self._notify_holders(key, entry, list(claimers), now) if entry is not None else []
-            )
-            return QueueOutcome(
-                "block",
-                [ahead],
-                "file",
-                reason=reason,
-                queue_position=position,
-                wait=wait,
-                notices=notices,
-            )
-
-        if head is not None:
-            queues.take(key, user_id, now)
-        return QueueOutcome(verdict.decision, verdict.peers, verdict.scope)
+        return take_turn(
+            self.file_queues,
+            (repo_id, file_path),
+            user_id,
+            agent,
+            verdict,
+            now,
+            e2e=e2e,
+            symbols=symbols,
+            line_ranges=line_ranges,
+            branch=branch,
+            block_window=self._settings.block_window_seconds,
+            is_active=self.is_active,
+            agent_of=self.member_agent,
+        )
 
     def queue_file_request(
         self,
@@ -1298,53 +1188,20 @@ class Room:
         branch: str = "",
         symbols: Optional[list[str]] = None,
     ) -> list[QueueNotice]:
-        """An explicit ask for a file: join its line and tell the holders, or,
-        when nothing keeps the requester out and nobody is ahead of it,
-        release the file to it at once (it then has the grace to take it).
-        Re-asking keeps the requester's place; a released requester is sent
-        file_released again."""
-        key = (repo_id, file_path)
+        """An explicit ask for a file (see turns.request_file)."""
         self.remember_path(repo_id, file_path)
-        queues = self.file_queues
-        probe = queues.entry(key, user_id) or QueueEntry(
-            user_id=user_id,
-            agent=agent,
-            enqueued_at=now,
-            refreshed_at=now,
-            symbols=list(symbols or []),
+        return request_file(
+            self.file_queues,
+            (repo_id, file_path),
+            user_id,
+            agent,
+            now,
+            e2e=e2e,
             branch=branch,
+            symbols=symbols,
+            blockers=self._queue_blockers,
+            is_active=self.is_active,
         )
-        if symbols:
-            probe.symbols = list(symbols)
-        if branch:
-            probe.branch = branch
-        holders = self._queue_blockers(key, probe, now)
-        head = queues.head(key)
-        if (
-            queues.enqueue(
-                key, user_id, agent, now, e2e=e2e, symbols=symbols, branch=branch
-            )
-            == 0
-        ):
-            # The line (or the room's table of lines) is full. When nothing
-            # holds the file, say so at once; otherwise there is no frame for
-            # "line full", and the requester's own timeout answers it.
-            if not holders and head is None:
-                released = QueueEntry(
-                    user_id=user_id, agent=agent, enqueued_at=now, refreshed_at=now, e2e=e2e
-                )
-                released.released_at = now
-                return [QueueNotice("released", user_id, key, released, now)]
-            return []
-        entry = queues.entry(key, user_id)
-        assert entry is not None
-        if not holders and (head is None or head.user_id == user_id):
-            if entry.released_at is None:
-                entry.released_at = now
-            return [QueueNotice("released", user_id, key, entry, now)]
-        if holders and entry is queues.head(key):
-            entry.released_at = None
-        return self._notify_holders(key, entry, holders, now)
 
     def _suggestion_inputs(
         self, user_id: str, repo_id: str, now: float
@@ -1600,7 +1457,7 @@ class Room:
             queues.enqueue(key, other, self.member_agent(other), now)
         # Holders already told this member waits are not told twice.
         notices = [QueueNotice("released", user_id, key, head, now)]
-        notices.extend(self._notify_holders(key, head, others, now))
+        notices.extend(notify_holders(key, head, others, now, self.is_active))
         waiting = [
             (entry.user_id, place)
             for place, entry in enumerate(queues.queue(key), start=1)
