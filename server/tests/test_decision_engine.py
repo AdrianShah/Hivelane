@@ -173,7 +173,7 @@ def test_import_edits_on_the_same_lines_still_block(room: Room) -> None:
 
 
 def _set_version(room: Room, user: str, version: str) -> None:
-    for touches in room._file_activity.values():
+    for touches in room.touches._file_activity.values():
         for (_repo, other), touch in touches.items():
             if other == user:
                 touch.version = version
@@ -205,15 +205,15 @@ def test_a_passed_check_stands_in_until_its_activity_arrives(room: Room) -> None
     assert room.evaluate_edit("sam", FILE, 1001.0, symbols=["alpha"]).decision == "allow"
     # sam's activity reports the edit: the real touch takes over.
     _touch(room, "sam", 1002.0, symbols=["alpha"])
-    assert not room._pending_checks
+    assert not room.touches._pending_checks
     assert room.evaluate_edit("priya", FILE, 1003.0, symbols=["alpha"]).decision == "block"
 
 
 def test_a_pending_check_lapses_and_never_raises_a_conflict_alert(room: Room) -> None:
     try:
-        from server.room import PENDING_CHECK_SECONDS
+        from server.activity import PENDING_CHECK_SECONDS
     except ImportError:  # Render rootDir=server
-        from room import PENDING_CHECK_SECONDS  # type: ignore[no-redef]
+        from activity import PENDING_CHECK_SECONDS  # type: ignore[no-redef]
     room.note_passed_check("sam", "", FILE, 1000.0, symbols=["alpha"], line_ranges=[])
     later = 1000.0 + PENDING_CHECK_SECONDS + 1
     assert room.evaluate_edit("priya", FILE, later, symbols=["alpha"]).decision == "allow"
@@ -221,7 +221,7 @@ def test_a_pending_check_lapses_and_never_raises_a_conflict_alert(room: Room) ->
     assert room.recent_other_touches(FILE, "priya", 1001.0) == []
     # A member who leaves takes its pending checks along.
     room.remove_member("sam")
-    assert not room._pending_checks
+    assert not room.touches._pending_checks
 
 
 @pytest.mark.parametrize(

@@ -11,7 +11,7 @@ Measured per step, inside a fixed window after every socket has joined:
 - edit_check round trip (send -> edit_check_response), p50/p95/p99;
 - broadcast fan-out latency (activity sent -> activity_update received by a
   spectator). It includes the relay's 0.5 s feed debounce
-  (room.BROADCAST_FLUSH_SECONDS), so ~250 ms average is the floor;
+  (delivery.BROADCAST_FLUSH_SECONDS), so ~250 ms average is the floor;
 - relay CPU % (of one core) and RSS (psutil if importable, else PowerShell
   Get-Process on Windows or /proc on Linux);
 - errors: failed connects, disconnects, edit_checks unanswered within 5 s.

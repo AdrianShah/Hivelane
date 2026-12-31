@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import time
 
-from server import main, room as room_module
+from server import activity, main
 from server.models import ActivityMessage, ActivityUpdate, FileChange
 from server.room import Room
 
@@ -47,13 +47,13 @@ def test_latest_update_diffs_truncated() -> None:
     )
     room.remember_update(update)
     (kept,) = room.latest_updates()
-    assert len(kept.changes[0].diff) <= room_module.STORED_DIFF_BYTES
+    assert len(kept.changes[0].diff) <= activity.STORED_DIFF_BYTES
     # The broadcast copy is not altered.
     assert len(update.changes[0].diff) == 64 * 1024
 
 
 def test_latest_updates_bounded_per_room(monkeypatch) -> None:
-    monkeypatch.setattr(room_module, "MAX_LATEST_UPDATE_BYTES_PER_ROOM", 1024 * 1024)
+    monkeypatch.setattr(activity, "MAX_LATEST_UPDATE_BYTES_PER_ROOM", 1024 * 1024)
     room = Room()
     for member in range(20):
         for repo in range(8):

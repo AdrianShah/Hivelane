@@ -108,9 +108,9 @@ def bench() -> dict:
         t0 = time.perf_counter()
         loop.run_until_complete(many())
         per = (time.perf_counter() - t0) / 300 * 1e6
-        if room._flush_task:
-            room._flush_task.cancel()
-        room._broadcast_queue.clear()
+        if room.delivery._flush_task:
+            room.delivery._flush_task.cancel()
+        room.delivery._broadcast_queue.clear()
         rows.append({"members": members, "handle_edit_check_us": round(per, 1)})
     out["handle_edit_check"] = rows
 
@@ -127,9 +127,9 @@ def bench() -> dict:
     t0 = time.perf_counter()
     loop.run_until_complete(acts())
     out["handle_activity_us"] = round((time.perf_counter() - t0) / 300 * 1e6, 1)
-    if room._flush_task:
-        room._flush_task.cancel()
-    room._broadcast_queue.clear()
+    if room.delivery._flush_task:
+        room.delivery._flush_task.cancel()
+    room.delivery._broadcast_queue.clear()
 
     # logging cost of the per-message log.info lines (as configured in dev)
     logging.disable(logging.NOTSET)
@@ -153,7 +153,7 @@ def bench() -> dict:
 
         async def deliver(n=20):
             for _ in range(n):
-                await room._deliver(feed)
+                await room.delivery.deliver(feed)
         t0 = time.perf_counter()
         loop.run_until_complete(deliver())
         per_flush = (time.perf_counter() - t0) / 20 * 1e3
@@ -235,7 +235,7 @@ def cprofile_edit_check() -> str:
     async def many():
         for _ in range(3000):
             await main.handle_edit_check(room, socks[0], "u0", dict(raw))
-            room._broadcast_queue.clear()
+            room.delivery._broadcast_queue.clear()
     prof = cProfile.Profile()
     loop = asyncio.new_event_loop()
     prof.enable()
