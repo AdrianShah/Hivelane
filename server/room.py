@@ -2,7 +2,22 @@
 instances at once (see room_manager.RoomManager), each is fully isolated.
 Ephemeral by design: the room *code* is durable (store.RoomStore), but nothing
 in a Room survives a relay restart; it re-forms from live activity, and every
-touch older than the conflict window would be ignored anyway."""
+touch older than the conflict window would be ignored anyway.
+
+Room is what the rest of the relay talks to, and ties its parts together. Each
+part keeps its own state and rules and is handed what it asks about the others:
+
+* decision.py: may this edit happen now, given everything below;
+* activity.py, pending_work.py, declared.py: who touched a file, has unpushed
+  changes to it, or said they would work on it;
+* file_queue.py, turns.py, passes.py: who waits for a file, whose turn it is,
+  and who may go past a block;
+* access.py: who may come in; delivery.py: the sockets and the feed.
+
+What is left here is membership, settings, message budgets, the sweepers, and
+the actions that change several parts at once (remove_member, yield_file,
+go_first).
+"""
 
 from __future__ import annotations
 
@@ -205,7 +220,6 @@ def remove_event_sink(sink: EventSink) -> None:
 # Hashed files whose directory hashes a room remembers (Room.note_requester).
 MAX_REMEMBERED_AREAS = 1000
 
-
 # Rate-limit keys (member, channel, repo) remembered per room. A key whose
 # interval has passed carries no information and is dropped once the table
 # outgrows this; past it, the oldest keys go first.
@@ -215,12 +229,10 @@ MAX_RATE_KEYS_PER_ROOM = 1024
 # HIVELANE_MAX_TRACKED_DECISIONS; 0 = unlimited.
 MAX_TRACKED_DECISIONS = config.MAX_TRACKED_DECISIONS
 
-
 # Paths this room has seen (edit checks, file requests), remembered per
 # (repo_id, path) for edit-check suggestions. Bounded LRU.
 # HIVELANE_MAX_KNOWN_PATHS; 0 = unlimited.
 MAX_KNOWN_PATHS = config.MAX_KNOWN_PATHS
-
 
 DEFAULT_SETTINGS = RoomSettings(
     block_window_seconds=EDIT_BLOCK_WINDOW_SECONDS,
@@ -1556,5 +1568,3 @@ class Room:
 
     async def send(self, socket: WebSocket, message: BaseModel) -> None:
         await socket.send_json(message.model_dump())
-
-
