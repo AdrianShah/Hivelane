@@ -1,6 +1,6 @@
 """`hivelane hook install` and `uninstall`: put Hivelane's hooks in an agent's
 settings, and take them out. The JSON merge logic lives in
-hivelane.adapters.base, shared by every adapter whose hooks config is
+hivelane.adapters.hook_install, shared by every adapter whose hooks config is
 Claude-Code-shaped; the wrappers here keep the CLI's ConfigError contract.
 
 `hivelane hook <agent>`, which agents run around every edit, never gets here:
