@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 try:
-    from server import main, metrics
+    from server import join_handshake, main, metrics
     from server import room as room_module
     from server.main import (
         REASON_APPROVAL_DECLINED,
@@ -34,6 +34,7 @@ try:
     from server.room_manager import RoomManager
     from server.store import MemoryRoomStore, SqliteRoomStore
 except ImportError:  # Render rootDir=server
+    import join_handshake  # type: ignore[no-redef]
     import main  # type: ignore[no-redef]
     import metrics  # type: ignore[no-redef]
     import room as room_module  # type: ignore[no-redef]
@@ -347,7 +348,7 @@ def test_owner_declines_a_waiting_member(relay: RoomManager) -> None:
 def test_a_waiting_member_times_out(
     relay: RoomManager, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(main, "JOIN_APPROVAL_TIMEOUT_SECONDS", 0.3)
+    monkeypatch.setattr(join_handshake, "JOIN_APPROVAL_TIMEOUT_SECONDS", 0.3)
     client = TestClient(app)
     room_id, token = _create(client)
 
@@ -369,7 +370,7 @@ def test_a_waiting_member_times_out(
 def test_joiners_wait_without_an_owner_online_until_timeout(
     relay: RoomManager, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(main, "JOIN_APPROVAL_TIMEOUT_SECONDS", 0.3)
+    monkeypatch.setattr(join_handshake, "JOIN_APPROVAL_TIMEOUT_SECONDS", 0.3)
     client = TestClient(app)
     room_id, token = _create(client)
     with client.websocket_connect(f"/ws/{room_id}") as owner:

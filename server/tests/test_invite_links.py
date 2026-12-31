@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 try:
-    from server import main, metrics
+    from server import main, metrics, room_routes
     from server import room as room_module
     from server.main import (
         REASON_MEMBER_REVOKED,
@@ -41,6 +41,7 @@ try:
     from server.store import MemoryRoomStore, SqliteRoomStore
 except ImportError:  # Render rootDir=server
     import main  # type: ignore[no-redef]
+    import room_routes  # type: ignore[no-redef]
     import metrics  # type: ignore[no-redef]
     import room as room_module  # type: ignore[no-redef]
     from main import (  # type: ignore[no-redef]
@@ -169,7 +170,7 @@ def test_every_room_gets_its_own_invite_secret(relay: RoomManager) -> None:
 def test_relay_switch_creates_code_only_rooms(
     relay: RoomManager, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(main, "INVITE_LINKS", False)
+    monkeypatch.setattr(room_routes, "INVITE_LINKS", False)
     body = TestClient(app).post("/rooms").json()
 
     assert "invite_secret" not in body
