@@ -522,7 +522,8 @@ class BriefDesk:
             for name in depends:
                 if name not in keys and not _is_task_id(name):
                     raise _Refused(f"{what} depends on {_line(name, 40)}, which is not in the plan")
-            files, areas = [], []
+            files: list[str] = []
+            areas: list[str] = []
             for raw in names(item.get("files"), f"{what}'s files", MAX_FILES):
                 rel = self._path(raw, cwd, binding)
                 kept = rel and not binding.ignore.matches(rel)
@@ -548,7 +549,8 @@ class BriefDesk:
         landing = given.get("landing") or ""
         if landing not in ("", "push", "pr"):
             raise _Refused('landing must be "push" or "pr"')
-        return Brief(**words, landing=landing), tasks, {name: paths for name, paths in ignored.items() if paths}
+        brief = Brief.model_validate({**words, "landing": landing})
+        return brief, tasks, {name: paths for name, paths in ignored.items() if paths}
 
     def _path(self, raw: str, cwd: str, binding: "RepoBinding") -> str:
         """raw as the room's path key, or "" for the whole repo or a path
