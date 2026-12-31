@@ -192,7 +192,8 @@ def _repo_state(repo: dict[str, Any]) -> dict[str, Any]:
         return {"state": "warn", "label": f"{len(requests)} waiting", "tip": f"{head}\n{detail}", "root": root}
     # Teammates' negotiation messages held for this person's approval: a
     # count only, never their content.
-    pending = repo.get("approvals_pending") if isinstance(repo.get("approvals_pending"), int) else 0
+    raw_pending = repo.get("approvals_pending")
+    pending = raw_pending if isinstance(raw_pending, int) else 0
     if pending > 0:
         noun = "message" if pending == 1 else "messages"
         return {
