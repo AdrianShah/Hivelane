@@ -18,7 +18,8 @@ import pytest
 from hivelane import ghost_merge as gm
 from hivelane import gitinfo
 from hivelane.config import ConfigFileError
-from hivelane.daemon import Daemon, unified_diff
+from hivelane.daemon import Daemon
+from hivelane.edit_content import unified_diff
 from hivelane.events import NormalizedEvent
 
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")

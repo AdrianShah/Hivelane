@@ -6,7 +6,8 @@ import asyncio
 import json
 from pathlib import Path
 
-from hivelane.daemon import Daemon, relative_path
+from hivelane.daemon import Daemon
+from hivelane.repos import relative_path
 from hivelane.events import NormalizedEvent
 
 

@@ -20,6 +20,7 @@ from websockets.asyncio.server import ServerConnection, serve
 
 from hivelane import auth, crypto
 from hivelane import daemon as daemon_module
+from hivelane import repos
 from hivelane.daemon import Daemon
 from hivelane.events import NormalizedEvent
 
@@ -126,10 +127,11 @@ def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
     monkeypatch.setenv("HIVELANE_HOME", str(tmp_path / "home"))
     for var in ("HIVELANE_NAME", "HIVELANE_RELAY", "HIVELANE_ROOM_KEY"):
         monkeypatch.delenv(var, raising=False)
-    monkeypatch.setattr(daemon_module, "_repo_ids", {})
-    monkeypatch.setattr(daemon_module, "_repo_roots", {})
-    monkeypatch.setattr(daemon_module, "compute_repo_id", lambda root: f"id-{root.name}")
+    monkeypatch.setattr(repos, "_repo_ids", {})
+    monkeypatch.setattr(repos, "_repo_roots", {})
+    monkeypatch.setattr(repos, "compute_repo_id", lambda root: f"id-{root.name}")
     monkeypatch.setattr(daemon_module, "default_name", lambda root=None: "ada")
+    monkeypatch.setattr(repos, "default_name", lambda root=None: "ada")
     yield
 
 

@@ -17,15 +17,9 @@ import pytest
 
 from hivelane import config as cfg
 from hivelane import daemon as daemon_module
-from hivelane.daemon import (
-    MAX_DIFF_BYTES,
-    MAX_FRAME_BYTES,
-    MAX_TEXT_BYTES,
-    SEND_SPACING,
-    Daemon,
-    RoomConnection,
-    truncate_utf8,
-)
+from hivelane import repos
+from hivelane.daemon import MAX_FRAME_BYTES, MAX_TEXT_BYTES, SEND_SPACING, Daemon, RoomConnection
+from hivelane.edit_content import MAX_DIFF_BYTES, truncate_utf8
 from hivelane.events import NormalizedEvent
 from hivelane.protocol import ActivityMessage, EditCheckRequest, FileChange, PlanConflicts
 from hivelane.tests.test_daemon_security import (  # noqa: F401  (isolated: fixture)
@@ -307,14 +301,14 @@ def test_repo_id_is_recomputed_after_git_remote_add(tmp_path: Path, monkeypatch:
     config = root / ".git" / "config"
     config.write_bytes(b"[core]\n")
     ids = iter(["", "with-origin"])
-    monkeypatch.setattr(daemon_module, "compute_repo_id", lambda _root: next(ids))
-    assert daemon_module.repo_id_for(root) == ""
-    assert daemon_module.repo_id_for(root) == ""  # cached
+    monkeypatch.setattr(repos, "compute_repo_id", lambda _root: next(ids))
+    assert repos.repo_id_for(root) == ""
+    assert repos.repo_id_for(root) == ""  # cached
     config.write_text('[remote "origin"]\n\turl = git@x:y/z\n', encoding="utf-8")
     later = time.time() + 5
     os.utime(config, (later, later))
-    assert daemon_module.cached_repo_id(root) is None
-    assert daemon_module.repo_id_for(root) == "with-origin"
+    assert repos.cached_repo_id(root) is None
+    assert repos.repo_id_for(root) == "with-origin"
 
 
 def test_a_signal_stops_the_daemon_gracefully() -> None:

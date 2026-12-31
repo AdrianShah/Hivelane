@@ -15,7 +15,8 @@ from websockets.asyncio.server import ServerConnection
 
 from hivelane import daemon as daemon_module
 from hivelane import gitinfo
-from hivelane.daemon import Daemon, unified_diff
+from hivelane.daemon import Daemon
+from hivelane.edit_content import unified_diff
 from hivelane.tests.test_daemon_multi_repo import StubRelay, event, isolated, wait_for  # noqa: F401
 
 SHA = "0123456789abcdef0123456789abcdef01234567"

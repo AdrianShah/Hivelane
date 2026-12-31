@@ -18,9 +18,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import contextvars
-import difflib
 import functools
-import getpass
 import hashlib
 import hmac
 import json
@@ -55,12 +53,8 @@ from hivelane.config import (
     PROJECT_FILE,
     SHELL_EDIT_MODES,
     ConfigFileError,
-    HivelaneConfig,
-    load_config,
-    room_of_checkout,
     room_key_env_name,
     transport_problem,
-    unconfirmed_project_optouts,
 )
 from hivelane.events import EventAck, NormalizedEvent
 from hivelane import merge_order as merge_order_view
@@ -106,8 +100,30 @@ from hivelane.protocol import (
 )
 
 from hivelane.constants import DEFAULT_SERVER
-from hivelane.gitinfo import compute_repo_id
-from hivelane.gitinfo import run_git as _git
+from hivelane.edit_content import (
+    clean_text,
+    edit_symbols,
+    is_always_warn_file,
+    placed_symbols,
+    post_edit_work,
+    truncate_utf8,
+)
+from hivelane.gitinfo import run_git as _git  # noqa: F401 - hivelane/brief.py imports it from here
+from hivelane.names import default_name, lane_name, lane_suffix, relay_user_id
+from hivelane.repos import (
+    REPO_ROOT_CACHE_SIZE,
+    cached_repo_id,
+    discover_repo,
+    find_nested_project,
+    linked_worktree,
+    relative_path,
+    repo_id_for,
+    repo_relative_path,
+    repo_root,
+    resolve_plan_files,
+    resolves_inside,
+    tracked_files,
+)
 
 LOOPBACK = "127.0.0.1"
 DEFAULT_PORT = 4600
@@ -139,17 +155,10 @@ OLD_CONTENT_BUDGET = 32 * 1024 * 1024
 # or refuse what we send. A frame over the relay's 512 KB closes the socket
 # (1009), so frames are kept well under it.
 MAX_FRAME_BYTES = 400 * 1024
-# One file's diff (the relay keeps 64 KB); longer ones are truncated, with
-# TRUNCATED_MARKER appended.
-MAX_DIFF_BYTES = 60 * 1024
 # A prompt or plan summary (the relay keeps 4 KB).
 MAX_TEXT_BYTES = 4 * 1024
 # Files per activity message (the relay keeps 50).
 MAX_FILES_PER_MESSAGE = 50
-# Above this, old+new content is not diffed at all (difflib is roughly
-# quadratic): the change goes out path-only, still detected as an overlap.
-MAX_DIFF_INPUT_BYTES = 512 * 1024
-TRUNCATED_MARKER = chr(10) + "[... truncated by hivelane]"
 # The relay drops a member's activity, intent or plan sent less than 0.5 s
 # after the previous one of the same kind (server/main.py
 # ACTIVITY_MIN_INTERVAL_SECONDS); sends of those kinds are spaced by this.
@@ -173,7 +182,6 @@ APPROVAL_QUEUE_FULL_PREFIX = "too many join requests are waiting"
 MEMBER_REVOKED = "an owner removed you from this room"
 APPROVAL_RETRY_SECONDS = 60.0
 APPROVAL_ATTEMPTS = 6
-REPO_ROOT_CACHE_SIZE = 64
 ROUTE_CACHE_SIZE = 256
 # Ordinary (non-priority) messages kept for the relay while it is unreachable,
 # per room connection; the oldest is dropped beyond it. HIVELANE_OUTBOX_LIMIT
@@ -197,15 +205,8 @@ NEGATIVE_CACHE_SECONDS = 30.0
 # An auto-registered repo whose room turned it away (room not created yet,
 # name taken by a session that has since left) is retried after this long.
 FATAL_RETRY_SECONDS = 300.0
-# Auto-derived display names are capped at the relay's own limit (it strips
-# spaces and lowercases, then rejects anything over 20 characters), so a long
-# git user.name degrades to a truncated name rather than a rejected one.
-NAME_MAX_LENGTH = 20
 # Symbol extraction on content larger than this runs in a worker thread.
 INLINE_SYMBOLS_BYTES = 40_000
-# `git ls-files` (plan candidate resolution) is re-run at most this often.
-LS_FILES_SECONDS = 60.0
-MAX_PLAN_FILES = 50
 # h:-token -> real name memory for an e2e room (own sends, teammates' blobs).
 E2E_NAME_CACHE_SIZE = 4096
 # Headroom under the relay's blob limit for JSON and base64 overhead.
@@ -268,12 +269,6 @@ PENDING_INTENT_TTL = 600.0
 MAX_PENDING_INTENTS = 64
 # session_id -> the repo its last routed event belonged to.
 SESSION_ROOT_MEMORY = 512
-# Looking for a .hivelane.toml *below* a cwd outside every repo: how deep, and
-# how many directories at most, so a chat started in a home folder stays cheap.
-NESTED_SEARCH_DEPTH = 3
-NESTED_SEARCH_DIRS = 4000
-_NESTED_SKIP = frozenset({"node_modules", "__pycache__", "venv", "env", "dist", "build", "target", "site-packages"})
-_LANE_SHORT_NAMES = {"claude-code": "claude", "gemini-cli": "gemini", "antigravity": "agy"}
 
 # Pending (unpushed) work, see hivelane/pending.py: each repo's primary
 # connection reports the files its user changed but has not pushed. Scanned
@@ -287,28 +282,6 @@ GHOST_MERGE_TICK = 5.0
 PENDING_EDIT_DELAY = 5.0
 PENDING_REFRESH_SECONDS = 600.0
 
-# Mirrors server/room.py _ALWAYS_WARN_BASENAMES: files the relay always judges
-# at file level. In an e2e room it only sees a hashed path and cannot tell, so
-# the daemon sends such a file's edits with no symbols or line ranges, which
-# makes the relay's decision file-level for it too.
-_ALWAYS_WARN_BASENAMES = (
-    "package.json",
-    "pyproject.toml",
-    "requirements*.txt",
-    "*.lock",
-    "package-lock.json",
-    "npm-shrinkwrap.json",
-    "pnpm-lock.yaml",
-    "bun.lockb",
-    "go.sum",
-    "go.mod",
-    "Cargo.toml",
-    "tsconfig*.json",
-    ".env*",
-    "Dockerfile",
-    ".hivelane.toml",
-)
-
 
 def will_ask_again(event: NormalizedEvent, ack: EventAck) -> bool:
     """The hook throws this ack away and asks again once it is its turn
@@ -316,477 +289,6 @@ def will_ask_again(event: NormalizedEvent, ack: EventAck) -> bool:
     return event.hold == 0 and adapter_base.can_wait_turn(ack.model_dump(include={"decision", "queue_position", "scope"}))
 
 
-def placed_symbols(names: Sequence[str]) -> list[str]:
-    """`names` without "<module>", for an e2e room's relay: it cannot read the
-    hashed name, so it would take all top-level code for one function. Without
-    it the relay compares line ranges, as it does itself in a plain room."""
-    return [name for name in names if name != "<module>"]
-
-
-def is_always_warn_file(file_path: str) -> bool:
-    import fnmatch
-
-    parts = file_path.replace("\\", "/").split("/")
-    basename = parts[-1]
-    if any(fnmatch.fnmatchcase(basename, pattern) for pattern in _ALWAYS_WARN_BASENAMES):
-        return True
-    return ".github" in parts[:-1] and basename.endswith((".yml", ".yaml"))
-
-
-def unified_diff(file_path: str, old: str, new: str) -> str:
-    lines = difflib.unified_diff(
-        old.splitlines(keepends=True),
-        new.splitlines(keepends=True),
-        fromfile=f"a/{file_path}",
-        tofile=f"b/{file_path}",
-        n=2,
-    )
-    return "".join(lines).strip()
-
-
-def truncate_utf8(text: str, limit: int, marker: str = TRUNCATED_MARKER) -> str:
-    """text cut to at most limit UTF-8 bytes (marker included), on a
-    character boundary; unchanged when it already fits."""
-    if limit <= 0 or len(text) * 4 <= limit:
-        return text
-    data = text.encode("utf-8", "replace")
-    if len(data) <= limit:
-        return text
-    room = max(0, limit - len(marker.encode("utf-8")))
-    return data[:room].decode("utf-8", "ignore") + marker
-
-
-def clean_text(text: Optional[str]) -> Optional[str]:
-    """text with lone surrogates (a JS agent's half-cut emoji) replaced, so it
-    can be encoded: one unencodable prompt must not poison every later send."""
-    if not text:
-        return text
-    try:
-        text.encode("utf-8")
-    except UnicodeEncodeError:
-        return text.encode("utf-8", "surrogatepass").decode("utf-8", "replace")
-    return text
-
-
-def capped_diff(file_path: str, old: str, new: str, redactor: Optional[redact.Redactor] = None) -> str:
-    """unified_diff, redacted, then truncated to MAX_DIFF_BYTES; skipped ("")
-    above MAX_DIFF_INPUT_BYTES of input. Redaction runs before the cut, so a
-    secret straddling it cannot slip past half-matched. Blocking."""
-    if len(old) + len(new) > MAX_DIFF_INPUT_BYTES:
-        return ""
-    diff = unified_diff(file_path, old, new)
-    if diff and redactor is not None:
-        # Secrets out, and a sensitive file's diff withheld entirely; the
-        # path still goes, so overlaps on it are still detected.
-        diff = redactor.diff(file_path, diff)
-    return truncate_utf8(diff, MAX_DIFF_BYTES)
-
-
-def _post_edit_work(
-    rel: str,
-    old: str,
-    new: str,
-    known_old: bool,
-    share_diffs: bool,
-    redactor: redact.Redactor,
-    deps: DepTracker,
-    repo_id: str,
-) -> tuple[list[str], list[tuple[int, int]], str]:
-    """(symbols, line ranges, diff) of a finished edit. Without a known old
-    version every line would count as changed, which says nothing, so no
-    symbols are sent; without share_diffs the content stays here (the path
-    still goes out, so overlaps are still detected)."""
-    names: list[str] = []
-    ranges: list[tuple[int, int]] = []
-    if known_old:
-        names, ranges = change_symbols(rel, old, new)
-        deps.record_local(rel, old, new, repo_id)
-    diff = capped_diff(rel, old, new, redactor) if share_diffs else ""
-    return names, ranges, diff
-
-
-def relative_path(file_path: str, cwd: str) -> str:
-    path = Path(file_path)
-    try:
-        return path.relative_to(Path(cwd)).as_posix()
-    except ValueError:
-        return path.as_posix()
-
-
-_repo_roots: dict[str, Optional[Path]] = {}
-
-
-def repo_root(start: str) -> Optional[Path]:
-    """Nearest ancestor containing .git, or None outside a repo.
-
-    Walked on the filesystem rather than shelled out to git: pre_edit is on the
-    agent's blocking hook path. .git is a file in worktrees, so existence is the
-    test, not is_dir.
-    """
-    if start in _repo_roots:
-        return _repo_roots[start]
-    root: Optional[Path] = None
-    try:
-        current = Path(start).resolve() if start else Path.cwd()
-        for candidate in (current, *current.parents):
-            if (candidate / ".git").exists():
-                root = candidate
-                break
-    except OSError:
-        root = None
-    if len(_repo_roots) > REPO_ROOT_CACHE_SIZE:
-        _repo_roots.clear()
-    _repo_roots[start] = root
-    return root
-
-
-def repo_relative_path(
-    file_path: str, cwd: str, root: Optional[Path] = None
-) -> str:
-    """Path key shared by every agent in the room.
-
-    Keyed on the repo root, not the agent's cwd: teammates run their agents from
-    different directories, and a cwd-relative key makes the same file look like
-    two files, so no overlap is ever detected. An explicit root (the daemon's
-    --root, or a registered repo's root) replaces discovery, which is the only
-    shared anchor outside git.
-    """
-    if root is None:
-        root = repo_root(cwd)
-    if root is not None:
-        try:
-            return Path(file_path).resolve().relative_to(root).as_posix()
-        except (ValueError, OSError):
-            pass
-    return relative_path(file_path, cwd)
-
-
-def resolves_inside(file_path: str, cwd: str, root: Path) -> bool:
-    """Whether the file really lives in the repo once symlinks are followed.
-    A link committed or made in the work tree can point anywhere (../.env,
-    ~/.netrc); its text must never be shared under the link's in-repo name,
-    where withholding and redaction only ever see that name."""
-    try:
-        real = (Path(cwd) / file_path).resolve()
-        return real.is_relative_to(root) or real.is_relative_to(root.resolve())
-    except (OSError, ValueError):
-        return False
-
-
-# --- repo identity -------------------------------------------------------------
-
-_ls_files: dict[str, tuple[float, list[str]]] = {}
-
-
-def tracked_files(root: Optional[Path], now: Optional[float] = None) -> list[str]:
-    """`git ls-files` of root (repo-relative, "/"-separated), cached for
-    LS_FILES_SECONDS. [] outside a repo or when git fails."""
-    if root is None:
-        return []
-    now = time.monotonic() if now is None else now
-    key = str(root)
-    cached = _ls_files.get(key)
-    if cached is not None and now - cached[0] < LS_FILES_SECONDS:
-        return cached[1]
-    files = [line for line in _git(root, "ls-files").splitlines() if line]
-    if len(_ls_files) > REPO_ROOT_CACHE_SIZE:
-        _ls_files.clear()
-    _ls_files[key] = (now, files)
-    return files
-
-
-def resolve_plan_files(candidates: Iterable[str], tracked: list[str]) -> list[str]:
-    """Tracked paths a plan's path-like tokens name: an exact repo-relative
-    path, or a path suffix ("room.py" -> "server/room.py", at most 3 matches).
-    With no tracked list (not a git repo) candidates pass through as given."""
-    out: list[str] = []
-    tracked_set = set(tracked)
-    for raw in candidates:
-        cand = raw.replace("\\", "/")
-        while cand.startswith("./"):
-            cand = cand[2:]
-        if not cand or cand.startswith("/") or ".." in cand.split("/"):
-            continue
-        if not tracked or cand in tracked_set:
-            matches = [cand]
-        else:
-            matches = [t for t in tracked if t.endswith("/" + cand)][:3]
-        for match in matches:
-            if match not in out:
-                out.append(match)
-        if len(out) >= MAX_PLAN_FILES:
-            break
-    return out[:MAX_PLAN_FILES]
-
-
-def edit_symbols(
-    rel: str, old: Optional[str], hints: Optional[list[dict[str, str]]]
-) -> tuple[list[str], list[tuple[int, int]]]:
-    """Symbols and line ranges a pending edit is predicted to touch, from its
-    old/new string hints against the file's current content."""
-    if not old or not hints or len(old) > symbols.MAX_SOURCE_BYTES:
-        return [], []
-    written = next((h["write"] for h in hints if isinstance(h.get("write"), str)), None)
-    if written is not None:
-        return write_symbols(rel, old, written)
-    ranges: list[tuple[int, int]] = []
-    for hint in hints:
-        ranges.extend(symbols.predict_ranges(old, hint.get("old") or ""))
-    ranges = symbols.merge_ranges(ranges)
-    if not ranges:
-        return [], []
-    return symbols.symbols_for_ranges(rel, old, ranges), ranges
-
-
-def write_symbols(rel: str, old: str, new: str) -> tuple[list[str], list[tuple[int, int]]]:
-    """What a whole-file write is about to change: the definitions whose
-    lines it edits or removes (named in the current file) and the ones it
-    adds (named in the new content). A pure insertion claims no existing
-    definition; its insertion point still goes into the line ranges, which
-    are in the current file's numbering like every other pre-edit
-    prediction."""
-    if len(new) > symbols.MAX_SOURCE_BYTES or old == new:
-        return [], []
-    a, b = symbols.source_lines(old), symbols.source_lines(new)
-    matcher = difflib.SequenceMatcher(None, a, b, autojunk=len(a) + len(b) > 4000)
-    changed_old: list[tuple[int, int]] = []
-    anchors: list[tuple[int, int]] = []
-    added_new: list[tuple[int, int]] = []
-    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
-        if tag == "equal":
-            continue
-        if i2 > i1:  # replace / delete: existing lines change
-            changed_old.append((i1 + 1, i2))
-        else:  # insert: between old lines i1 and i1 + 1
-            line = max(1, min(i1, len(a)) or 1)
-            anchors.append((line, line))
-        if j2 > j1:
-            added_new.append((j1 + 1, j2))
-    names = symbols.symbols_for_ranges(rel, old, symbols.merge_ranges(changed_old))
-    for name in symbols.symbols_for_ranges(rel, new, symbols.merge_ranges(added_new)):
-        if name not in names:
-            names.append(name)
-    ranges = symbols.merge_ranges(changed_old + anchors)
-    return names[: symbols.MAX_SYMBOLS], ranges[:200]
-
-
-def change_symbols(rel: str, old: str, new: str) -> tuple[list[str], list[tuple[int, int]]]:
-    """Symbols and new-file line ranges a finished edit changed."""
-    if max(len(old), len(new)) > symbols.MAX_SOURCE_BYTES:
-        return [], []
-    ranges = symbols.changed_line_ranges(old, new)
-    if not ranges:
-        return [], []
-    return symbols.symbols_for_ranges(rel, new, ranges), ranges[:200]
-
-
-# str(root) -> (repo_id, the git metadata signature it was computed under).
-_repo_ids: dict[str, tuple[str, tuple[int, ...]]] = {}
-
-
-def _identity_signature(root: Path) -> tuple[int, ...]:
-    """mtimes of the git files a repo identity derives from: .git/config
-    (`git remote add origin` after `hivelane up` changes the id) and HEAD's
-    reflog (the first commit gives an origin-less repo its id). A stat or
-    two, cheap enough for the hook path."""
-    git = root / ".git"
-    out: list[int] = []
-    for path in (git / "config", git / "logs" / "HEAD", git):
-        try:
-            out.append(path.stat().st_mtime_ns)
-        except OSError:
-            out.append(0)
-    return tuple(out)
-
-
-def cached_repo_id(root: Optional[Path]) -> Optional[str]:
-    """The cached id for root, "" for no root, or None if not computed yet
-    (or the repo's remote / first commit changed since)."""
-    if root is None:
-        return ""
-    cached = _repo_ids.get(str(root))
-    if cached is None:
-        return None
-    if cached[1] != _identity_signature(root):
-        return None
-    return cached[0]
-
-
-def repo_id_for(root: Optional[Path]) -> str:
-    """compute_repo_id, once per root until its git identity files change.
-
-    The pre_edit hook path cannot afford a git subprocess per call, but a repo
-    that gains an origin under a running daemon (`git init`, `hivelane up`,
-    then `git remote add origin`) must switch to the id its teammates' clones
-    compute, or the relay sees two repos and reports no overlaps.
-    """
-    if root is None:
-        return ""
-    cached = cached_repo_id(root)
-    if cached is not None:
-        return cached
-    signature = _identity_signature(root)
-    # Only a directory that is itself a repo root gets an identity. An explicit
-    # --root that is not one must not inherit an enclosing repo's (a dotfiles
-    # repo in $HOME, say): teammates would then get different ids for the same
-    # project and stop seeing each other's overlaps.
-    repo_id = compute_repo_id(root) if (root / ".git").exists() else ""
-    if len(_repo_ids) > REPO_ROOT_CACHE_SIZE:
-        _repo_ids.clear()
-    _repo_ids[str(root)] = (repo_id, signature)
-    return repo_id
-
-
-# --- display names ---------------------------------------------------------------
-
-_NAME_UNSAFE = re.compile(r"[^A-Za-z0-9 _-]")
-_RELAY_UNSAFE = re.compile(r"[^a-z0-9_-]")
-
-
-def sanitize_name(raw: str) -> str:
-    """A display name built from letters, digits, space, - and _ only.
-
-    Applied to names we derive (git user.name, the OS login), never to one the
-    user chose: those go to the relay as typed, and its verdict is reported.
-    """
-    name = " ".join(_NAME_UNSAFE.sub("", raw or "").split())
-    return name[:NAME_MAX_LENGTH].strip()
-
-
-def relay_user_id(name: str) -> str:
-    """The user_id the relay will know `name` by (server/sanitize.py strips
-    and lowercases), so the daemon can recognise itself in peer lists."""
-    return _RELAY_UNSAFE.sub("", name.strip().lower())
-
-
-def default_name(root: Optional[Path] = None) -> Optional[str]:
-    """Display name for a repo whose config names nobody: git's user.name as
-    seen from the repo (so per-repo identities win), else the OS login."""
-    name = sanitize_name(_git(root or Path.cwd(), "config", "user.name"))
-    if name:
-        return name
-    try:
-        login = getpass.getuser()
-    except Exception:  # noqa: BLE001 - no login name is an ordinary outcome
-        login = ""
-    return sanitize_name(login) or None
-
-
-def _find_git_root(cwd: str) -> Optional[Path]:
-    try:
-        current = Path(cwd).resolve()
-    except (OSError, ValueError):
-        return None
-    for candidate in (current, *current.parents):
-        if (candidate / ".git").exists():
-            return candidate
-    return None
-
-
-def discover_repo(cwd: str) -> Optional[tuple[HivelaneConfig, str]]:
-    """The project or remembered config and display name for an unregistered cwd,
-    or None when nothing there says which room to join.
-
-    Blocking (filesystem walk, TOML parse, maybe `git config`): the daemon
-    runs it in a worker thread.
-    """
-    try:
-        config = load_config(cwd)
-    except ConfigFileError as exc:
-        print(f"hivelane: not coordinating {cwd}: {exc}", file=sys.stderr)
-        return None
-    if not config.room or config.root is None:
-        git_root = _find_git_root(cwd)
-        if git_root is None:
-            return None
-        repo_id = repo_id_for(git_root)
-        remembered = room_of_checkout(git_root, repo_id)
-        if remembered is None:
-            return None
-        rem_room, rem_relay = remembered
-        has_key = config.room_key(rem_room, generic_env=False) is not None
-        try:
-            config = load_config(
-                git_root,
-                root=git_root,
-                room=rem_room,
-                relay=rem_relay,
-                e2e=True if has_key else None,
-            )
-        except ConfigFileError as exc:
-            print(f"hivelane: not coordinating {cwd}: {exc}", file=sys.stderr)
-            return None
-    # A repo the daemon finds on its own may be a fresh clone: its committed
-    # file must not be able to turn off transport security or redaction for
-    # data leaving this machine. `hivelane up` in the repo is the opt-in.
-    optouts = unconfirmed_project_optouts(config)
-    if optouts:
-        print(
-            f"hivelane: not coordinating {config.root}: its .hivelane.toml sets "
-            f"{' and '.join(optouts)}; run `hivelane up` there to accept that",
-            file=sys.stderr,
-        )
-        return None
-    name = config.name or default_name(config.root)
-    if not name:
-        print(
-            f"hivelane: not coordinating {config.root}: no display name "
-            "(set `name` in ~/.hivelane/config.toml or HIVELANE_NAME)",
-            file=sys.stderr,
-        )
-        return None
-    return config, name
-
-
-def find_nested_project(cwd: str) -> Optional[Path]:
-    """The one directory below cwd holding a .hivelane.toml, or None (none
-    found, or several: then which one a cwd-only event means is a guess).
-
-    For agents started a folder above the repo they work in: their cwd is
-    outside it, so walking *up* from the cwd never finds the project.
-    A cwd inside a git repository belongs to that repository, coordinated or
-    not: a project below it (a vendored library, a submodule) is not where
-    its prompts and plans go, so there is no search.
-    Breadth-first, hidden and dependency folders skipped, bounded by
-    NESTED_SEARCH_DEPTH and NESTED_SEARCH_DIRS. Blocking: run in a thread.
-    """
-    try:
-        start = Path(cwd).resolve()
-    except (OSError, ValueError):
-        return None
-    if not cwd or not start.is_dir() or _find_git_root(cwd) is not None:
-        return None
-    found: list[Path] = []
-    frontier = [start]
-    visited = 0
-    for _depth in range(NESTED_SEARCH_DEPTH):
-        nxt: list[Path] = []
-        for directory in frontier:
-            try:
-                entries = list(os.scandir(directory))
-            except OSError:
-                continue
-            for entry in entries:
-                name = entry.name
-                if name.startswith(".") or name.lower() in _NESTED_SKIP:
-                    continue
-                try:
-                    if not entry.is_dir(follow_symlinks=False):
-                        continue
-                except OSError:
-                    continue
-                visited += 1
-                if visited > NESTED_SEARCH_DIRS:
-                    return found[0] if len(found) == 1 else None
-                child = Path(entry.path)
-                if (child / PROJECT_FILE).is_file():
-                    found.append(child)
-                    if len(found) > 1:
-                        return None
-                    continue  # a project's own subfolders are its business
-                nxt.append(child)
-        frontier = nxt
-    return found[0] if len(found) == 1 else None
 
 
 def _existing_dir(path: Path) -> Optional[Path]:
@@ -816,49 +318,6 @@ def fresh_alert(alert: Optional[dict[str, Any]], now: float) -> Optional[dict[st
     if not alert or now - float(alert.get("at", 0)) > ALERT_FRESH_SECONDS:
         return None
     return alert
-
-
-def lane_suffix(
-    agent: str, subagent_id: Optional[str], subagent_type: Optional[str], worktree: str = ""
-) -> str:
-    """The part after the person's name in a lane's relay name: the agent for
-    a main session (`cursor`), the worktree for a main session in a linked
-    git worktree (`ghost-merge`), type plus a short id for a subagent
-    (`explore-3f2a`)."""
-    if not subagent_id and worktree:
-        tag = _RELAY_UNSAFE.sub("", worktree.lower())[:12].strip("-_")
-        if tag:
-            return tag
-    if subagent_id:
-        # Cut, then trimmed: "general-purpose"[:8] is "general-", and its
-        # dash would double up with the separator below.
-        kind = _RELAY_UNSAFE.sub("", (subagent_type or "").lower())[:8].strip("-_") or "sub"
-        tag = _RELAY_UNSAFE.sub("", subagent_id.lower().replace("agent-", "").replace("agent_", ""))
-        return f"{kind}-{(tag or '0')[-4:]}"
-    return _LANE_SHORT_NAMES.get(agent, _RELAY_UNSAFE.sub("", agent.lower())[:10] or "agent")
-
-
-def linked_worktree(root: Optional[Path]) -> str:
-    """The directory name of root when it is a linked git worktree (its .git
-    is a file pointing into the main repository), else "". A main checkout
-    and a path outside git are both "".
-
-    Display only: a worktree's edits are already judged per branch by the
-    relay (different branches warn of a merge conflict instead of blocking)."""
-    if root is None:
-        return ""
-    try:
-        return root.name if (root / ".git").is_file() else ""
-    except OSError:
-        return ""
-
-
-def lane_name(base: str, suffix: str) -> str:
-    """`base-suffix` within the relay's name limit, the base cut to fit."""
-    base = relay_user_id(base) or "agent"
-    suffix = suffix[: NAME_MAX_LENGTH - 2]
-    room = max(1, NAME_MAX_LENGTH - len(suffix) - 1)
-    return f"{base[:room].rstrip('-_') or base[:1]}-{suffix}"
 
 
 # --- ignore globs ----------------------------------------------------------------
@@ -2144,7 +1603,7 @@ class RoomConnection:
         # big file never stalls the loop every other hook and the relay
         # keepalive share. Content past the caps goes out path-only.
         work = functools.partial(
-            _post_edit_work,
+            post_edit_work,
             rel,
             old,
             new,
