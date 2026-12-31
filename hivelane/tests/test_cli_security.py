@@ -12,7 +12,7 @@ import tomllib
 
 import pytest
 
-from hivelane import cli
+from hivelane import cli, room_config
 from hivelane import config as cfg
 from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
 
@@ -102,7 +102,7 @@ def test_secrets_in_the_project_file_are_refused(machine: Machine, capsys: pytes
 def test_first_e2e_up_generates_the_key_and_shows_it_once(
     machine: Machine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(cli, "repo_id_for_root", lambda root: "repo-e2e-1")
+    monkeypatch.setattr(room_config, "repo_id_for_root", lambda root: "repo-e2e-1")
     assert cli.main(["up", "--e2e"]) == 0
     out = capsys.readouterr().out
     key = personal(machine)["room_keys"]["K7Q2XM"]

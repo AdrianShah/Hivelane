@@ -15,7 +15,7 @@ from __future__ import annotations
 import os
 import sys
 
-from hivelane import cli_common, hook_fast
+from hivelane import cli_common, hook_fast, relay_rooms, room_config
 from hivelane.cli_common import (
     CommandFailed,
     ConfigError,
@@ -30,6 +30,7 @@ from hivelane.cli_common import (
 
 # Still looked up on this module by hivelane.mcp_server.
 from hivelane.cli_common import find_git_root as find_git_root
+from hivelane.display_name import normalize_name, resolve_name
 from hivelane.hook_fast import DEFAULT_PORT
 
 # Dashboard links live in links.py, so the desktop bee can build them without
@@ -42,6 +43,28 @@ from hivelane.links import (
     parse_invite_link,
     room_url,
     share_link,
+)
+from hivelane.relay_rooms import (
+    bind_room_repo,
+    create_room_with_owner,
+    fetch_invite_secret,
+    http_origin,
+    lookup_room_by_repo,
+    owned_room_gone,
+)
+
+# room_argument is for hivelane.mcp_server too.
+from hivelane.room_args import check_transport, normalize_relay, normalize_room, room_and_link
+from hivelane.room_args import room_argument as room_argument
+from hivelane.room_config import (
+    current_invite_secret,
+    effective_e2e,
+    ensure_room_key,
+    project_file_values,
+    repo_lookup_key_for,
+    resolve_repo_room,
+    save_secret,
+    warn_weak_key,
 )
 
 # Type checkers treat any name TYPE_CHECKING as True.
@@ -56,8 +79,6 @@ if TYPE_CHECKING:
 STATUS_TIMEOUT = 2.0
 # `status --line` runs on every prompt: give up quickly.
 LINE_STATUS_TIMEOUT = 0.5
-# Relay HTTP calls (room creation, doctor's probes).
-HTTP_TIMEOUT = 10.0
 DOCTOR_HTTP_TIMEOUT = 5.0
 # How long `hivelane up` waits for the repo to report connected (or fatal).
 CONNECT_WAIT = 5.0
@@ -69,79 +90,8 @@ MAX_CLOCK_SKEW = 5.0
 WAIT_TIMEOUT = 90.0
 WAIT_SLICE = 5.0
 
-# Mirrors server/sanitize.py, which is authoritative: a display name the relay
-# keeps is lowercase [a-z0-9_-], 1..MAX_LENGTH long, with no blocked substring.
-NAME_MAX_LENGTH = 20
-NAME_BLOCKLIST = (
-    "admin",
-    "root",
-    "system",
-    "moderator",
-    "fuck",
-    "shit",
-    "bitch",
-    "cunt",
-    "nigg",
-    "rape",
-)
-
 
 # --- small resolvers ---------------------------------------------------------
-
-
-def normalize_room(raw: str) -> str:
-    import re
-
-    code = raw.strip().upper()
-    if not re.fullmatch(r"[A-Z0-9_-]{1,64}", code):
-        raise ConfigError(f"{raw!r} is not a room code (letters and digits, e.g. K7Q2XM)")
-    return code
-
-
-def normalize_relay(raw: str) -> str:
-    """A relay WebSocket base from what a person is likely to paste: ws(s)://
-    or http(s)://, with or without the /ws path."""
-    from urllib.parse import urlsplit, urlunsplit
-
-    from hivelane.config import ConfigFileError, _check_relay
-
-    text = raw.strip()
-    bad = ConfigError(f"--relay {raw!r} is not a relay URL; use one like wss://relay.example.com/ws")
-    try:
-        parts = urlsplit(text)
-    except ValueError:
-        raise bad from None
-    scheme = {"ws": "ws", "wss": "wss", "http": "ws", "https": "wss"}.get(parts.scheme.lower())
-    if "://" not in text or scheme is None or not parts.netloc:
-        raise bad
-    path = parts.path.rstrip("/") or "/ws"
-    relay = urlunsplit((scheme, parts.netloc, path, "", ""))
-    # Printed into share lines teammates paste into a shell: plain characters only.
-    try:
-        return _check_relay(relay, "--relay")
-    except ConfigFileError as exc:
-        raise ConfigError(str(exc)) from None
-
-
-def http_origin(relay: str) -> str:
-    """`ws://host:8000/ws` -> `http://host:8000`: where the relay's HTTP API lives."""
-    base = relay.strip().rstrip("/")
-    if base.endswith("/ws"):
-        base = base[: -len("/ws")]
-    if base.startswith("wss://"):
-        return "https://" + base[len("wss://") :]
-    if base.startswith("ws://"):
-        return "http://" + base[len("ws://") :]
-    return base
-
-
-def check_transport(relay: str, insecure: bool) -> None:
-    """Refuse a plaintext relay on another machine unless explicitly allowed."""
-    from hivelane.config import transport_problem
-
-    problem = transport_problem(relay, insecure)
-    if problem:
-        raise ConfigError(problem)
 
 
 def share_command(room: str, relay: str) -> str:
@@ -168,331 +118,6 @@ def same_path(a: Any, b: Any) -> bool:
             return os.path.normcase(str(value))
 
     return norm(a) == norm(b)
-
-
-# --- display names -------------------------------------------------------------
-
-
-def normalize_name(raw: str) -> str:
-    """`raw` rewritten into the form the relay keeps: ASCII-folded, lowercase,
-    whitespace runs as `-`, anything outside [a-z0-9_-] dropped."""
-    import re
-    import unicodedata
-
-    text = unicodedata.normalize("NFKD", raw).encode("ascii", "ignore").decode("ascii")
-    text = re.sub(r"\s+", "-", text.strip().lower())
-    text = re.sub(r"[^a-z0-9_-]", "", text)
-    return re.sub(r"-{2,}", "-", text).strip("-_")
-
-
-def name_problem(name: str) -> Optional[str]:
-    if not name:
-        return "it has no letters or digits"
-    if len(name) > NAME_MAX_LENGTH:
-        return f"it is longer than {NAME_MAX_LENGTH} characters"
-    if any(blocked in name for blocked in NAME_BLOCKLIST):
-        return "the relay does not allow it"
-    return None
-
-
-def git_user_name(root: Path) -> Optional[str]:
-    import subprocess
-
-    try:
-        result = subprocess.run(
-            ["git", "config", "user.name"],
-            cwd=str(root),
-            capture_output=True,
-            text=True,
-            timeout=3,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if result.returncode != 0:
-        return None
-    return result.stdout.strip() or None
-
-
-def os_user_name() -> Optional[str]:
-    import getpass
-
-    try:
-        return getpass.getuser() or None
-    except Exception:  # getpass raises OSError, KeyError or ImportError by platform
-        return None
-
-
-def resolve_name(explicit: Optional[str], configured: Optional[str], root: Path) -> tuple[str, str]:
-    """(display name, where it came from): --name > configured name (personal
-    file, HIVELANE_NAME, project file) > git user.name > OS user name."""
-    for raw, source in ((explicit, "--name"), (configured, "configured name")):
-        if raw is None or not raw.strip():
-            continue
-        name = normalize_name(raw)
-        problem = name_problem(name)
-        if problem:
-            raise ConfigError(
-                f"{source} {raw!r} can't be used as a display name: {problem}. "
-                f"Use 1-{NAME_MAX_LENGTH} letters, digits, '-' or '_'."
-            )
-        return name, source
-    for raw, source in ((git_user_name(root), "git user.name"), (os_user_name(), "OS user name")):
-        if not raw:
-            continue
-        name = normalize_name(raw)[:NAME_MAX_LENGTH].strip("-_")
-        if name_problem(name) is None:
-            return name, source
-    raise ConfigError(
-        f"could not work out a display name; pass --name NAME (1-{NAME_MAX_LENGTH} "
-        "letters, digits, '-' or '_')"
-    )
-
-
-# --- the relay's HTTP API ------------------------------------------------------
-
-
-def http_client(timeout: float = HTTP_TIMEOUT) -> Any:
-    import httpx
-
-    return httpx.Client(timeout=timeout, follow_redirects=True)
-
-
-def _retry_hint(raw: Optional[str]) -> str:
-    try:
-        seconds = int(raw or "")
-    except ValueError:
-        return "Try again later"
-    if seconds >= 120:
-        return f"Try again in about {round(seconds / 60)} minutes"
-    return f"Try again in {seconds} seconds"
-
-
-def looks_like_link(raw: str) -> bool:
-    """True for a pasted invite link rather than a bare room code."""
-    return any(mark in raw for mark in ("://", "/", "#", "?"))
-
-
-def room_and_link(raw: str) -> tuple[str, Any]:
-    """(room code, parsed InviteTarget or None) from `--room`, which takes a
-    room code or a full invite link (whose #invite= secret lets this machine
-    in without an owner's approval)."""
-    if not looks_like_link(raw):
-        return normalize_room(raw), None
-    try:
-        target = parse_invite_link(raw)
-    except ValueError as exc:
-        raise ConfigError(str(exc)) from None
-    return normalize_room(target.room), target
-
-
-def save_secret(table: str, room: str, value: Optional[str], relay: Optional[str] = None) -> Path:
-    """A per-room secret into the personal config (never .hivelane.toml),
-    bound to the relay that issued it (see config.set_personal_secret)."""
-    from hivelane import config as cfg
-
-    try:
-        return cfg.set_personal_secret(table, room, value, relay)
-    except cfg.ConfigFileError as exc:
-        raise ConfigError(str(exc)) from None
-
-
-def fetch_invite_secret(
-    relay: str, room: str, owner_token: str, *, rotate: bool = False
-) -> Optional[str]:
-    """The room's invite secret from the relay, for its owner (GET
-    /rooms/<code>/invite), or a fresh one (POST .../invite/rotate). Reading
-    is best-effort (None when the relay cannot say); rotating raises."""
-    import httpx
-
-    origin = http_origin(relay)
-    url = f"{origin}/rooms/{room}/invite" + ("/rotate" if rotate else "")
-    headers = {"X-Hivelane-Owner-Token": owner_token}
-    try:
-        with http_client(timeout=HTTP_TIMEOUT if rotate else 3.0) as client:
-            response = client.post(url, headers=headers) if rotate else client.get(url, headers=headers)
-    except httpx.HTTPError as exc:
-        if not rotate:
-            return None
-        raise ConfigError(f"cannot reach the relay at {origin} ({exc.__class__.__name__}: {exc})") from None
-    if response.status_code != 200:
-        if not rotate:
-            return None
-        if response.status_code == 404:
-            raise ConfigError(
-                f"the relay does not know room {room} with this machine's owner token "
-                "(the room expired, or another machine owns it)"
-            )
-        raise ConfigError(f"the relay at {origin} refused to rotate the invite link (HTTP {response.status_code})")
-    try:
-        secret = response.json().get("invite_secret")
-    except (ValueError, AttributeError):
-        return None
-    return secret if isinstance(secret, str) and secret else None
-
-
-def current_invite_secret(config: HivelaneConfig, relay: str, room: str) -> Optional[str]:
-    """The invite secret to put in this room's share link: the relay's
-    current one when this machine owns the room (a rotation from the
-    dashboard shows up here), else the one saved from a link. A fresher one
-    from the relay is saved over the old. Only secrets that relay issued
-    are used: an owner token is never sent to another relay."""
-    saved = config.invite_secret(room, relay=relay)
-    owner = config.owner_token(room, relay=relay)
-    if owner:
-        fetched = fetch_invite_secret(relay, room, owner)
-        if fetched and fetched != saved:
-            save_secret("invite_secrets", room, fetched, relay)
-            return fetched
-    return saved
-
-
-def repo_lookup_key_for(root: Path) -> tuple[str, Optional[str]]:
-    """(repo_id, hashed relay lookup key) for `root`, or ("", None) outside git/remotes."""
-    from hivelane import gitinfo
-
-    repo_id = repo_id_for_root(root)
-    if not repo_id:
-        return "", None
-    return repo_id, gitinfo.repo_lookup_key(repo_id)
-
-
-def lookup_room_by_repo(relay: str, repo_key: str) -> Optional[str]:
-    """Ask the relay whether a room is already bound to `repo_key`."""
-    import httpx
-
-    origin = http_origin(relay)
-    url = f"{origin}/rooms/by-repo/{repo_key}"
-    try:
-        with http_client() as client:
-            response = client.get(url)
-    except httpx.TimeoutException:
-        raise ConfigError(
-            f"the relay at {origin} did not answer within {HTTP_TIMEOUT:.0f}s. "
-            "Check your network, or point at another relay with --relay URL."
-        ) from None
-    except httpx.HTTPError as exc:
-        raise ConfigError(
-            f"cannot reach the relay at {origin} ({exc.__class__.__name__}: {exc}). "
-            "Is it running? Point at another one with --relay URL, or join an "
-            "existing room with --room CODE."
-        ) from None
-    if response.status_code in (404, 405, 501):
-        return None
-    if response.status_code == 429:
-        raise ConfigError(
-            "the relay is rate-limiting repository lookups from your address. "
-            f"{_retry_hint(response.headers.get('Retry-After'))}, or pass "
-            "`hivelane up --room CODE`."
-        )
-    if response.status_code >= 400:
-        raise ConfigError(
-            f"the relay at {origin} refused repository lookup (HTTP {response.status_code})"
-        )
-    try:
-        body = response.json()
-        room = body["room_id"]
-    except (ValueError, KeyError, TypeError):
-        raise ConfigError(f"unexpected answer from {url}: no room_id in the response") from None
-    if not isinstance(room, str) or not room.strip():
-        raise ConfigError(f"unexpected answer from {url}: room_id is not a string")
-    return normalize_room(room)
-
-
-def bind_room_repo(relay: str, room: str, owner_token: str, repo_key: str) -> bool:
-    """Tell the relay which repo a room we own belongs to, so a teammate who
-    clones it and runs `hivelane up` is pointed at this room instead of
-    getting one of their own. Best-effort: the invite link works regardless."""
-    import httpx
-
-    try:
-        with http_client(timeout=3.0) as client:
-            response = client.post(
-                f"{http_origin(relay)}/rooms/{room}/repo",
-                json={"repo_key": repo_key},
-                headers={"X-Hivelane-Owner-Token": owner_token},
-            )
-    except (httpx.HTTPError, ConfigError):
-        return False
-    return response.status_code == 200
-
-
-def owned_room_gone(relay: str, room: str, owner_token: str) -> bool:
-    """Whether the relay says a room we own no longer exists (GET
-    /rooms/<code>). Only its explicit `"alive": false` counts: a relay that is
-    unreachable, asleep, throttling or too old to know must not cost anyone a
-    room that is fine."""
-    import httpx
-
-    try:
-        with http_client(timeout=3.0) as client:
-            response = client.get(
-                f"{http_origin(relay)}/rooms/{room}", headers={"X-Hivelane-Owner-Token": owner_token}
-            )
-        body = response.json()
-    except (httpx.HTTPError, ValueError, ConfigError):
-        return False
-    return response.status_code == 404 and isinstance(body, dict) and body.get("alive") is False
-
-
-def create_room_with_owner(
-    relay: str, *, repo_key: Optional[str] = None
-) -> tuple[str, Optional[str], Optional[str]]:
-    """(room code, owner token or None, invite secret or None) from POST
-    /rooms. The token makes whoever holds it the room's owner (join
-    approvals); the invite secret goes in the share link and lets whoever
-    opens it in without approval. A relay that predates either sends none."""
-    import httpx
-
-    origin = http_origin(relay)
-    url = f"{origin}/rooms"
-    post_kwargs: dict[str, Any] = {"json": {"repo_key": repo_key}} if repo_key else {}
-    try:
-        with http_client() as client:
-            response = client.post(url, **post_kwargs)
-    except httpx.TimeoutException:
-        raise ConfigError(
-            f"the relay at {origin} did not answer within {HTTP_TIMEOUT:.0f}s. "
-            "Check your network, or point at another relay with --relay URL."
-        ) from None
-    except httpx.HTTPError as exc:
-        raise ConfigError(
-            f"cannot reach the relay at {origin} ({exc.__class__.__name__}: {exc}). "
-            "Is it running? Point at another one with --relay URL, or join an "
-            "existing room with --room CODE."
-        ) from None
-    if response.status_code == 429:
-        raise ConfigError(
-            "the relay is rate-limiting room creation from your address. "
-            f"{_retry_hint(response.headers.get('Retry-After'))}, or join a "
-            "teammate's room with `hivelane up --room CODE`."
-        )
-    if response.status_code == 409:
-        raise ConfigError(
-            "this repository already has a room on the relay; re-run `hivelane up` "
-            "to find and join it, or pass `--no-repo-lookup` for a separate room."
-        )
-    if response.status_code == 503:
-        raise ConfigError(
-            f"the relay at {origin} is full and cannot create rooms right now. "
-            "Try again later, join an existing room with --room CODE, or run "
-            "your own relay and pass --relay URL."
-        )
-    if response.status_code >= 400:
-        raise ConfigError(f"the relay at {origin} refused to create a room (HTTP {response.status_code})")
-    try:
-        body = response.json()
-        room = body["room_id"]
-    except (ValueError, KeyError, TypeError):
-        raise ConfigError(f"unexpected answer from {url}: no room_id in the response") from None
-    if not isinstance(room, str):
-        raise ConfigError(f"unexpected answer from {url}: room_id is not a string")
-    owner = body.get("owner_token") if isinstance(body, dict) else None
-    invite = body.get("invite_secret") if isinstance(body, dict) else None
-    return (
-        normalize_room(room),
-        owner if isinstance(owner, str) and owner else None,
-        invite if isinstance(invite, str) and invite else None,
-    )
 
 
 # --- daemon status helpers -------------------------------------------------------
@@ -1031,60 +656,6 @@ def offer_status_line(root: Path, *, choice: Optional[bool]) -> None:
     say(f"  {mark('ok')} Claude Code status line: shows Hivelane ({where})")
 
 
-def project_file_values(root: Path) -> dict[str, Any]:
-    """The raw contents of `<root>/.hivelane.toml` ({} when absent)."""
-    import tomllib
-
-    from hivelane.config import PROJECT_FILE
-
-    path = root / PROJECT_FILE
-    if not path.is_file():
-        return {}
-    try:
-        return tomllib.loads(path.read_bytes().decode("utf-8-sig"))
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
-        raise ConfigError(f"{path} is not valid TOML ({exc})") from None
-
-
-def repo_id_for_root(root: Optional[Path]) -> str:
-    """Compute the git-derived repo_id for `root` (or "" outside git / no identity)."""
-    if root is None or not (root / ".git").exists():
-        return ""
-    from hivelane import gitinfo
-
-    return gitinfo.compute_repo_id(root)
-
-
-def _resolve_repo_room(
-    root: Optional[Path], config: HivelaneConfig
-) -> tuple[Optional[str], str]:
-    """(canonical room or None, relay) from `.hivelane.toml`, else remembered on this machine."""
-    from hivelane import config as cfg
-
-    if config.room:
-        return cfg.canonical_room(config.room), config.relay
-    if root is not None:
-        remembered = cfg.room_of_checkout(root, repo_id_for_root(root))
-        if remembered is not None:
-            return remembered
-    return None, config.relay
-
-
-def _effective_e2e(
-    config: HivelaneConfig,
-    room: str,
-    project_vals: dict[str, Any],
-    *,
-    explicit_e2e: bool = False,
-) -> bool:
-    """Whether `room` uses end-to-end encryption on this connection."""
-    if explicit_e2e or config.e2e:
-        return True
-    if "e2e" in project_vals:
-        return bool(project_vals["e2e"])
-    return config.room_key(room, generic_env=False) is not None
-
-
 def _connect_and_finish(
     args: argparse.Namespace,
     root: Path,
@@ -1129,23 +700,6 @@ def _connect_and_finish(
     )
     print_summary(config, name_source, share=room_exists)
     return 0
-
-
-def room_argument(raw: Optional[str]) -> tuple[Optional[str], Optional[str], Optional[str]]:
-    """(room, relay, e2e key) from `--room`, which takes a bare code or a
-    whole share link: the dashboard and `hivelane up` hand people a link, and
-    an agent told to run `hivelane up --room <link>` should not have to pick
-    the code out of it. relay and key are None for a bare code."""
-    if not raw:
-        return None, None, None
-    text = raw.strip()
-    if "/" not in text and "?" not in text and "#" not in text:
-        return normalize_room(text), None, None
-    try:
-        target = parse_invite_link(text)
-    except ValueError as exc:
-        raise ConfigError(f"--room {raw!r} is not a room code or a share link: {exc}") from None
-    return normalize_room(target.room), target.relay, target.key
 
 
 def cmd_up(args: argparse.Namespace) -> int:
@@ -1212,7 +766,7 @@ def cmd_up(args: argparse.Namespace) -> int:
                 "was in it for a while"
             )
             replaced = existing
-            replaced_e2e = _effective_e2e(config, existing, on_file)
+            replaced_e2e = effective_e2e(config, existing, on_file)
             effective_relay = room_relay
             existing_file = remembered = None
     if room_flag is not None:
@@ -1334,7 +888,7 @@ def cmd_up(args: argparse.Namespace) -> int:
         # An owner's share link carries the relay's current invite secret
         # (it may have been rotated from the dashboard since).
         current_invite_secret(config, effective_relay, room)
-    e2e_active = _effective_e2e(config, room, on_file, explicit_e2e=e2e_flag or bool(link_key) or replaced_e2e)
+    e2e_active = effective_e2e(config, room, on_file, explicit_e2e=e2e_flag or bool(link_key) or replaced_e2e)
     try:
         config = cfg.load_config(
             root,
@@ -1421,7 +975,7 @@ def cmd_invite(args: argparse.Namespace) -> int:
         relay = config.relay
     else:
         try:
-            room, relay = _resolve_repo_room(start, config)
+            room, relay = resolve_repo_room(start, config)
         except cfg.ConfigFileError as exc:
             raise ConfigError(str(exc)) from None
         if relay_flag is not None:
@@ -1431,7 +985,7 @@ def cmd_invite(args: argparse.Namespace) -> int:
         raise ConfigError("no room configured here; run `hivelane up` first (or pass --room CODE)")
 
     on_file = project_file_values(start) if start is not None else {}
-    e2e_active = _effective_e2e(config, room, on_file)
+    e2e_active = effective_e2e(config, room, on_file)
     key = None if args.no_key else config.room_key(room)
     if e2e_active and key is None and not args.no_key:
         say(
@@ -1558,7 +1112,7 @@ def cmd_join(args: argparse.Namespace) -> int:
             raise ConfigError(str(exc)) from None
         say(f"  {mark('ok')} saved name {name} to {path} (used in every repo)")
 
-    e2e_active = _effective_e2e(config, room, on_file, explicit_e2e=bool(target.key))
+    e2e_active = effective_e2e(config, room, on_file, explicit_e2e=bool(target.key))
     try:
         config = cfg.load_config(
             root,
@@ -1573,7 +1127,7 @@ def cmd_join(args: argparse.Namespace) -> int:
     if config.e2e:
         ensure_room_key(config, room, may_generate=False)
 
-    repo_id = repo_id_for_root(root)
+    repo_id = room_config.repo_id_for_root(root)
     try:
         cfg.remember_checkout(root, repo_id, room, config.relay)
     except cfg.ConfigFileError as exc:
@@ -1595,71 +1149,6 @@ def cmd_bee(args: argparse.Namespace) -> int:
         return 0
     say(f"hivelane: desktop bee {bee.describe()}")
     return 0
-
-
-def warn_weak_key(passphrase: str, what: str) -> None:
-    """Say so when a room key is guessable: the relay holds ciphertext it can
-    test guesses against offline, so a human passphrase protects little."""
-    from hivelane import crypto
-
-    problem = getattr(crypto, "passphrase_problem", None)
-    reason = problem(passphrase) if problem is not None else None
-    if reason:
-        say(
-            f"hivelane: warning: {what} is weak ({reason}); a generated key "
-            "(`hivelane up --e2e` in a new room) is far safer",
-            err=True,
-        )
-
-
-def ensure_room_key(config: HivelaneConfig, room: str, *, may_generate: bool = True) -> bool:
-    """An e2e room needs its passphrase on this machine: use the configured
-    one, or (first teammate in, may_generate) generate one, store it in the
-    personal config and show it once, to be handed to teammates out of band.
-    Joining an existing e2e room without its key is an error naming
-    `hivelane key set`. True when a key was generated (the caller's config
-    predates it)."""
-    from hivelane import config as cfg
-    from hivelane import crypto
-
-    if not crypto.available():
-        raise ConfigError(
-            f"{cfg.PROJECT_FILE} turns on end-to-end encryption (e2e = true), which needs "
-            f"the e2e extra: {crypto.INSTALL_HINT}"
-        )
-    source = config.room_key_source(room)
-    if source is not None and not (may_generate and source == cfg.ROOM_KEY_ENV):
-        say(f"  {mark('ok')} end-to-end encrypted room (key from {source})")
-        if source.startswith(cfg.ROOM_KEY_ENV):
-            warn_weak_key(config.room_key(room) or "", source)
-        return False
-    if not may_generate:
-        raise ConfigError(
-            f"room {room} is end-to-end encrypted (e2e = true in {cfg.PROJECT_FILE}) and this "
-            f"machine has no key for it. Ask a teammate for the room key (`hivelane key show {room}` "
-            f"on their machine), run `hivelane key set {room}` and paste it, then `hivelane up` again"
-        )
-    if source == cfg.ROOM_KEY_ENV:
-        # HIVELANE_ROOM_KEY belongs to some other room; it must not quietly
-        # become the key of a brand-new one.
-        raise ConfigError(
-            f"{cfg.ROOM_KEY_ENV} is set, and would become the key of the new e2e room {room}. "
-            f"Unset it (or set {cfg.room_key_env_name(room)} instead) and run `hivelane up` again"
-        )
-    passphrase = crypto.generate_passphrase()
-    try:
-        path = cfg.set_personal_secret("room_keys", room, passphrase)
-    except cfg.ConfigFileError as exc:
-        raise ConfigError(str(exc)) from None
-    say(f"  {mark('ok')} end-to-end encrypted room: generated its key and saved it to {path}")
-    say()
-    say(f"  ROOM KEY   {passphrase}")
-    say("  This is the only time it is shown here (`hivelane key show` prints it again).")
-    say("  Send it to each teammate over a separate channel from the room code (a password")
-    say(f"  manager, a DM): they run `hivelane key set {room}` and paste it. The relay never sees it.")
-    say("  Dashboard viewers open the room link with #k=<key> appended, or paste the key when asked.")
-    say()
-    return True
 
 
 def print_summary(config: HivelaneConfig, name_source: str, *, share: bool = True) -> None:
@@ -1775,7 +1264,7 @@ def cmd_leave(args: argparse.Namespace) -> int:
         say(f"hivelane: no daemon running on port {port}; nothing to disconnect")
 
     if args.forget:
-        repo_id = repo_id_for_root(root)
+        repo_id = room_config.repo_id_for_root(root)
         try:
             forgot_personal = cfg.forget_checkout(root, repo_id)
         except cfg.ConfigFileError as exc:
@@ -1819,7 +1308,7 @@ def cmd_open(args: argparse.Namespace) -> int:
         start = None
     try:
         config = cfg.load_config(start)
-        room, relay = _resolve_repo_room(start, config)
+        room, relay = resolve_repo_room(start, config)
     except cfg.ConfigFileError as exc:
         raise ConfigError(str(exc)) from None
     if not room:
@@ -2144,7 +1633,7 @@ def _relay_checks(relay: str) -> list[Check]:
     checks: list[Check] = []
     relay_fix = "start the relay, or fix the relay URL (--relay, .hivelane.toml, HIVELANE_RELAY)"
     try:
-        with http_client(DOCTOR_HTTP_TIMEOUT) as client:
+        with relay_rooms.http_client(DOCTOR_HTTP_TIMEOUT) as client:
             sent = time.time()
             health = client.get(f"{origin}/health")
             received = time.time()
@@ -2240,7 +1729,7 @@ def run_doctor_checks(root_arg: Optional[str], port: int) -> list[Check]:
     if project is None:
         if root is not None:
             try:
-                remembered = cfg.room_of_checkout(root, repo_id_for_root(root))
+                remembered = cfg.room_of_checkout(root, room_config.repo_id_for_root(root))
             except cfg.ConfigFileError as exc:
                 checks.append(Check(f"{cfg.PROJECT_FILE} valid", "fail", str(exc), f"fix {cfg.personal_config_path()}, then run `hivelane up`"))
                 remembered = None
@@ -2727,7 +2216,7 @@ def _room_for(args: argparse.Namespace) -> str:
     except ConfigError:
         start = None
     config = cfg.load_config(start)
-    room, _ = _resolve_repo_room(start, config)
+    room, _ = resolve_repo_room(start, config)
     if not room:
         raise ConfigError("no room given and none configured here; pass the room code")
     return normalize_room(room)

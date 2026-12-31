@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from hivelane import cli
+from hivelane import cli, room_args
 from hivelane import config as cfg
 
 UNSAFE = [
@@ -54,7 +54,7 @@ def test_relay_env_rejects_unsafe_relay(tmp_path: Path, monkeypatch: pytest.Monk
 )
 def test_normalize_relay_rejects_shell_characters(raw: str) -> None:
     with pytest.raises(cli.ConfigError):
-        cli.normalize_relay(raw)
+        room_args.normalize_relay(raw)
 
 
 @pytest.mark.parametrize(
@@ -67,7 +67,7 @@ def test_normalize_relay_rejects_shell_characters(raw: str) -> None:
     ],
 )
 def test_normalize_relay_keeps_plain_relays(raw: str, expected: str) -> None:
-    assert cli.normalize_relay(raw) == expected
+    assert room_args.normalize_relay(raw) == expected
 
 
 def test_share_command_quotes_every_value() -> None:
