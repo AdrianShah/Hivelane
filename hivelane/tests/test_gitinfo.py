@@ -18,7 +18,10 @@ pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git not ins
 def git(root: Path, *args: str) -> str:
     env = {
         **os.environ,
-        "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@x",
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@x",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@x",
     }
     return subprocess.run(
         ["git", "-C", str(root), *args], check=True, capture_output=True, text=True, env=env

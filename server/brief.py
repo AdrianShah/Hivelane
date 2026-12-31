@@ -262,9 +262,7 @@ async def _run(room: Any, socket: "WebSocket", message: BriefRequest, who: str, 
 # --- operations -------------------------------------------------------------------
 
 
-def _publish(
-    room: Any, socket: "WebSocket", user_id: str, message: BriefRequest, now: float
-) -> list[Task]:
+def _publish(room: Any, socket: "WebSocket", user_id: str, message: BriefRequest, now: float) -> list[Task]:
     board: BriefBoard = room.brief
     current = board.current
     offered = message.brief
@@ -296,9 +294,7 @@ def _publish(
         created_bound=bound,
     )
     board.last_rev = rev
-    board.current = _brief_from(
-        offered, rev=rev, repo_id=repo_id, author=user_id, author_bound=bound, updated_at=now
-    )
+    board.current = _brief_from(offered, rev=rev, repo_id=repo_id, author=user_id, author_bound=bound, updated_at=now)
     return removed + added
 
 
@@ -325,9 +321,7 @@ def _switch(room: Any, message: BriefRequest, now: float) -> list[Task]:
     return room.tasks.start_plan(now)
 
 
-def _clear(
-    room: Any, socket: "WebSocket", user_id: str, message: BriefRequest, now: float
-) -> list[Task]:
+def _clear(room: Any, socket: "WebSocket", user_id: str, message: BriefRequest, now: float) -> list[Task]:
     current = room.brief.current
     if current is None:
         raise BriefError("none")
@@ -379,9 +373,7 @@ def _restore(room: Any, user_id: str, message: BriefRequest, now: float) -> list
 # --- checks -----------------------------------------------------------------------
 
 
-def _check_may_replace(
-    room: Any, socket: "WebSocket", user_id: str, current: Optional[Brief]
-) -> None:
+def _check_may_replace(room: Any, socket: "WebSocket", user_id: str, current: Optional[Brief]) -> None:
     """Refuse to take a started brief away from an author who is here."""
     if current is None or not current.started_at or room.is_owner(socket):
         return

@@ -64,7 +64,9 @@ def register(sub: Any, port_help: str, run: Callable[[argparse.Namespace], int])
     actions = landing.add_subparsers(dest="landing_command", metavar="COMMAND")
     actions.add_parser("status", parents=[common], help="what each finished task waits for (the default)")
     mark = actions.add_parser(
-        "mark", parents=[common], help="say by hand that a task landed (when GitHub cannot be reached)",
+        "mark",
+        parents=[common],
+        help="say by hand that a task landed (when GitHub cannot be reached)",
     )
     mark.add_argument("task_id", metavar="ID")
     mark.add_argument("--undo", action="store_true", help="take it back: the task has not landed")
@@ -123,7 +125,11 @@ def cmd_landing(
         return 0
     if marking:
         tid = (reply.get("task") or {}).get("task_id") or task_id.upper()
-        said = "has not landed; tasks after it wait again" if args.undo else "is marked as landed; tasks after it can start"
+        said = (
+            "has not landed; tasks after it wait again"
+            if args.undo
+            else "is marked as landed; tasks after it can start"
+        )
         say(_printable(f"hivelane: {tid} {said}"))
         return 0
     say("\n".join(render(reply)))

@@ -103,9 +103,7 @@ def _keystream(owner_token: str, nonce: bytes, size: int) -> bytes:
     out = b""
     counter = 0
     while len(out) < size:
-        out += hashlib.sha256(
-            _WRAP_CONTEXT + nonce + counter.to_bytes(4, "big") + owner_token.encode("utf-8")
-        ).digest()
+        out += hashlib.sha256(_WRAP_CONTEXT + nonce + counter.to_bytes(4, "big") + owner_token.encode("utf-8")).digest()
         counter += 1
     return out[:size]
 
@@ -341,9 +339,7 @@ class AccessControl:
                 found = member_id
         return found
 
-    def remember_member(
-        self, name: str, kind: str = "member", now: Optional[float] = None
-    ) -> tuple[str, str]:
+    def remember_member(self, name: str, kind: str = "member", now: Optional[float] = None) -> tuple[str, str]:
         """Issue a member token for someone just admitted: (member_id, token).
         Only the token's hash is kept. The oldest grant is forgotten past
         MAX_REMEMBERED_MEMBERS, skipping grants a socket is still connected
@@ -481,9 +477,7 @@ class AccessControl:
             self._access_base = self.access_record()
             return
         owner_hash = record.get("owner_hash")
-        self._owner_hash = (
-            owner_hash if isinstance(owner_hash, str) and owner_hash else None
-        )
+        self._owner_hash = owner_hash if isinstance(owner_hash, str) and owner_hash else None
         # Approval without an owner would hold every joiner until timeout.
         self._require_approval = bool(record.get("require_approval")) and self.has_owner
         # Likewise an invite secret: with no owner, nobody could approve the
@@ -493,9 +487,7 @@ class AccessControl:
             self._invite_hash = invite_hash
             wrap = record.get("invite_wrap")
             self._invite_wrap = (
-                {"nonce": str(wrap.get("nonce", "")), "ct": str(wrap.get("ct", ""))}
-                if isinstance(wrap, dict)
-                else None
+                {"nonce": str(wrap.get("nonce", "")), "ct": str(wrap.get("ct", ""))} if isinstance(wrap, dict) else None
             )
         self._remembered = OrderedDict()
         members = record.get("members")
@@ -521,9 +513,7 @@ class AccessControl:
                             "hash": token_hash,
                             "name": str(grant.get("name") or ""),
                             # Records from before bound_name: the last name.
-                            "bound_name": str(
-                                grant.get("bound_name", grant.get("name")) or ""
-                            ),
+                            "bound_name": str(grant.get("bound_name", grant.get("name")) or ""),
                             "kind": "dashboard" if grant.get("kind") == "dashboard" else "member",
                             "issued_at": issued,
                         },
@@ -561,8 +551,7 @@ class AccessControl:
         if (
             ip
             and MAX_PENDING_JOINS_PER_IP > 0
-            and sum(1 for p in self._pending.values() if p.ip == ip)
-            >= MAX_PENDING_JOINS_PER_IP
+            and sum(1 for p in self._pending.values() if p.ip == ip) >= MAX_PENDING_JOINS_PER_IP
         ):
             return None
         pending = PendingJoin(
@@ -608,8 +597,4 @@ class AccessControl:
 
     def pending_requests(self) -> list[JoinRequest]:
         """Unanswered requests, oldest first (an owner's catch-up)."""
-        return [
-            pending.request()
-            for pending in self._pending.values()
-            if not pending.decision.done()
-        ]
+        return [pending.request() for pending in self._pending.values() if not pending.decision.done()]

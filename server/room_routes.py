@@ -88,9 +88,7 @@ class CreateRoomRequest(BaseModel):
             problem = settings_problem(self.settings)
             if problem is not None:
                 raise ValueError(problem)
-        if self.repo_key is not None and not is_plausible_repo_key(
-            self.repo_key.strip().lower()
-        ):
+        if self.repo_key is not None and not is_plausible_repo_key(self.repo_key.strip().lower()):
             raise ValueError("Invalid repo_key: expected 64-character sha256 hex digest")
         return self
 
@@ -102,9 +100,7 @@ class BindRepoRequest(BaseModel):
 
     @model_validator(mode="after")
     def _repo_key_is_valid(self) -> BindRepoRequest:
-        if self.repo_key is not None and not is_plausible_repo_key(
-            self.repo_key.strip().lower()
-        ):
+        if self.repo_key is not None and not is_plausible_repo_key(self.repo_key.strip().lower()):
             raise ValueError("Invalid repo_key: expected 64-character sha256 hex digest")
         return self
 
@@ -114,9 +110,7 @@ def install(app: FastAPI, rooms: Callable[[], RoomManager]) -> None:
     can swap the room manager."""
 
     @app.post("/rooms")
-    async def create_room(
-        request: Request, body: Optional[CreateRoomRequest] = None
-    ) -> dict[str, object]:
+    async def create_room(request: Request, body: Optional[CreateRoomRequest] = None) -> dict[str, object]:
         """Generate a fresh room code. The code names the room and only
         knocks: a newcomer without the invite secret waits for an owner.
 
@@ -152,9 +146,7 @@ def install(app: FastAPI, rooms: Callable[[], RoomManager]) -> None:
         settings = body.settings if body is not None else None
         repo_key = body.repo_key if body is not None else None
         try:
-            room_id = room_manager.create_room(
-                settings, repo_key=repo_key, creator=limits.rate_key(request)
-            )
+            room_id = room_manager.create_room(settings, repo_key=repo_key, creator=limits.rate_key(request))
         except RepoAlreadyBoundError as exc:
             raise HTTPException(
                 status_code=409,
@@ -288,9 +280,7 @@ def install(app: FastAPI, rooms: Callable[[], RoomManager]) -> None:
             "repo_key": room.repo_key,
         }
 
-    async def _owned_room(
-        code: str, request: Request, owner_token: Optional[str]
-    ) -> tuple[str, Room]:
+    async def _owned_room(code: str, request: Request, owner_token: Optional[str]) -> tuple[str, Room]:
         """The room `code` names when owner_token is its owner token. Unknown
         room and wrong token are the same 404, so this cannot be used to probe
         for codes or tokens; rate-limited like repository lookups."""

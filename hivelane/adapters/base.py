@@ -88,7 +88,8 @@ EVENT_FIELDS: tuple[str, ...] = (
     "call_id",
     # explore events (reads / searches, hivelane/exploration.py): a search's
     # pattern; None for a plain read.
-    "search", "hold",
+    "search",
+    "hold",
     # turn_end (hivelane/autopilot.py): already continuing from a stop hook.
     "stop_active",
 )
@@ -111,11 +112,7 @@ class HookOutput:
         self.exit_code = exit_code
 
     def __eq__(self, other: object) -> bool:
-        return (
-            isinstance(other, HookOutput)
-            and self.stdout == other.stdout
-            and self.exit_code == other.exit_code
-        )
+        return isinstance(other, HookOutput) and self.stdout == other.stdout and self.exit_code == other.exit_code
 
     def __repr__(self) -> str:
         return f"HookOutput(stdout={self.stdout!r}, exit_code={self.exit_code})"
@@ -134,7 +131,9 @@ MAX_HINT_CHARS = 20000
 MAX_HINTS = 50
 
 
-def string_hints(edits: Any, old_key: str = "old_string", new_key: str = "new_string") -> Optional[list[dict[str, str]]]:
+def string_hints(
+    edits: Any, old_key: str = "old_string", new_key: str = "new_string"
+) -> Optional[list[dict[str, str]]]:
     """[{"old", "new"}] from string-replacement edits (dicts carrying old/new
     strings), so the daemon can predict which lines an edit touches. None
     when there is nothing usable."""
@@ -171,10 +170,40 @@ def write_hints(content: Any) -> Optional[list[dict[str, str]]]:
 
 # File extensions a plan's path-like token must end with to be a file candidate.
 PLAN_FILE_EXTENSIONS: tuple[str, ...] = (
-    ".py", ".pyi", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".go", ".rs", ".java",
-    ".cs", ".rb", ".kt", ".swift", ".c", ".h", ".cc", ".cpp", ".hpp", ".php", ".scala",
-    ".vue", ".svelte", ".css", ".scss", ".html", ".md", ".toml", ".yaml", ".yml", ".json",
-    ".sql", ".sh",
+    ".py",
+    ".pyi",
+    ".ts",
+    ".tsx",
+    ".js",
+    ".jsx",
+    ".mjs",
+    ".cjs",
+    ".go",
+    ".rs",
+    ".java",
+    ".cs",
+    ".rb",
+    ".kt",
+    ".swift",
+    ".c",
+    ".h",
+    ".cc",
+    ".cpp",
+    ".hpp",
+    ".php",
+    ".scala",
+    ".vue",
+    ".svelte",
+    ".css",
+    ".scss",
+    ".html",
+    ".md",
+    ".toml",
+    ".yaml",
+    ".yml",
+    ".json",
+    ".sql",
+    ".sh",
 )
 _TOKEN_STRIP = "`'\"()[]{}<>,;:!?*"
 _IDENT_EXTRA = "._$"
@@ -246,8 +275,14 @@ def plan_event(
         return None
     files, symbols = plan_candidates(summary) if summary else ([], [])
     event = make_event(
-        agent, "plan", session_id, cwd, summary=summary[:MAX_PLAN_TEXT] if summary else None,
-        files=files, symbols=symbols, tool=tool,
+        agent,
+        "plan",
+        session_id,
+        cwd,
+        summary=summary[:MAX_PLAN_TEXT] if summary else None,
+        files=files,
+        symbols=symbols,
+        tool=tool,
     )
     if steps:
         event["steps"] = steps
@@ -280,7 +315,9 @@ def plan_step(content: Any, status: Any, step_id: Any = None) -> Optional[dict[s
     return step
 
 
-def plan_steps(items: Any, content_key: str = "content", status_key: str = "status", id_key: str = "id") -> list[dict[str, str]]:
+def plan_steps(
+    items: Any, content_key: str = "content", status_key: str = "status", id_key: str = "id"
+) -> list[dict[str, str]]:
     """plan_step for each dict in a native todo / plan list (capped)."""
     if not isinstance(items, list):
         return []
@@ -330,8 +367,15 @@ def explore_event(
         return None
     pattern = search[:MAX_SEARCH_CHARS] if isinstance(search, str) else ("" if is_search else None)
     return make_event(
-        agent, "explore", session_id, cwd, file_path=clean[0], files=clean[1:] or None, tool=tool,
-        search=pattern, **fields,
+        agent,
+        "explore",
+        session_id,
+        cwd,
+        file_path=clean[0],
+        files=clean[1:] or None,
+        tool=tool,
+        search=pattern,
+        **fields,
     )
 
 
@@ -566,7 +610,10 @@ def shell_event(
         return None
     ident = call_id if isinstance(call_id, str) and call_id else None
     return make_event(
-        agent, kind, session_id, cwd,
+        agent,
+        kind,
+        session_id,
+        cwd,
         command=command[:MAX_COMMAND_CHARS],
         files=targets if kind == "pre_shell" else None,
         tool=tool if isinstance(tool, str) else None,
@@ -630,9 +677,7 @@ MAX_PROMPT_CHARS = 100
 MAX_REASON_CHARS = 400
 MAX_NAME_CHARS = 60
 # Characters a model-suggested shell command may carry unquoted.
-_SAFE_PATH_CHARS = frozenset(
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_./\\:@+=,%~"
-)
+_SAFE_PATH_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_./\\:@+=,%~")
 _UNQUOTABLE_PATH_CHARS = frozenset('"`$!')
 
 
@@ -647,7 +692,7 @@ def clean_text(value: Any, limit: int) -> str:
     text = text[: limit * 4]
     chars = []
     for ch in text:
-        if ch in "`\"":
+        if ch in '`"':
             ch = "'"
         elif not ch.isprintable():
             ch = " "
@@ -796,7 +841,7 @@ def ack_message(ack: dict[str, Any], decision: str, fallback_path: Optional[str]
     if isinstance(first, dict) and first.get("prompt"):
         prompt = clean_text(first["prompt"], MAX_PROMPT_CHARS)
         if prompt:
-            message += f" (their task, in the teammate's own words: \"{prompt}\")"
+            message += f' (their task, in the teammate\'s own words: "{prompt}")'
     return message
 
 
@@ -965,7 +1010,7 @@ class Adapter:
         return {}
 
     def turn_end_state(self) -> str:
-        """"" (not installed), "old" (install_turn_end would change it) or "ok"."""
+        """ "" (not installed), "old" (install_turn_end would change it) or "ok"."""
         return ""
 
     def install_turn_end(self) -> list[str]:

@@ -35,7 +35,11 @@ sys.stderr.write("\nLOADED=" + repr(loaded) + "\nCODE=" + repr(code) + "\n")
 @pytest.mark.parametrize("scenario", ["allow", "block", "no-daemon"])
 @pytest.mark.parametrize("fixture", ["pre_edit", "pre_shell"])
 def test_hook_never_imports_the_daemon_stack(
-    agent: str, scenario: str, fixture: str, stub_daemon: tuple[int, dict[str, Any]], tmp_path: Path  # noqa: F811
+    agent: str,
+    scenario: str,
+    fixture: str,
+    stub_daemon: tuple[int, dict[str, Any]],
+    tmp_path: Path,  # noqa: F811
 ) -> None:
     port, state = stub_daemon
     (tmp_path / "room.py").write_text("def room():\n    pass\n", encoding="utf-8")
@@ -95,7 +99,10 @@ def test_hook_never_imports_the_daemon_stack(
 @pytest.mark.parametrize("agent", TURN_END_AGENTS)
 @pytest.mark.parametrize("scenario", ["nothing", "work", "no-daemon"])
 def test_turn_end_hook_is_cheap_and_silent(
-    agent: str, scenario: str, stub_daemon: tuple[int, dict[str, Any]], tmp_path: Path  # noqa: F811
+    agent: str,
+    scenario: str,
+    stub_daemon: tuple[int, dict[str, Any]],
+    tmp_path: Path,  # noqa: F811
 ) -> None:
     """The real command, in a process of its own: the same import budget as an
     edit's hook, and not a byte of output unless there is work."""
@@ -141,7 +148,9 @@ def _run(agent: str, payload: Any, port: int, monkeypatch: pytest.MonkeyPatch, h
 
 
 def test_codex_multi_file_patch_posts_each_file_and_strictest_wins(
-    stub_daemon: tuple[int, dict[str, Any]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+    stub_daemon: tuple[int, dict[str, Any]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,  # noqa: F811
 ) -> None:
     port, state = stub_daemon
     (tmp_path / "room.py").write_text("def room():\n    pass\n", encoding="utf-8")
@@ -234,14 +243,15 @@ def _codex_patch_payload(tmp_path: Path, names: list[str]) -> dict[str, Any]:
     for n in names:
         (tmp_path / n).write_text("a\n", encoding="utf-8")
     return {
-        "session_id": "c1", "cwd": str(tmp_path), "hook_event_name": "PreToolUse", "tool_name": "apply_patch",
+        "session_id": "c1",
+        "cwd": str(tmp_path),
+        "hook_event_name": "PreToolUse",
+        "tool_name": "apply_patch",
         "tool_input": {"command": f"*** Begin Patch\n{body}*** End Patch\n"},
     }
 
 
-def test_codex_block_survives_a_later_unreachable_daemon(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_codex_block_survives_a_later_unreachable_daemon(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """finding 01 #2 / T8: a.py blocks, then the daemon stops answering on
     b.py, the block must still be rendered, never the offline notice."""
     payload = _codex_patch_payload(tmp_path, ["a.py", "b.py"])
@@ -308,7 +318,9 @@ def test_multi_file_posts_share_one_time_budget(tmp_path: Path, monkeypatch: pyt
 
 
 def test_cursor_passthrough_never_approves(
-    stub_daemon: tuple[int, dict[str, Any]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+    stub_daemon: tuple[int, dict[str, Any]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,  # noqa: F811
 ) -> None:
     """finding 01 #3: allow ack, warn, offline and internal errors all answer
     Cursor's no-decision form, never `permission: allow`."""
@@ -335,7 +347,12 @@ def test_hook_reads_stdin_bytes_as_utf8(tmp_path: Path, monkeypatch: pytest.Monk
     UTF-8 itself, so non-ASCII prompts survive a Windows ANSI console."""
     seen: list[dict[str, Any]] = []
     monkeypatch.setattr(hook_fast, "post_event", lambda e, p, timeout=2.0: seen.append(e) or ACKS["allow"])
-    payload = {"session_id": "s", "cwd": str(tmp_path), "hook_event_name": "UserPromptSubmit", "prompt": "réécris ✓ 日本"}
+    payload = {
+        "session_id": "s",
+        "cwd": str(tmp_path),
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": "réécris ✓ 日本",
+    }
     raw = b"\xef\xbb\xbf" + json.dumps(payload, ensure_ascii=False).encode("utf-8")
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(raw), encoding="cp1252"))
     monkeypatch.setattr(sys, "stdout", io.StringIO())

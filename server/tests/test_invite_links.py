@@ -124,9 +124,7 @@ def _admitted(socket: Any) -> bool:
 
 def _approve_next(owner: Any) -> str:
     request = _next(owner, "join_request")
-    owner.send_json(
-        {"type": "join_decision", "request_id": request["request_id"], "approve": True}
-    )
+    owner.send_json({"type": "join_decision", "request_id": request["request_id"], "approve": True})
     return request["request_id"]
 
 
@@ -160,9 +158,7 @@ def test_every_room_gets_its_own_invite_secret(relay: RoomManager) -> None:
     assert _create(client)[2] != _create(client)[2]
 
 
-def test_relay_switch_creates_code_only_rooms(
-    relay: RoomManager, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_relay_switch_creates_code_only_rooms(relay: RoomManager, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(room_routes, "INVITE_LINKS", False)
     body = TestClient(app).post("/rooms").json()
 
@@ -268,9 +264,7 @@ def test_the_invite_secret_admits_a_dashboard_at_once(relay: RoomManager) -> Non
 
     room = relay.get(room_id)
     assert room is not None
-    assert [(m.name, m.kind) for m in room.remembered_members()] == [
-        (SPECTATOR_DISPLAY_NAME, "dashboard")
-    ]
+    assert [(m.name, m.kind) for m in room.remembered_members()] == [(SPECTATOR_DISPLAY_NAME, "dashboard")]
 
 
 @pytest.mark.parametrize("spectator", [False, True], ids=["member", "dashboard"])
@@ -573,6 +567,4 @@ def test_a_wrong_owner_token_looks_exactly_like_an_unknown_room(
         client.post("/rooms/ZZZZZZZZ/invite/rotate", headers={"X-Hivelane-Owner-Token": token}),
     ]
 
-    assert {(a.status_code, a.text) for a in answers} == {
-        (404, '{"detail":"Room not found"}')
-    }
+    assert {(a.status_code, a.text) for a in answers} == {(404, '{"detail":"Room not found"}')}

@@ -103,9 +103,7 @@ async def handle_join_decision(room: Room, socket: WebSocket, raw: dict) -> None
         log.debug("join_decision for unknown or settled request %s", decision.request_id[:8])
 
 
-async def handle_room_policy(
-    room_manager: RoomManager, room: Room, room_id: str, socket: WebSocket, raw: dict
-) -> None:
+async def handle_room_policy(room_manager: RoomManager, room: Room, room_id: str, socket: WebSocket, raw: dict) -> None:
     """An owner turns join approval on or off: persisted, then broadcast."""
     if not room.is_owner(socket):
         log.debug("Ignoring room_policy from a socket without the owner token")
@@ -222,9 +220,7 @@ async def handle_hold_release(room: Room, socket: WebSocket, raw: dict) -> None:
             e2e=result.e2e,
         )
     )
-    await _announce_go_first(
-        room, result, f"the {OWNER_LABEL} let {held.user_id} go first on {held.file_path}", now
-    )
+    await _announce_go_first(room, result, f"the {OWNER_LABEL} let {held.user_id} go first on {held.file_path}", now)
 
 
 async def handle_queue_order(room: Room, socket: WebSocket, raw: dict) -> None:

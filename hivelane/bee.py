@@ -159,7 +159,12 @@ def _repo_state(repo: dict[str, Any]) -> dict[str, Any]:
     agents = (len(peers) if isinstance(peers, list) else 0) + 1
     head = f"Hivelane · {room} · {agents} agent{'s' if agents != 1 else ''}"
     if repo.get("fatal"):
-        return {"state": "error", "label": "stopped", "tip": f"Hivelane · {room}: stopped ({repo.get('fatal')})", "root": root}
+        return {
+            "state": "error",
+            "label": "stopped",
+            "tip": f"Hivelane · {room}: stopped ({repo.get('fatal')})",
+            "root": root,
+        }
     if not repo.get("connected"):
         if repo.get("awaiting_approval"):
             return {
@@ -176,7 +181,12 @@ def _repo_state(repo: dict[str, Any]) -> dict[str, Any]:
     if held or kind == "block":
         where = _where(alert) if kind == "block" else ""
         label = f"{held} held" if held else "edit held"
-        return {"state": "block", "label": label, "tip": f"{head}\nAn edit is held{where}. Click for the dashboard.", "root": root}
+        return {
+            "state": "block",
+            "label": label,
+            "tip": f"{head}\nAn edit is held{where}. Click for the dashboard.",
+            "root": root,
+        }
     if kind == "warn":
         return {"state": "warn", "label": "overlap", "tip": f"{head}\nSomeone is nearby{_where(alert)}.", "root": root}
     if kind == "nudge" and alert is not None:
@@ -214,7 +224,6 @@ def _where(alert: Optional[dict[str, Any]]) -> str:
     if others:
         out += f" ({', '.join(others)})"
     return out
-
 
 
 # --- process management (CLI side) ----------------------------------------------
@@ -519,7 +528,14 @@ def run_edge(port: int, token_file: str, hivelane: str, home: str) -> None:  # p
         y = screen_h // 3
     canvas = tk.Canvas(root, width=EDGE_OPEN, height=EDGE_HEIGHT, bg="#0B0B0C", highlightthickness=0)
     canvas.pack()
-    state: dict[str, Any] = {"view": {"state": "off", "label": "", "tip": "", "root": None}, "open": False, "fails_since": None, "drag": None, "moved": False, "y": y}
+    state: dict[str, Any] = {
+        "view": {"state": "off", "label": "", "tip": "", "root": None},
+        "open": False,
+        "fails_since": None,
+        "drag": None,
+        "moved": False,
+        "y": y,
+    }
 
     def place() -> None:
         width = EDGE_OPEN if state["open"] else EDGE_PEEK
@@ -533,8 +549,17 @@ def run_edge(port: int, token_file: str, hivelane: str, home: str) -> None:  # p
         if not state["open"]:
             return
         lines = str(view.get("tip") or "").split("\n")
-        canvas.create_text(EDGE_PEEK + 14, 18, anchor="w", fill="#F5F5F7", font=("TkDefaultFont", 10, "bold"), text=lines[0][:34])
-        canvas.create_text(EDGE_PEEK + 14, 40, anchor="w", fill=tone, font=("TkDefaultFont", 10), text=(view.get("label") or (lines[1] if len(lines) > 1 else ""))[:34])
+        canvas.create_text(
+            EDGE_PEEK + 14, 18, anchor="w", fill="#F5F5F7", font=("TkDefaultFont", 10, "bold"), text=lines[0][:34]
+        )
+        canvas.create_text(
+            EDGE_PEEK + 14,
+            40,
+            anchor="w",
+            fill=tone,
+            font=("TkDefaultFont", 10),
+            text=(view.get("label") or (lines[1] if len(lines) > 1 else ""))[:34],
+        )
 
     def poll() -> None:
         try:
@@ -580,7 +605,11 @@ def run_edge(port: int, token_file: str, hivelane: str, home: str) -> None:  # p
                 # Not remembered across restarts; the tab still moved.
                 pass
         elif hivelane and state["view"].get("root"):
-            subprocess.Popen([hivelane, "open", "--root", state["view"]["root"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # noqa: S603
+            subprocess.Popen(
+                [hivelane, "open", "--root", state["view"]["root"]],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )  # noqa: S603
 
     canvas.bind("<Enter>", enter)
     canvas.bind("<Leave>", leave)

@@ -50,9 +50,7 @@ def _relay_version() -> str:
 RELAY_VERSION = _relay_version()
 # The commit this build was made from, when the deploy says (HIVELANE_COMMIT,
 # or Render's RENDER_GIT_COMMIT).
-RELAY_COMMIT = (
-    os.environ.get("HIVELANE_COMMIT") or os.environ.get("RENDER_GIT_COMMIT") or ""
-).strip()
+RELAY_COMMIT = (os.environ.get("HIVELANE_COMMIT") or os.environ.get("RENDER_GIT_COMMIT") or "").strip()
 
 
 def install(app: FastAPI, rooms: Callable[[], RoomManager]) -> None:

@@ -75,9 +75,7 @@ class FileWaits:
         self.queued.pop(key, None)
         self._resolve(key, "allowed")
 
-    def release_note(
-        self, repo_id: str, rel: str, session_id: str, ack: EventAck
-    ) -> Optional[str]:
+    def release_note(self, repo_id: str, rel: str, session_id: str, ack: EventAck) -> Optional[str]:
         """The "it's your turn" note for the first pre_edit of a file the relay released
         to us, by a session that was waiting for it (any session, when the
         release answered a `hivelane wait`). Used up either way; a block means
@@ -120,9 +118,7 @@ class FileWaits:
         queued = self.queued.pop(key, None)
         sessions = set(queued["sessions"]) if queued else set()
         reason = str(data.get("reason") or "")
-        bounded_put(
-            self._released, key, {"at": time.time(), "sessions": sessions, "reason": reason}, QUEUE_MEMORY
-        )
+        bounded_put(self._released, key, {"at": time.time(), "sessions": sessions, "reason": reason}, QUEUE_MEMORY)
         self._resolve(key, "released")
         place = f" (you were #{queued['position']} in line)" if queued and queued.get("position") else ""
         who = " (the room owner let you go first)" if reason == "owner" else ""

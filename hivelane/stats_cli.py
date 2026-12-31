@@ -27,8 +27,13 @@ def cmd_stats(args: argparse.Namespace) -> int:
     root = None if args.all else _stats_root(args.root)
     export = Path(args.export).expanduser().resolve() if args.export else None
     return outcomes_cli.stats(
-        root, all_repos=args.all or root is None, as_json=args.json, calibration=args.calibration,
-        recent=args.recent, export=export, say=say,
+        root,
+        all_repos=args.all or root is None,
+        as_json=args.json,
+        calibration=args.calibration,
+        recent=args.recent,
+        export=export,
+        say=say,
     )
 
 
@@ -51,8 +56,12 @@ def register(sub: Any, port_help: str, root_help: str) -> None:
     stats_cmd.add_argument("--root", default=None, metavar="PATH", help=root_help)
     stats_cmd.add_argument("--all", action="store_true", help="every repo with records")
     stats_cmd.add_argument("--json", action="store_true", help="machine-readable output")
-    stats_cmd.add_argument("--calibration", action="store_true", help="show each warn class and whether calibration quiets it")
-    stats_cmd.add_argument("--recent", type=int, default=0, metavar="N", help="list the N most recent decisions with their ids")
+    stats_cmd.add_argument(
+        "--calibration", action="store_true", help="show each warn class and whether calibration quiets it"
+    )
+    stats_cmd.add_argument(
+        "--recent", type=int, default=0, metavar="N", help="list the N most recent decisions with their ids"
+    )
     stats_cmd.add_argument(
         "--export",
         default=None,

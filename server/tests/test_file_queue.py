@@ -435,8 +435,7 @@ def test_suggests_this_modules_tests_first() -> None:
     touch(room, "ana", T0)
     _, suggestion = check(room, "ben", T0 + 8)
     assert suggestion == (
-        "try server/tests/test_room.py (tests for this module) meanwhile, "
-        "or wait ~12s (they edited it 8s ago)"
+        "try server/tests/test_room.py (tests for this module) meanwhile, or wait ~12s (they edited it 8s ago)"
     )
 
 
@@ -467,9 +466,7 @@ def test_warn_suggestions_offer_an_alternative_only() -> None:
     touch(room, "ana", T0)
     outcome, suggestion = check(room, "ben", T0 + BLOCK + 5)  # past block: a warn
     assert outcome.decision == "warn"
-    assert suggestion == (
-        "server/tests/test_room.py (tests for this module) is free if you'd rather stay clear"
-    )
+    assert suggestion == ("server/tests/test_room.py (tests for this module) is free if you'd rather stay clear")
     # Nothing to offer, nothing said.
     room2, _ = make_room("ana", "ben")
     touch(room2, "ana", T0)
@@ -518,9 +515,7 @@ def _ws_join(socket: Any, name: str) -> None:
     except ImportError:  # Render rootDir=server
         from models import PROTOCOL_VERSION  # type: ignore[no-redef]
 
-    socket.send_json(
-        {"type": "join", "name": name, "agent": "cursor", "protocol_version": PROTOCOL_VERSION}
-    )
+    socket.send_json({"type": "join", "name": name, "agent": "cursor", "protocol_version": PROTOCOL_VERSION})
 
 
 def _ws_next(socket: Any, kind: str, limit: int = 20) -> dict[str, Any]:
@@ -542,9 +537,7 @@ def _ws_feed_event(socket: Any, kind: str, limit: int = 20) -> dict[str, Any]:
 
 
 def _ws_room(client: Any, block: float, warn: float) -> str:
-    response = client.post(
-        "/rooms", json={"settings": {"block_window_seconds": block, "warn_window_seconds": warn}}
-    )
+    response = client.post("/rooms", json={"settings": {"block_window_seconds": block, "warn_window_seconds": warn}})
     return response.json()["room_id"]
 
 
@@ -566,9 +559,7 @@ def test_the_relay_works_the_line_on_its_own() -> None:
         _ws_join(ana, "ana")
         with client.websocket_connect(f"/ws/{room_id}") as ben:
             _ws_join(ben, "ben")
-            ana.send_json(
-                {"type": "activity", "user_id": "ana", "changes": [{"file_path": FILE, "diff": "@@"}]}
-            )
+            ana.send_json({"type": "activity", "user_id": "ana", "changes": [{"file_path": FILE, "diff": "@@"}]})
             _ws_feed_event(ana, "activity_update")
 
             ben.send_json({"type": "edit_check", "request_id": "r1", "file_path": FILE})
@@ -600,9 +591,7 @@ def test_file_request_over_the_wire_and_release_when_the_holder_leaves() -> None
         _ws_join(ben, "ben")
         with client.websocket_connect(f"/ws/{room_id}") as ana:
             _ws_join(ana, "ana")
-            ana.send_json(
-                {"type": "activity", "user_id": "ana", "changes": [{"file_path": FILE, "diff": "@@"}]}
-            )
+            ana.send_json({"type": "activity", "user_id": "ana", "changes": [{"file_path": FILE, "diff": "@@"}]})
             _ws_feed_event(ana, "activity_update")
             ben.send_json({"type": "file_request", "file_path": FILE})
             requested = _ws_next(ana, "file_requested")

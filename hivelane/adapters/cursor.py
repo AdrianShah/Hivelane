@@ -168,9 +168,11 @@ def _cwd(payload: dict[str, Any], file_path: Any = None) -> str:
     cwd = payload.get("cwd")
     if isinstance(cwd, str) and cwd:
         return cwd
-    roots = [r for r in payload.get("workspace_roots") or [] if isinstance(r, str) and r] if isinstance(
-        payload.get("workspace_roots"), list
-    ) else []
+    roots = (
+        [r for r in payload.get("workspace_roots") or [] if isinstance(r, str) and r]
+        if isinstance(payload.get("workspace_roots"), list)
+        else []
+    )
     if not roots:
         return ""
     if isinstance(file_path, str) and os.path.isabs(file_path):
@@ -235,8 +237,14 @@ def normalize_payload(payload: Any) -> list[dict[str, Any]]:
         cwd = _cwd(payload)
         kind = "pre_shell" if event_name == "preToolUse" else "post_shell"
         event = base.shell_event(
-            AGENT, kind, session_id, cwd, tool_input.get("command"), tool=payload.get("tool_name"),
-            call_id=payload.get("tool_use_id"), directory=tool_input.get("working_directory"),
+            AGENT,
+            kind,
+            session_id,
+            cwd,
+            tool_input.get("command"),
+            tool=payload.get("tool_name"),
+            call_id=payload.get("tool_use_id"),
+            directory=tool_input.get("working_directory"),
         )
         return [event] if event is not None else []
 
@@ -271,8 +279,12 @@ def normalize_payload(payload: Any) -> list[dict[str, Any]]:
             scope = next((v for k in SEARCH_PATH_KEYS if isinstance(v := tool_input.get(k), str) and v), None)
             pattern = tool_input.get("pattern") or tool_input.get("query")
             event = base.explore_event(
-                AGENT, session_id, _cwd(payload, scope), scope or [],
-                search=pattern if isinstance(pattern, str) else "", tool=tool,
+                AGENT,
+                session_id,
+                _cwd(payload, scope),
+                scope or [],
+                search=pattern if isinstance(pattern, str) else "",
+                tool=tool,
             )
         return [event] if event is not None else []
 
@@ -389,12 +401,16 @@ def merge_hooks(path: Path, settings: dict[str, Any], desired: dict[str, list[di
             # Upgrade an older hivelane entry (matcher, timeout), keeping a
             # command the user customised.
             wanted = [
-                {**e, "command": hook_install.keep_user_command(current, e["command"])} if hook_install._is_hivelane(e) else e
+                {**e, "command": hook_install.keep_user_command(current, e["command"])}
+                if hook_install._is_hivelane(e)
+                else e
                 for e in entries
             ]
             # A loop limit is a brake the person may have set: a reinstall
             # must not quietly loosen it.
-            limit = next((e["loop_limit"] for e in existing if hook_install._is_hivelane(e) and "loop_limit" in e), LOOP_LIMIT)
+            limit = next(
+                (e["loop_limit"] for e in existing if hook_install._is_hivelane(e) and "loop_limit" in e), LOOP_LIMIT
+            )
             wanted = [{**e, "loop_limit": limit} if "loop_limit" in e else e for e in wanted]
             if all(e in existing for e in wanted):
                 continue

@@ -81,9 +81,24 @@ def relay_env(extra: dict[str, str] | None = None) -> dict[str, str]:
 def start_relay(port: int, log_path: Path, python: str, extra_env: dict[str, str] | None = None):
     log = open(log_path, "ab")
     proc = subprocess.Popen(
-        [python, "-m", "uvicorn", "server.main:app", "--host", "127.0.0.1", "--port", str(port),
-         "--log-level", "warning", "--ws-max-size", str(1 << 20)],
-        cwd=REPO, env=relay_env(extra_env), stdout=log, stderr=subprocess.STDOUT,
+        [
+            python,
+            "-m",
+            "uvicorn",
+            "server.main:app",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+            "--log-level",
+            "warning",
+            "--ws-max-size",
+            str(1 << 20),
+        ],
+        cwd=REPO,
+        env=relay_env(extra_env),
+        stdout=log,
+        stderr=subprocess.STDOUT,
     )
     deadline = time.time() + 30
     while time.time() < deadline:
@@ -120,9 +135,15 @@ class ProcSampler:
             self._ps = None
             if sys.platform == "win32":
                 out = subprocess.run(
-                    ["powershell", "-NoProfile", "-Command",
-                     f"(Get-CimInstance Win32_Process -Filter 'ParentProcessId={pid}').ProcessId"],
-                    capture_output=True, text=True, timeout=20,
+                    [
+                        "powershell",
+                        "-NoProfile",
+                        "-Command",
+                        f"(Get-CimInstance Win32_Process -Filter 'ParentProcessId={pid}').ProcessId",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=20,
                 ).stdout.split()
                 if out:
                     self.pid = int(out[0])
@@ -133,9 +154,15 @@ class ProcSampler:
             return t.user + t.system, self._ps.memory_info().rss
         if sys.platform == "win32":
             out = subprocess.run(
-                ["powershell", "-NoProfile", "-Command",
-                 f"$p=Get-Process -Id {self.pid}; \"$($p.TotalProcessorTime.TotalSeconds) $($p.WorkingSet64)\""],
-                capture_output=True, text=True, timeout=20,
+                [
+                    "powershell",
+                    "-NoProfile",
+                    "-Command",
+                    f'$p=Get-Process -Id {self.pid}; "$($p.TotalProcessorTime.TotalSeconds) $($p.WorkingSet64)"',
+                ],
+                capture_output=True,
+                text=True,
+                timeout=20,
             ).stdout.split()
             return float(out[0].replace(",", ".")), int(out[1])
         stat = Path(f"/proc/{self.pid}/stat").read_text().split()
@@ -230,21 +257,41 @@ async def run_worker_async(port, rooms, members, spectators, rate, ramp_s, start
                 n += 1
                 path = f"src/mod{rnd.randrange(20)}.py"
                 if n % 20 == 0:
-                    frame = {"type": "plan", "user_id": name, "summary": "refactor the parser",
-                             "files": [path, f"src/mod{rnd.randrange(20)}.py"], "symbols": ["parse"]}
+                    frame = {
+                        "type": "plan",
+                        "user_id": name,
+                        "summary": "refactor the parser",
+                        "files": [path, f"src/mod{rnd.randrange(20)}.py"],
+                        "symbols": ["parse"],
+                    }
                 elif n % 10 == 0:
                     frame = {"type": "intent", "user_id": name, "prompt": f"fix the bug in mod{rnd.randrange(20)}.py"}
                 elif n % 2 == 1:
                     rid = uuid.uuid4().hex
                     pending[rid] = time.perf_counter()
-                    frame = {"type": "edit_check", "request_id": rid, "file_path": path,
-                             "symbols": [f"fn{rnd.randrange(8)}"], "line_ranges": [[10, 30]]}
+                    frame = {
+                        "type": "edit_check",
+                        "request_id": rid,
+                        "file_path": path,
+                        "symbols": [f"fn{rnd.randrange(8)}"],
+                        "line_ranges": [[10, 30]],
+                    }
                 else:
                     mark = f"lt:{uuid.uuid4().hex}"
                     sent_marks[mark] = time.perf_counter()
-                    frame = {"type": "activity", "user_id": name, "prompt": mark + " make the change",
-                             "changes": [{"file_path": path, "diff": DIFF, "symbols": [f"fn{rnd.randrange(8)}"],
-                                          "line_ranges": [[10, 46]]}]}
+                    frame = {
+                        "type": "activity",
+                        "user_id": name,
+                        "prompt": mark + " make the change",
+                        "changes": [
+                            {
+                                "file_path": path,
+                                "diff": DIFF,
+                                "symbols": [f"fn{rnd.randrange(8)}"],
+                                "line_ranges": [[10, 46]],
+                            }
+                        ],
+                    }
                 await ws.send(json.dumps(frame))
                 res.sent += 1
                 now = time.perf_counter()
@@ -311,8 +358,11 @@ def run_step(name, rooms, members, spectators, rate, window_s, python, out_dir, 
             nworkers = 1
         q = mp.Queue()
         chunks = [codes[i::nworkers] for i in range(nworkers)]
-        procs = [mp.Process(target=run_worker, args=((port, c, members, spectators, rate, ramp_s, start_at, window_s), q))
-                 for c in chunks if c]
+        procs = [
+            mp.Process(target=run_worker, args=((port, c, members, spectators, rate, ramp_s, start_at, window_s), q))
+            for c in chunks
+            if c
+        ]
         for p in procs:
             p.start()
         sampler = ProcSampler(proc.pid)
@@ -343,23 +393,35 @@ def run_step(name, rooms, members, spectators, rate, window_s, python, out_dir, 
         proc.wait()
     total_window_s = window_s + 2.0 + 3.0  # roughly the sending period
     row = {
-        "step": name, "rooms": rooms, "members_per_room": members, "spectators_per_room": spectators,
-        "total_members": rooms * members, "total_sockets": rooms * (members + spectators),
-        "rate_per_member": rate, "offered_msgs_per_s": rooms * members * rate,
+        "step": name,
+        "rooms": rooms,
+        "members_per_room": members,
+        "spectators_per_room": spectators,
+        "total_members": rooms * members,
+        "total_sockets": rooms * (members + spectators),
+        "rate_per_member": rate,
+        "offered_msgs_per_s": rooms * members * rate,
         "edit_checks": len(merged.rtt_ms),
-        "rtt_p50_ms": round(pct(merged.rtt_ms, 50), 2), "rtt_p95_ms": round(pct(merged.rtt_ms, 95), 2),
+        "rtt_p50_ms": round(pct(merged.rtt_ms, 50), 2),
+        "rtt_p95_ms": round(pct(merged.rtt_ms, 95), 2),
         "rtt_p99_ms": round(pct(merged.rtt_ms, 99), 2),
         "fanout_samples": len(merged.fanout_ms),
-        "fanout_p50_ms": round(pct(merged.fanout_ms, 50), 1), "fanout_p95_ms": round(pct(merged.fanout_ms, 95), 1),
+        "fanout_p50_ms": round(pct(merged.fanout_ms, 50), 1),
+        "fanout_p95_ms": round(pct(merged.fanout_ms, 95), 1),
         "fanout_p99_ms": round(pct(merged.fanout_ms, 99), 1),
-        "relay_cpu_pct": round(cpu_pct, 1), "relay_rss_mb": round(rss_peak / 2**20, 1),
+        "relay_cpu_pct": round(cpu_pct, 1),
+        "relay_rss_mb": round(rss_peak / 2**20, 1),
         "relay_rss_start_mb": round(rss0 / 2**20, 1),
         "frames_received_per_s": round(merged.received / total_window_s, 0),
-        "connect_errors": merged.connect_errors, "disconnects": merged.disconnects,
-        "timeouts": merged.timeouts, "relay_alive": alive,
+        "connect_errors": merged.connect_errors,
+        "disconnects": merged.disconnects,
+        "timeouts": merged.timeouts,
+        "relay_alive": alive,
         "decisions": json.dumps(merged.decisions, sort_keys=True),
     }
-    row["ok"] = bool(row["rtt_p95_ms"] < P95_TARGET_MS and not (merged.connect_errors or merged.disconnects or merged.timeouts))
+    row["ok"] = bool(
+        row["rtt_p95_ms"] < P95_TARGET_MS and not (merged.connect_errors or merged.disconnects or merged.timeouts)
+    )
     return row
 
 
@@ -374,13 +436,25 @@ SWEEPS["full"] = SWEEPS["rooms"] + SWEEPS["room-size"] + SWEEPS["members"]
 
 
 def machine_info() -> dict:
-    info = {"platform": platform.platform(), "python": sys.version.split()[0], "cpu_count": os.cpu_count(),
-            "processor": platform.processor()}
+    info = {
+        "platform": platform.platform(),
+        "python": sys.version.split()[0],
+        "cpu_count": os.cpu_count(),
+        "processor": platform.processor(),
+    }
     if sys.platform == "win32":
         try:
-            out = subprocess.run(["powershell", "-NoProfile", "-Command",
-                                  "(Get-CimInstance Win32_Processor).Name; (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory"],
-                                 capture_output=True, text=True, timeout=30).stdout.split("\n")
+            out = subprocess.run(
+                [
+                    "powershell",
+                    "-NoProfile",
+                    "-Command",
+                    "(Get-CimInstance Win32_Processor).Name; (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            ).stdout.split("\n")
             info["cpu_model"] = out[0].strip()
             info["ram_gb"] = round(int(out[1].strip()) / 2**30, 1)
         except Exception:
@@ -399,8 +473,12 @@ def main() -> int:
     ap.add_argument("--workers", type=int, default=4, help="load-generator processes")
     ap.add_argument("--python", default=sys.executable, help="interpreter that runs the relay")
     ap.add_argument("--out", default=str(REPO / "benchmarks" / "load"))
-    ap.add_argument("--stop-after-failures", type=int, default=2,
-                    help="skip the rest of a sweep after this many failing steps in a row")
+    ap.add_argument(
+        "--stop-after-failures",
+        type=int,
+        default=2,
+        help="skip the rest of a sweep after this many failing steps in a row",
+    )
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -426,13 +504,20 @@ def main() -> int:
         writer = csv.DictWriter(f, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
-    (out / f"relay_load_{tag}.json").write_text(json.dumps({"machine": machine_info(), "rate_per_member": args.rate,
-                                                            "window_s": args.window, "steps": rows}, indent=2))
-    print(f"\n{'step':<16}{'members':>8}{'socks':>7}{'msg/s':>7}{'p50':>8}{'p95':>8}{'p99':>8}{'fan p95':>9}{'cpu%':>7}{'rss MB':>8}  ok")
+    (out / f"relay_load_{tag}.json").write_text(
+        json.dumps(
+            {"machine": machine_info(), "rate_per_member": args.rate, "window_s": args.window, "steps": rows}, indent=2
+        )
+    )
+    print(
+        f"\n{'step':<16}{'members':>8}{'socks':>7}{'msg/s':>7}{'p50':>8}{'p95':>8}{'p99':>8}{'fan p95':>9}{'cpu%':>7}{'rss MB':>8}  ok"
+    )
     for r in rows:
-        print(f"{r['step']:<16}{r['total_members']:>8}{r['total_sockets']:>7}{r['offered_msgs_per_s']:>7.0f}"
-              f"{r['rtt_p50_ms']:>8}{r['rtt_p95_ms']:>8}{r['rtt_p99_ms']:>8}{r['fanout_p95_ms']:>9}"
-              f"{r['relay_cpu_pct']:>7}{r['relay_rss_mb']:>8}  {r['ok']}")
+        print(
+            f"{r['step']:<16}{r['total_members']:>8}{r['total_sockets']:>7}{r['offered_msgs_per_s']:>7.0f}"
+            f"{r['rtt_p50_ms']:>8}{r['rtt_p95_ms']:>8}{r['rtt_p99_ms']:>8}{r['fanout_p95_ms']:>9}"
+            f"{r['relay_cpu_pct']:>7}{r['relay_rss_mb']:>8}  {r['ok']}"
+        )
     return 0
 
 

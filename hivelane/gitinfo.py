@@ -101,8 +101,12 @@ def _git_cli_head(root: Path) -> Optional[GitHead]:
         try:
             done = subprocess.run(
                 ["git", "-C", str(root), *args],
-                capture_output=True, text=True, timeout=3, check=False,
-                encoding="utf-8", errors="replace",
+                capture_output=True,
+                text=True,
+                timeout=3,
+                check=False,
+                encoding="utf-8",
+                errors="replace",
             )
         except (OSError, subprocess.SubprocessError):
             return None
@@ -260,8 +264,12 @@ def is_tracked(root: Path, rel: str) -> Optional[bool]:
     try:
         done = subprocess.run(
             ["git", "-C", str(root), "ls-files", "--error-unmatch", "--", rel],
-            capture_output=True, text=True, timeout=3, check=False,
-            encoding="utf-8", errors="replace",
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+            encoding="utf-8",
+            errors="replace",
         )
     except (OSError, subprocess.SubprocessError):
         return None

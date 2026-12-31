@@ -113,9 +113,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(lifespan=lifespan)
-app.add_middleware(
-    CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"]
-)
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 
 def diff_for(path: str, symbol: str, seed: int) -> str:
@@ -316,7 +314,15 @@ async def live() -> None:
             user, other = random.sample(RIVALS.get(path, ("ada", "sam", "lin", "raj")), 2)
             agent = agents[user]
             events.append(
-                decision(user, agent, now, path, random.choice(["warn", "block"]), [other], random.choice(["symbol", "lines", "file", "plan"]))
+                decision(
+                    user,
+                    agent,
+                    now,
+                    path,
+                    random.choice(["warn", "block"]),
+                    [other],
+                    random.choice(["symbol", "lines", "file", "plan"]),
+                )
             )
         elif roll < 0.9:
             path = random.choice(paths[:6])
@@ -324,7 +330,13 @@ async def live() -> None:
             events.append(conflict([a, b], now, path))
         else:
             events.append(
-                {"type": "decision_feedback_update", "decision_id": "seed", "useful_count": tick, "noise_count": tick // 4, "timestamp": now}
+                {
+                    "type": "decision_feedback_update",
+                    "decision_id": "seed",
+                    "useful_count": tick,
+                    "noise_count": tick // 4,
+                    "timestamp": now,
+                }
             )
         EVENTS.extend(events)
         frame = json.dumps({"type": "hivelane_feed", "events": events})
@@ -366,8 +378,24 @@ async def room_socket(socket: WebSocket, room_id: str) -> None:
         await send({"type": "room_policy_update", "require_approval": False})
         for user, agent in TEAM:
             await send({"type": "user_joined", "user_id": user, "agent": agent})
-        await send(plan("ada", "claude-code", now - 600, "OAuth login", ["src/auth/login.ts", "src/auth/oauth/callback.ts", "src/auth/oauth/state.ts", "tests/test_oauth.py"]))
-        await send(plan("lin", "codex", now - 900, "Index overlaps by path", ["server/room.py", "server/store.py", "server/index.py"]))
+        await send(
+            plan(
+                "ada",
+                "claude-code",
+                now - 600,
+                "OAuth login",
+                ["src/auth/login.ts", "src/auth/oauth/callback.ts", "src/auth/oauth/state.ts", "tests/test_oauth.py"],
+            )
+        )
+        await send(
+            plan(
+                "lin",
+                "codex",
+                now - 900,
+                "Index overlaps by path",
+                ["server/room.py", "server/store.py", "server/index.py"],
+            )
+        )
         SOCKETS.add(socket)
         # More than a real relay's catch-up, so the charts open with something.
         await send({"type": "hivelane_feed", "events": list(EVENTS)})

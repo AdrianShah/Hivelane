@@ -166,7 +166,9 @@ PULL_HINT_MEMORY = 256
 def will_ask_again(event: NormalizedEvent, ack: EventAck) -> bool:
     """The hook throws this ack away and asks again once it is its turn
     (hook_fast.wait_turn), so nothing said only once may go out on it."""
-    return event.hold == 0 and adapter_base.can_wait_turn(ack.model_dump(include={"decision", "queue_position", "scope"}))
+    return event.hold == 0 and adapter_base.can_wait_turn(
+        ack.model_dump(include={"decision", "queue_position", "scope"})
+    )
 
 
 async def _close_quietly(socket: Any) -> None:
@@ -341,9 +343,7 @@ class RoomConnection:
         # order sent: request_id -> (session_id, future, monotonic sent-at).
         # A relay that echoes request_id is paired exactly; one that does not
         # is answered first-in-first-out.
-        self._plan_waiters: OrderedDict[
-            str, tuple[str, asyncio.Future[PlanConflicts], float]
-        ] = OrderedDict()
+        self._plan_waiters: OrderedDict[str, tuple[str, asyncio.Future[PlanConflicts], float]] = OrderedDict()
         # session_id -> notes (plan conflicts, someone waiting for a file we
         # hold) to surface on that session's next pre_edit ack. "*:<repo_id>"
         # holds notes for whichever session in that repo comes first.
@@ -507,8 +507,15 @@ class RoomConnection:
         if event.kind == "pre_edit":
             branch = (head.branch or "") if head else ""
             ack = await self._handle_pre_edit(
-                event, rel, repo_id, branch=branch, same_chat=same_chat, siblings=siblings,
-                own_names=own_names, root=root, primary=binding.connection,
+                event,
+                rel,
+                repo_id,
+                branch=branch,
+                same_chat=same_chat,
+                siblings=siblings,
+                own_names=own_names,
+                root=root,
+                primary=binding.connection,
             )
             if will_ask_again(event, ack):
                 return ack  # the notes go on the answer the agent will read
@@ -516,7 +523,10 @@ class RoomConnection:
             for note in (
                 self.waits.release_note(repo_id, rel, event.session_id, ack),
                 self.deps.note_for(
-                    rel, event.old_content, repo_id, session=f"{event.session_id}/{event.subagent_id or ''}",
+                    rel,
+                    event.old_content,
+                    repo_id,
+                    session=f"{event.session_id}/{event.subagent_id or ''}",
                     editing=lambda: edit_symbols(rel, event.old_content, event.edit_hints)[0],
                 ),
                 self._take_session_notes(event.session_id, repo_id),
@@ -533,9 +543,7 @@ class RoomConnection:
         self.waits.edited(repo_id, rel, event.session_id)
         if self.outcomes is not None:
             self.outcomes.observe_edit(root, rel, event.session_id)
-        return await self._handle_post_edit(
-            event, rel, repo_id, binding.share_diffs, binding.redactor
-        )
+        return await self._handle_post_edit(event, rel, repo_id, binding.share_diffs, binding.redactor)
 
     def _mark_told(self, event: NormalizedEvent, repo_id: str, rel: str, ack: EventAck) -> EventAck:
         """A harmless warn the session already had (same teammate, same file,
@@ -578,9 +586,7 @@ class RoomConnection:
             return EventAck()
         summary = truncate_utf8(binding.redactor.text(clean_text(summary)) or "", MAX_TEXT_BYTES)
         tracked = await asyncio.to_thread(tracked_files, root) if root is not None else []
-        files = [
-            f for f in resolve_plan_files(event.files or [], tracked) if not binding.ignore.matches(f)
-        ]
+        files = [f for f in resolve_plan_files(event.files or [], tracked) if not binding.ignore.matches(f)]
         # Symbols are backticked text from the same plan: one that redaction
         # would change is a secret, not an identifier, so it is dropped.
         names = [clean_text(s) or "" for s in (event.symbols or [])]
@@ -705,9 +711,17 @@ class RoomConnection:
         if self.outcomes is not None and response.decision != "allow":
             # Recorded locally for outcome labels; may calibrate a warn.
             ack = self.outcomes.observe_decision(
-                ack, conn=self, primary=primary or self, root=root, rel=rel, repo_id=repo_id,
-                branch=branch, session_id=event.session_id, symbols=list(names),
-                line_ranges=[list(r) for r in ranges], decision_id=response.decision_id,
+                ack,
+                conn=self,
+                primary=primary or self,
+                root=root,
+                rel=rel,
+                repo_id=repo_id,
+                branch=branch,
+                session_id=event.session_id,
+                symbols=list(names),
+                line_ranges=[list(r) for r in ranges],
+                decision_id=response.decision_id,
             )
         return ack
 
@@ -806,8 +820,13 @@ class RoomConnection:
         request_id = uuid.uuid4().hex
         try:
             request = BriefRequest(
-                request_id=request_id, op=op, repo_id=repo_id,  # type: ignore[arg-type]
-                base_rev=base_rev, brief=brief, tasks=tasks or [], snapshot=snapshot or [],
+                request_id=request_id,
+                op=op,
+                repo_id=repo_id,  # type: ignore[arg-type]
+                base_rev=base_rev,
+                brief=brief,
+                tasks=tasks or [],
+                snapshot=snapshot or [],
             )
         except ValueError as exc:
             return {"ok": False, "reason": "invalid", "detail": str(exc)}
@@ -932,11 +951,19 @@ class RoomConnection:
             names = list(dict.fromkeys([*previous.symbols, *names]))[: symbols.MAX_SYMBOLS]
         if self.provenance is not None:
             self.provenance.note_change(
-                event, user=self.person or self.name, new=new, ranges=ranges, symbols=names,
-                known_old=known_old, redactor=redactor,
+                event,
+                user=self.person or self.name,
+                new=new,
+                ranges=ranges,
+                symbols=names,
+                known_old=known_old,
+                redactor=redactor,
             )
         self._batch[(repo_id, rel)] = FileChange(
-            file_path=rel, diff=diff, symbols=names, line_ranges=ranges,
+            file_path=rel,
+            diff=diff,
+            symbols=names,
+            line_ranges=ranges,
             # The version these line ranges are numbered in: the file now.
             version=self.cipher.content_version(new) if known_old else "",
         )
@@ -953,8 +980,7 @@ class RoomConnection:
         self._old_content[key] = content
         self._old_content_chars += len(content)
         while self._old_content and (
-            len(self._old_content) > OLD_CONTENT_CACHE_SIZE
-            or self._old_content_chars > OLD_CONTENT_BUDGET
+            len(self._old_content) > OLD_CONTENT_CACHE_SIZE or self._old_content_chars > OLD_CONTENT_BUDGET
         ):
             _, dropped = self._old_content.popitem(last=False)
             self._old_content_chars -= len(dropped)
@@ -1028,8 +1054,15 @@ class RoomConnection:
         without a key, or a message that cannot be encoded or made to fit a
         frame). Never raises: a caller's batch must not die with one message."""
         sealable = (
-            ActivityMessage, IntentMessage, EditCheckRequest, PlanMessage, FileRequest, TaskRequest, PendingChanges,
-            NegotiateRequest, BriefRequest,
+            ActivityMessage,
+            IntentMessage,
+            EditCheckRequest,
+            PlanMessage,
+            FileRequest,
+            TaskRequest,
+            PendingChanges,
+            NegotiateRequest,
+            BriefRequest,
         )
         if self.e2e_required and self.e2e_key is None and isinstance(message, sealable):
             # An e2e room without a key: never fall back to cleartext.
@@ -1055,8 +1088,15 @@ class RoomConnection:
         urgent = isinstance(
             message,
             (
-                EditCheckRequest, PlanMessage, FileRequest, JoinDecision, RoomPolicy, TaskRequest,
-                NegotiateRequest, BriefRequest, MergeOrderRequest,  # `hivelane order` waits for its answer
+                EditCheckRequest,
+                PlanMessage,
+                FileRequest,
+                JoinDecision,
+                RoomPolicy,
+                TaskRequest,
+                NegotiateRequest,
+                BriefRequest,
+                MergeOrderRequest,  # `hivelane order` waits for its answer
             ),
         )
         self.outbox.put(payload, urgent=urgent)
@@ -1066,8 +1106,15 @@ class RoomConnection:
         """message as the JSON frame to send (sealed in an e2e room), or None
         when even its slimmest form is over MAX_FRAME_BYTES."""
         sealable = (
-            ActivityMessage, IntentMessage, EditCheckRequest, PlanMessage, FileRequest, TaskRequest, PendingChanges,
-            NegotiateRequest, BriefRequest,
+            ActivityMessage,
+            IntentMessage,
+            EditCheckRequest,
+            PlanMessage,
+            FileRequest,
+            TaskRequest,
+            PendingChanges,
+            NegotiateRequest,
+            BriefRequest,
         )
         if isinstance(message, PendingChanges):
             return self._encode_pending(message)
@@ -1097,11 +1144,7 @@ class RoomConnection:
         candidates = [message, message.model_copy(update={"files": slim})]
         for keep in (len(files) // 2, len(files) // 4, 20):
             if 0 < keep < len(files):
-                candidates.append(
-                    message.model_copy(
-                        update={"files": slim[:keep], "truncated": True}
-                    )
-                )
+                candidates.append(message.model_copy(update={"files": slim[:keep], "truncated": True}))
         for candidate in candidates:
             sealed = self._seal(candidate) if self.e2e_key is not None else candidate
             if len(sealed.e2e) > E2E_MAX_CHARS:
@@ -1803,9 +1846,7 @@ class RoomConnection:
 
         if kind == "plan_conflicts":
             echoed = data.get("request_id")
-            self._on_plan_conflicts(
-                PlanConflicts.model_validate(data), echoed if isinstance(echoed, str) else None
-            )
+            self._on_plan_conflicts(PlanConflicts.model_validate(data), echoed if isinstance(echoed, str) else None)
             return
 
         if kind == "hivelane_feed":
@@ -1864,10 +1905,7 @@ class RoomConnection:
             return
 
         if kind == "name_rejected":
-            self._set_fatal(
-                f"the relay rejected the name {self.name!r}: {data.get('reason', '')}\n"
-                f"{self.rename_hint}"
-            )
+            self._set_fatal(f"the relay rejected the name {self.name!r}: {data.get('reason', '')}\n{self.rename_hint}")
         elif kind == "room_rejected":
             if self._approval_unanswered(str(data.get("reason") or "")):
                 return
@@ -1896,9 +1934,7 @@ class RoomConnection:
 
 
 # Relay frames that answer a join without admitting it.
-_NOT_ADMISSION = frozenset(
-    {"join_pending", "room_rejected", "name_rejected", "version_rejected", "rate_limited"}
-)
+_NOT_ADMISSION = frozenset({"join_pending", "room_rejected", "name_rejected", "version_rejected", "rate_limited"})
 
 
 def _chunk_changes(changes: list[FileChange], budget: int) -> list[list[FileChange]]:

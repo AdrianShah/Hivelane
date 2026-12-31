@@ -46,9 +46,7 @@ MAX_INTENTS_PER_MEMBER = 8
 def plan_symbols_intersect(a: list[str], b: list[str]) -> bool:
     """symbols_intersect for plans, which are not tied to one file: an import
     edit is file-local, so "<imports>" never matches across plans or files."""
-    return symbols_intersect(
-        [s for s in a if s != IMPORTS_SYMBOL], [s for s in b if s != IMPORTS_SYMBOL]
-    )
+    return symbols_intersect([s for s in a if s != IMPORTS_SYMBOL], [s for s in b if s != IMPORTS_SYMBOL])
 
 
 _MENTION_CACHE: OrderedDict[tuple[str, ...], re.Pattern[str]] = OrderedDict()
@@ -165,9 +163,7 @@ class DeclaredWork:
 
     # --- plans -----------------------------------------------------------------
 
-    def record_plan(
-        self, message: PlanMessage, now: float, agent: AgentKind
-    ) -> PlanUpdate:
+    def record_plan(self, message: PlanMessage, now: float, agent: AgentKind) -> PlanUpdate:
         """Store message as its sender's current plan, replacing any earlier one."""
         update = PlanUpdate(
             user_id=message.user_id,
@@ -187,26 +183,17 @@ class DeclaredWork:
         trim_per_member(self._plans, message.user_id, MAX_PLANS_PER_MEMBER)
         return update
 
-    def active_in(
-        self, repo_id: str, now: float, is_active: IsActive, exclude: str = ""
-    ) -> list[PlanUpdate]:
+    def active_in(self, repo_id: str, now: float, is_active: IsActive, exclude: str = "") -> list[PlanUpdate]:
         """Connected members' unexpired plans in one repo, but for exclude's."""
         return [
             plan
             for (other_id, _repo), plan in self._plans.items()
-            if other_id != exclude
-            and is_active(other_id)
-            and plan.repo_id == repo_id
-            and plan.expires_at > now
+            if other_id != exclude and is_active(other_id) and plan.repo_id == repo_id and plan.expires_at > now
         ]
 
     def active_plans(self, now: float, is_active: IsActive) -> list[PlanUpdate]:
         """Unexpired plans of connected members (spectator catch-up)."""
-        return [
-            plan
-            for (user_id, _repo), plan in self._plans.items()
-            if plan.expires_at > now and is_active(user_id)
-        ]
+        return [plan for (user_id, _repo), plan in self._plans.items() if plan.expires_at > now and is_active(user_id)]
 
     def plan_mentions(
         self,

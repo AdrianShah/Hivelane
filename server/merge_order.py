@@ -367,10 +367,7 @@ def _score(milli: int) -> float:
 def _pair_summary(pair: _Pair) -> str:
     if pair.weight == 0:
         shared = ", ".join(o.path for o in pair.files[:NAMED_FILES])
-        return (
-            f"{pair.a} and {pair.b} both change {shared}, in different places: "
-            "either order should rebase cleanly"
-        )
+        return f"{pair.a} and {pair.b} both change {shared}, in different places: either order should rebase cleanly"
     where = _files_text(pair.files)
     if pair.cost_a_first == pair.cost_b_first:
         return f"{pair.a} and {pair.b} overlap in {where}: either order leaves the same to resolve"
@@ -402,9 +399,7 @@ def _within_budget(members: list[_Member], budget: int) -> tuple[int, int]:
     return len(members), used
 
 
-def plan_repo(
-    updates: list[PendingUpdate], repo_id: str = "", budget: int = MAX_FILE_COMPARISONS
-) -> MergePlan:
+def plan_repo(updates: list[PendingUpdate], repo_id: str = "", budget: int = MAX_FILE_COMPARISONS) -> MergePlan:
     """The suggested landing order for one repo's pending reports, comparing
     at most budget shared files."""
     return _plan_repo(updates, repo_id, budget)[0]
@@ -483,9 +478,7 @@ def _plan_repo(updates: list[PendingUpdate], repo_id: str, budget: int) -> tuple
             group=group_of.get(node, -1),
             e2e=update.e2e,
         )
-        earlier = [
-            other for other in order[: position[node]] if _edge(edges, other, node) is not None
-        ]
+        earlier = [other for other in order[: position[node]] if _edge(edges, other, node) is not None]
         step.rebase_onto = [members[o].user_id for o in earlier if _edge(edges, o, node).weight > 0]  # type: ignore[union-attr]
         step.cost = _score(sum(cost[o][node] for o in earlier))
         lead = not any(group_of.get(o) == group_of.get(node) for o in order[: position[node]])
@@ -576,7 +569,11 @@ def _step_reason(
         return f"Overlaps nobody's unpushed work: lands cleanly at any time.{note}"
     if not conflicting:
         names = ", ".join(members[o].user_id for o in later)
-        tail = f" {', '.join(members[o].user_id for o in clean)} only share files with it in different places." if clean else ""
+        tail = (
+            f" {', '.join(members[o].user_id for o in clean)} only share files with it in different places."
+            if clean
+            else ""
+        )
         start = "Land first" if lead else "Land next (nothing above conflicts with it)"
         return f"{start}: {names} then rebase{'s' if len(later) == 1 else ''} onto it.{tail}{note}"
     parts = []
@@ -636,9 +633,7 @@ def _plan_summary(
     return " ".join(sentences)
 
 
-def plan_room(
-    updates: list[PendingUpdate], repo_id: str = "", budget: int = MAX_FILE_COMPARISONS
-) -> list[MergePlan]:
+def plan_room(updates: list[PendingUpdate], repo_id: str = "", budget: int = MAX_FILE_COMPARISONS) -> list[MergePlan]:
     """Plans for every repo with pending reports (or just repo_id), in repo
     order, sharing budget shared-file comparisons between them."""
     by_repo: dict[str, list[PendingUpdate]] = {}

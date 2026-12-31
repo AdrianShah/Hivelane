@@ -98,13 +98,9 @@ def test_huge_diffs_are_capped_and_huge_inputs_go_path_only(tmp_path: Path) -> N
         daemon = Daemon("TEAM42", "ada", port=4699, batch_seconds=30)
         old = "".join(f"line {i}\n" for i in range(20_000))  # ~200 KB
         new = old.replace("line 1", "LINE 1")
-        await daemon.handle_event(
-            event("post_edit", tmp_path, tmp_path / "big.txt", old_content=old, new_content=new)
-        )
+        await daemon.handle_event(event("post_edit", tmp_path, tmp_path / "big.txt", old_content=old, new_content=new))
         huge = "x" * (600 * 1024)
-        await daemon.handle_event(
-            event("post_edit", tmp_path, tmp_path / "huge.txt", old_content="", new_content=huge)
-        )
+        await daemon.handle_event(event("post_edit", tmp_path, tmp_path / "huge.txt", old_content="", new_content=huge))
         batch = {key[1]: change for key, change in daemon._batch.items()}
         return batch["big.txt"].diff, batch["huge.txt"].diff
 
@@ -119,9 +115,7 @@ def test_a_huge_prompt_is_capped_and_activity_frames_fit(tmp_path: Path) -> None
         await daemon.handle_event(event("intent", tmp_path, prompt="p" * (600 * 1024)))
         assert len(daemon._last_prompt.encode()) <= MAX_TEXT_BYTES
         for n in range(12):
-            daemon.connection._batch[("", f"f{n}.py")] = FileChange(
-                file_path=f"f{n}.py", diff="d" * MAX_DIFF_BYTES
-            )
+            daemon.connection._batch[("", f"f{n}.py")] = FileChange(file_path=f"f{n}.py", diff="d" * MAX_DIFF_BYTES)
         daemon.flush_batch()
         frames = []
         for queue in (daemon.outbox.urgent, daemon.outbox.bulk):
@@ -145,15 +139,16 @@ def test_truncate_utf8_respects_character_boundaries() -> None:
 
 
 def test_a_lone_surrogate_prompt_does_not_poison_later_sends(tmp_path: Path) -> None:
-    raw = json.loads(json.dumps({"kind": "intent", "agent": "claude-code", "session_id": "s",
-                                 "cwd": str(tmp_path), "prompt": "fix \ud83d"}))
+    raw = json.loads(
+        json.dumps(
+            {"kind": "intent", "agent": "claude-code", "session_id": "s", "cwd": str(tmp_path), "prompt": "fix \ud83d"}
+        )
+    )
 
     async def scenario() -> list[dict[str, Any]]:
         daemon = Daemon("TEAM42", "ada", port=4699, batch_seconds=30)
         await daemon.handle_event(NormalizedEvent.model_validate(raw))
-        await daemon.handle_event(
-            event("post_edit", tmp_path, tmp_path / "a.py", old_content="a\n", new_content="b\n")
-        )
+        await daemon.handle_event(event("post_edit", tmp_path, tmp_path / "a.py", old_content="a\n", new_content="b\n"))
         daemon.flush_batch()
         return _drain_all(daemon.connection)
 
@@ -450,15 +445,18 @@ def test_a_plan_carries_a_request_id_its_reply_is_matched_by(tmp_path: Path) -> 
     async def scenario() -> tuple[str, Any]:
         daemon = Daemon("TEAM42", "ada", port=4699, edit_check_timeout=2.0)
         daemon.connected = True
-        task = asyncio.create_task(
-            daemon.handle_event(event("plan", tmp_path, summary="refactor", files=["a.py"]))
-        )
+        task = asyncio.create_task(daemon.handle_event(event("plan", tmp_path, summary="refactor", files=["a.py"])))
         await asyncio.sleep(0.05)
         sent = _drain_all(daemon.connection)[0]
-        daemon._handle_frame(json.dumps({
-            "type": "plan_conflicts", "request_id": sent["request_id"],
-            "conflicts": [{"file_path": "a.py", "user_id": "sam", "kind": "edited", "seconds_ago": 3}],
-        }))
+        daemon._handle_frame(
+            json.dumps(
+                {
+                    "type": "plan_conflicts",
+                    "request_id": sent["request_id"],
+                    "conflicts": [{"file_path": "a.py", "user_id": "sam", "kind": "edited", "seconds_ago": 3}],
+                }
+            )
+        )
         return sent["request_id"], await task
 
     request_id, ack = asyncio.run(scenario())
@@ -478,7 +476,9 @@ def test_an_unanswered_approval_asks_again_and_stays_waiting() -> None:
     # A full approval queue is no answer either.
     conn.retry_after = 0.0
     conn._handle_frame(
-        json.dumps({"type": "room_rejected", "reason": "too many join requests are waiting for approval; try again later"})
+        json.dumps(
+            {"type": "room_rejected", "reason": "too many join requests are waiting for approval; try again later"}
+        )
     )
     assert conn.fatal is None and conn.retry_after >= room_connection.APPROVAL_RETRY_SECONDS
 

@@ -115,12 +115,18 @@ def turn_end_settings(command: str = HOOK_COMMAND) -> dict[str, list[dict[str, A
     """The end-of-turn entry. Not base.turn_end_hook: Gemini CLI counts the
     timeout in milliseconds, where base's 35 would kill the hook at once."""
     return {
-        "AfterAgent": [{"hooks": [{
-            "type": "command",
-            "name": "hivelane",
-            "command": f"{command}{base.HOLD_FLAG}{TURN_END_HOLD}",
-            "timeout": TURN_END_TIMEOUT_MS,
-        }]}]
+        "AfterAgent": [
+            {
+                "hooks": [
+                    {
+                        "type": "command",
+                        "name": "hivelane",
+                        "command": f"{command}{base.HOLD_FLAG}{TURN_END_HOLD}",
+                        "timeout": TURN_END_TIMEOUT_MS,
+                    }
+                ]
+            }
+        ]
     }
 
 
@@ -139,8 +145,12 @@ def _explore_event(session_id: str, cwd: str, tool: Any, tool_input: Any, respon
     scope = tool_input.get("dir_path")
     pattern = tool_input.get("pattern")
     return base.explore_event(
-        AGENT, session_id, cwd, scope if isinstance(scope, str) and scope else [],
-        search=pattern if isinstance(pattern, str) else "", tool=tool,
+        AGENT,
+        session_id,
+        cwd,
+        scope if isinstance(scope, str) and scope else [],
+        search=pattern if isinstance(pattern, str) else "",
+        tool=tool,
     )
 
 
@@ -181,8 +191,14 @@ def normalize_payload(payload: Any) -> list[dict[str, Any]]:
     if tool in SHELL_TOOLS and isinstance(tool_input, dict):
         kind = "pre_shell" if event_name == "BeforeTool" else "post_shell"
         event = base.shell_event(
-            AGENT, kind, session_id, cwd, tool_input.get("command"), tool=tool,
-            call_id=payload.get("tool_use_id"), directory=tool_input.get("dir_path"),
+            AGENT,
+            kind,
+            session_id,
+            cwd,
+            tool_input.get("command"),
+            tool=tool,
+            call_id=payload.get("tool_use_id"),
+            directory=tool_input.get("dir_path"),
         )
         return [event] if event is not None else []
     if tool in EXPLORE_TOOLS:
@@ -200,13 +216,26 @@ def normalize_payload(payload: Any) -> list[dict[str, Any]]:
     path = base.absolute(path, cwd)
     if event_name == "BeforeTool":
         hints = base.string_hints(tool_input) if tool == "replace" else None
-        return [base.make_event(AGENT, "pre_edit", session_id, cwd, file_path=path, tool=tool,
-                                old_content=base.read_text(path), edit_hints=hints)]
+        return [
+            base.make_event(
+                AGENT,
+                "pre_edit",
+                session_id,
+                cwd,
+                file_path=path,
+                tool=tool,
+                old_content=base.read_text(path),
+                edit_hints=hints,
+            )
+        ]
     response = payload.get("tool_response")
     if isinstance(response, dict) and response.get("error"):
         return []  # the tool failed (say, old_string not found): nothing was edited
-    return [base.make_event(AGENT, "post_edit", session_id, cwd, file_path=path, tool=tool,
-                            new_content=base.read_text(path))]
+    return [
+        base.make_event(
+            AGENT, "post_edit", session_id, cwd, file_path=path, tool=tool, new_content=base.read_text(path)
+        )
+    ]
 
 
 # Gemini CLI documents hookSpecificOutput.additionalContext on BeforeAgent
@@ -244,7 +273,12 @@ def render_ack(event: dict[str, Any], ack: Any) -> str:
         if not note:
             return ""
         return hook_json.dumps(
-            {"hookSpecificOutput": {"hookEventName": "AfterTool", "additionalContext": f"Hivelane shared notes: {note}"}}
+            {
+                "hookSpecificOutput": {
+                    "hookEventName": "AfterTool",
+                    "additionalContext": f"Hivelane shared notes: {note}",
+                }
+            }
         )
     if event.get("kind") not in base.DECIDING_KINDS:
         return render_context(event.get("kind"), base.ack_context(ack), base.ack_status(ack))

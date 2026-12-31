@@ -127,7 +127,9 @@ def test_e2e_with_save_project_writes_project_file(machine: Machine) -> None:
     assert tomllib.loads(machine.project_file().read_text(encoding="utf-8"))["e2e"] is True
 
 
-def test_a_teammate_sets_the_key_they_were_given(machine: Machine, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_teammate_sets_the_key_they_were_given(
+    machine: Machine, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     machine.project_file().write_text('room = "K7Q2XM"\ne2e = true\n', encoding="utf-8")
     monkeypatch.setattr("sys.stdin", io.StringIO("given-by-ada-1234567890\n"))
     assert cli.main(["key", "set"]) == 0
@@ -189,13 +191,26 @@ def test_room_commands_go_to_the_daemon(machine: Machine, capsys: pytest.Capture
 
 def test_status_shows_requests_waits_and_encryption() -> None:
     status = {
-        "version": "0.1.0", "pid": 1, "port": 4600,
-        "repos": [{
-            "root": "/r", "room": "K7Q2XM", "relay": "wss://x/ws", "name": "ada", "agent": "claude-code",
-            "connected": False, "peers": [], "e2e": True, "e2e_key": True, "owner": True,
-            "require_approval": True, "awaiting_approval": {"request_id": "r1", "reason": "x"},
-            "join_requests": [{"request_id": "abc", "name": "eve", "agent": "cursor"}],
-        }],
+        "version": "0.1.0",
+        "pid": 1,
+        "port": 4600,
+        "repos": [
+            {
+                "root": "/r",
+                "room": "K7Q2XM",
+                "relay": "wss://x/ws",
+                "name": "ada",
+                "agent": "claude-code",
+                "connected": False,
+                "peers": [],
+                "e2e": True,
+                "e2e_key": True,
+                "owner": True,
+                "require_approval": True,
+                "awaiting_approval": {"request_id": "r1", "reason": "x"},
+                "join_requests": [{"request_id": "abc", "name": "eve", "agent": "cursor"}],
+            }
+        ],
     }
     text = "\n".join(status_cli.format_status(status, 4600) or [])
     assert "end-to-end encrypted" in text

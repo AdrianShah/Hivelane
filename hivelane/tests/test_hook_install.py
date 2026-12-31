@@ -30,12 +30,7 @@ def write_existing(path: Path) -> None:
 
 
 def hivelane_hooks(groups: list[dict]) -> list[dict]:
-    return [
-        hook
-        for group in groups
-        for hook in group.get("hooks", [])
-        if "hivelane hook" in hook.get("command", "")
-    ]
+    return [hook for group in groups for hook in group.get("hooks", []) if "hivelane hook" in hook.get("command", "")]
 
 
 def test_install_merges_and_is_idempotent(

@@ -69,7 +69,9 @@ def full_trust(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 # --- the inbox (sender fully trusted) ------------------------------------------------
 
 
-def test_an_incoming_request_reaches_the_session_that_edited_the_file(capsys: pytest.CaptureFixture[str], full_trust: None) -> None:
+def test_an_incoming_request_reaches_the_session_that_edited_the_file(
+    capsys: pytest.CaptureFixture[str], full_trust: None
+) -> None:
     conn = RoomConnection("ROOM", "ada")
     conn.waits.last_editor[("", REL)] = "s-editor"
     conn._dispatch_frame(update())
@@ -107,10 +109,14 @@ def test_answered_cancelled_and_other_repos(full_trust: None) -> None:
 
 def test_the_askers_agent_hears_the_answer(full_trust: None) -> None:
     conn = RoomConnection("ROOM", "sam")
-    conn._dispatch_frame(update(from_user="sam", to_user="ada", state="answered", outcome="replied", reply="done in 5 min"))
+    conn._dispatch_frame(
+        update(from_user="sam", to_user="ada", state="answered", outcome="replied", reply="done in 5 min")
+    )
     context = conn.negotiation.take_context("s", "")
     assert "ada answered your request" in context and "done in 5 min" in context
-    conn._dispatch_frame(update(thread_id="9999888877776666", from_user="sam", to_user="ada", state="answered", outcome="yielded"))
+    conn._dispatch_frame(
+        update(thread_id="9999888877776666", from_user="sam", to_user="ada", state="answered", outcome="yielded")
+    )
     assert "yielded net/client.py (connect) to you" in conn.negotiation.take_context("s", "")
     conn._dispatch_frame(update(thread_id="5555444433332222", from_user="sam", to_user="ada", state="expired"))
     assert "expired unanswered" in conn.negotiation.take_context("s", "")
@@ -129,11 +135,18 @@ def test_thread_ids_resolve_from_a_prefix() -> None:
 def test_asks_and_answers_are_sealed_in_an_e2e_room() -> None:
     key = crypto.derive("correct horse", "ROOM")
     conn = RoomConnection("ROOM", "ada", settings=RoomSettings(e2e=True), e2e_key=key)
-    sealed = conn._seal(NegotiateRequest(request_id="r", op="ask", file_path=REL, symbols=["connect"], text="secret", repo_id="id"))
+    sealed = conn._seal(
+        NegotiateRequest(request_id="r", op="ask", file_path=REL, symbols=["connect"], text="secret", repo_id="id")
+    )
     assert sealed.file_path == key.hash(REL) and sealed.symbols == [key.hash("connect")]
     assert sealed.text == "" and sealed.repo_id == key.repo_token("id")
     kind, envelope = key.open(sealed.e2e)
-    assert (kind, envelope["file_path"], envelope["symbols"], envelope["text"]) == ("negotiate", REL, ["connect"], "secret")
+    assert (kind, envelope["file_path"], envelope["symbols"], envelope["text"]) == (
+        "negotiate",
+        REL,
+        ["connect"],
+        "secret",
+    )
     reply = conn._seal(NegotiateRequest(request_id="r", op="reply", thread_id="t", text="ok then"))
     _, opened = key.open(reply.e2e)
     assert reply.text == "" and opened["text"] == "ok then"
@@ -167,13 +180,19 @@ class NegotiationRelay(StubRelay):
             data = json.loads(raw)
             if data.get("type") == "join":
                 self.joins[room].append(data)
-                await ws.send(json.dumps({"type": "user_joined", "user_id": str(data.get("name") or "").lower(), "agent": "claude-code"}))
+                await ws.send(
+                    json.dumps(
+                        {"type": "user_joined", "user_id": str(data.get("name") or "").lower(), "agent": "claude-code"}
+                    )
+                )
                 continue
             self.frames[room].append(data)
             if data.get("type") == "negotiate":
                 answer: dict[str, Any] = {"type": "negotiate_reply", "request_id": data["request_id"], "ok": True}
                 if data["op"] == "ask":
-                    answer["thread"] = thread(from_user="ada", to_user="sam", file_path=data["file_path"], text=data["text"])
+                    answer["thread"] = thread(
+                        from_user="ada", to_user="sam", file_path=data["file_path"], text=data["text"]
+                    )
                 await ws.send(json.dumps(answer))
 
     async def push(self, frame: dict[str, Any]) -> None:
@@ -273,7 +292,9 @@ def test_ask_through_the_daemon_endpoint(tmp_path: Path) -> None:
         async with NegotiationRelay() as relay:
             daemon = await started(repo, relay)
             answer = await daemon.negotiate_op(
-                NegotiateOp(cwd=str(repo), op="ask", file_path=REL, symbols=["connect"], text="timeout please", to="Sam")
+                NegotiateOp(
+                    cwd=str(repo), op="ask", file_path=REL, symbols=["connect"], text="timeout please", to="Sam"
+                )
             )
             sent = [f for f in relay.frames["ROOM"] if f.get("type") == "negotiate"]
             listed = await daemon.negotiate_op(NegotiateOp(cwd=str(repo), op="list"))
@@ -353,7 +374,9 @@ def test_partial_structure_cannot_smuggle_prose_in_names() -> None:
 def test_partial_answers_hold_the_reply_text() -> None:
     conn = RoomConnection("ROOM", "sam")
     trusting(conn, "ada", "partial")
-    conn._dispatch_frame(update(from_user="sam", to_user="ada", state="answered", outcome="replied", reply="secret reply"))
+    conn._dispatch_frame(
+        update(from_user="sam", to_user="ada", state="answered", outcome="replied", reply="secret reply")
+    )
     context = conn.negotiation.take_context("s", "")
     assert "teammate ada answered your request about net/client.py" in context and "secret reply" not in context
     conn.negotiation.approve("abcd1234ef567890")
@@ -394,8 +417,6 @@ def test_relay_notes_pass_without_teammate_text() -> None:
     assert "was not delivered" in conn.negotiation.take_context("s", "")
     conn._dispatch_frame(update(thread_id="5555444433332222", from_user="sam", to_user="ada", state="expired"))
     assert "expired unanswered" in conn.negotiation.take_context("s", "")
-
-
 
 
 def test_deny_drops_the_message_and_tells_the_sender_only_not_delivered(tmp_path: Path) -> None:

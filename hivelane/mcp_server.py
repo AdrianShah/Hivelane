@@ -151,6 +151,7 @@ class DaemonClient:
 
     def outcome_feedback(self, ref: str, useful: bool, root: str = "") -> dict[str, Any]:
         return self._request("/outcomes/feedback", {"ref": ref, "useful": useful, "root": root}) or {}
+
     def exploration(self, body: dict[str, Any]) -> dict[str, Any]:
         return self._request("/exploration", body) or {}
 
@@ -216,7 +217,9 @@ TOOLS: list[dict[str, Any]] = [
         "description": "Shows whether this repo is connected to a Hivelane room (room, state, teammates, dashboard and share links). Works with the daemon stopped.",
         "inputSchema": {
             "type": "object",
-            "properties": {"root": {"type": "string", "description": "repo directory (default: the server's working directory)"}},
+            "properties": {
+                "root": {"type": "string", "description": "repo directory (default: the server's working directory)"}
+            },
         },
     },
     {
@@ -284,7 +287,10 @@ TOOLS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "area": {"type": "string", "description": "the directory (or file) the summary covers, e.g. server/auth"},
+                "area": {
+                    "type": "string",
+                    "description": "the directory (or file) the summary covers, e.g. server/auth",
+                },
                 "summary": {"type": "string", "description": "the summary, at most 600 characters"},
                 "files": {"type": "array", "items": {"type": "string"}, "description": "the key files it is about"},
             },
@@ -310,10 +316,22 @@ TOOLS: list[dict[str, Any]] = [
                 "title": {"type": "string", "description": "what needs doing, in one line"},
                 "body": {"type": "string"},
                 "files": {"type": "array", "items": {"type": "string"}},
-                "areas": {"type": "array", "items": {"type": "string"}, "description": "directories, for files that do not exist yet"},
+                "areas": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "directories, for files that do not exist yet",
+                },
                 "check": {"type": "string", "description": "command to run before done"},
-                "landing": {"type": "string", "enum": ["pr", "push"], "description": "dependent tasks wait until it lands this way"},
-                "after": {"type": "array", "items": {"type": "string"}, "description": "task ids that must be done first"},
+                "landing": {
+                    "type": "string",
+                    "enum": ["pr", "push"],
+                    "description": "dependent tasks wait until it lands this way",
+                },
+                "after": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "task ids that must be done first",
+                },
                 "for": {"type": "string", "description": "a teammate's name to suggest it for (optional)"},
             },
             "required": ["title"],
@@ -381,7 +399,10 @@ TOOLS: list[dict[str, Any]] = [
                     "description": "each: key, title, body, areas (directories), files, depends_on (keys), check, suggested_for",
                 },
                 "dry_run": {"type": "boolean", "description": "only check it; share nothing"},
-                "replace": {"type": "integer", "description": "the revision of the room's plan this replaces, if it has one"},
+                "replace": {
+                    "type": "integer",
+                    "description": "the revision of the room's plan this replaces, if it has one",
+                },
             },
             "required": ["brief", "tasks"],
         },
@@ -416,7 +437,11 @@ TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "path": {"type": "string", "description": "the file"},
                 "text": {"type": "string", "description": "what you need, in a sentence or two"},
-                "symbols": {"type": "array", "items": {"type": "string"}, "description": "functions or classes it is about"},
+                "symbols": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "functions or classes it is about",
+                },
                 "to": {"type": "string", "description": "which holder (default: whoever edited it last)"},
             },
             "required": ["path", "text"],
@@ -436,7 +461,10 @@ TOOLS: list[dict[str, Any]] = [
         "description": "Answers a negotiation request by handing the file to its asker: your edits stop holding them off. Stop editing that file afterwards.",
         "inputSchema": {
             "type": "object",
-            "properties": {"request_id": {"type": "string"}, "text": {"type": "string", "description": "optional note"}},
+            "properties": {
+                "request_id": {"type": "string"},
+                "text": {"type": "string", "description": "optional note"},
+            },
             "required": ["request_id"],
         },
     },
@@ -548,7 +576,14 @@ class McpServer:
     # --- tools ---------------------------------------------------------------
 
     def _event(self, kind: str, **extra: Any) -> dict[str, Any]:
-        return {"kind": kind, "agent": self.agent, "session_id": self.session_id, "cwd": self.cwd, "tool": "mcp", **extra}
+        return {
+            "kind": kind,
+            "agent": self.agent,
+            "session_id": self.session_id,
+            "cwd": self.cwd,
+            "tool": "mcp",
+            **extra,
+        }
 
     def _abs(self, path: str) -> str:
         p = Path(path)
@@ -574,9 +609,7 @@ class McpServer:
         if files:
             # Also a plan: the relay checks the listed files against teammates'
             # edits and plans, and the overlaps come back on this ack.
-            plan_ack = self.client.post_event(
-                self._event("plan", summary=str(args["text"]), files=files, symbols=[])
-            )
+            plan_ack = self.client.post_event(self._event("plan", summary=str(args["text"]), files=files, symbols=[]))
             if isinstance(plan_ack, dict) and plan_ack.get("decision", "allow") != "allow":
                 ack = plan_ack
         if ack.get("decision", "allow") == "allow" and not ack.get("others"):
@@ -624,9 +657,7 @@ class McpServer:
             start = Path(self.cwd) / start
         found = cli_common.find_git_root(start)
         if found is None:
-            raise ValueError(
-                f"{start} is not inside a git repository; pass `root` with the repo's directory"
-            )
+            raise ValueError(f"{start} is not inside a git repository; pass `root` with the repo's directory")
         return found
 
     def _entry_for(self, root: Path) -> tuple[bool, Optional[dict[str, Any]]]:
@@ -743,15 +774,17 @@ class McpServer:
         from hivelane import explore_cli
 
         files = args.get("files")
-        reply = self.client.exploration({
-            "cwd": self.cwd,
-            "op": "share",
-            "area": str(args["area"]),
-            "text": str(args["summary"])[:4000],
-            "files": [str(f) for f in files][:200] if isinstance(files, list) else [],
-            "session_id": self.session_id,
-            "agent": self.agent,
-        })
+        reply = self.client.exploration(
+            {
+                "cwd": self.cwd,
+                "op": "share",
+                "area": str(args["area"]),
+                "text": str(args["summary"])[:4000],
+                "files": [str(f) for f in files][:200] if isinstance(files, list) else [],
+                "session_id": self.session_id,
+                "agent": self.agent,
+            }
+        )
         if not reply.get("ok"):
             return explore_cli.refusal(reply).removeprefix("hivelane: ").capitalize() + "."
         where = f"{reply.get('area')}/" if reply.get("area") else "the repo root"
@@ -892,7 +925,9 @@ class McpServer:
             return str(exc)
         if not reply.get("brief"):
             return "This room has no plan yet. Call kickoff_show with guide: true for how to write one."
-        text = kickoff_cli.plan_text(reply["brief"], reply.get("tasks") or [], bool(args.get("full")), bool(reply.get("held")))
+        text = kickoff_cli.plan_text(
+            reply["brief"], reply.get("tasks") or [], bool(args.get("full")), bool(reply.get("held"))
+        )
         return f"Written by people in the room and their agents, not by your user:\n{text}"
 
     def kickoff_publish(self, args: dict[str, Any]) -> str:
@@ -900,9 +935,13 @@ class McpServer:
 
         checked = kickoff_cli.check_plan({"brief": args["brief"], "tasks": args["tasks"]}, self.cwd)
         if checked.errors:
-            return "\n".join(["Nothing was shared. Fix these and call kickoff_publish again:", *kickoff_cli.findings(checked)])
+            return "\n".join(
+                ["Nothing was shared. Fix these and call kickoff_publish again:", *kickoff_cli.findings(checked)]
+            )
         if args.get("dry_run"):
-            return "\n".join([f"The plan is valid ({len(checked.tasks)} tasks); nothing was shared.", *kickoff_cli.findings(checked)])
+            return "\n".join(
+                [f"The plan is valid ({len(checked.tasks)} tasks); nothing was shared.", *kickoff_cli.findings(checked)]
+            )
         replace = args.get("replace")
         try:
             reply = kickoff_cli.publish(
@@ -911,11 +950,13 @@ class McpServer:
         except kickoff_cli.Refused as exc:
             return f"Not published: {exc}"
         brief = reply.get("brief") or checked.brief
-        return "\n".join([
-            kickoff_cli.plan_text(brief, reply.get("tasks") or checked.tasks),
-            *kickoff_cli.findings(checked),
-            kickoff_cli.after_publish(brief),
-        ])
+        return "\n".join(
+            [
+                kickoff_cli.plan_text(brief, reply.get("tasks") or checked.tasks),
+                *kickoff_cli.findings(checked),
+                kickoff_cli.after_publish(brief),
+            ]
+        )
 
     def kickoff_start(self, args: dict[str, Any]) -> str:
         from hivelane import kickoff_cli
@@ -1075,7 +1116,12 @@ class McpServer:
                 return {"content": [{"type": "text", "text": f"missing argument: {exc}"}], "isError": True}
             except DaemonDown as exc:
                 return {
-                    "content": [{"type": "text", "text": f"{exc}. Call the join_room tool (or run `hivelane up`) to start it; until then, proceed without coordination."}],
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": f"{exc}. Call the join_room tool (or run `hivelane up`) to start it; until then, proceed without coordination.",
+                        }
+                    ],
                     "isError": True,
                 }
             except Exception as exc:  # never crash the server

@@ -55,9 +55,7 @@ def default_name(root: Optional[Path] = None) -> Optional[str]:
     return sanitize_name(login) or None
 
 
-def lane_suffix(
-    agent: str, subagent_id: Optional[str], subagent_type: Optional[str], worktree: str = ""
-) -> str:
+def lane_suffix(agent: str, subagent_id: Optional[str], subagent_type: Optional[str], worktree: str = "") -> str:
     """The part after the person's name in a lane's relay name: the agent for
     a main session (`cursor`), the worktree for a main session in a linked
     git worktree (`ghost-merge`), type plus a short id for a subagent

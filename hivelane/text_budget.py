@@ -84,4 +84,3 @@ class TextBudget:
         budget = max(SESSION_BUDGET, events * BUDGET_PER_EVENT)
         size = FULL_NOTE_CHARS if spent < budget * SHORT_FROM else SHORT_NOTE_CHARS
         return size if spent + size * CHAR_COST <= budget else 0
-

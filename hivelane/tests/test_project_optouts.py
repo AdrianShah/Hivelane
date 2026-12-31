@@ -14,9 +14,7 @@ from hivelane.repos import discover_repo
 def _repo(tmp_path: Path, body: str) -> Path:
     repo = tmp_path / "repo"
     repo.mkdir()
-    (repo / config.PROJECT_FILE).write_text(
-        'room = "ABCD1234"\nname = "ada"\n' + body, encoding="utf-8"
-    )
+    (repo / config.PROJECT_FILE).write_text('room = "ABCD1234"\nname = "ada"\n' + body, encoding="utf-8")
     return repo
 
 

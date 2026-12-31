@@ -35,10 +35,7 @@ DEFAULT_FILE = "AGENTS.md"
 # written only in a repo that already has a .cursor directory.
 CURSOR_RULE = ".cursor/rules/hivelane.mdc"
 CURSOR_FRONTMATTER = (
-    "---\n"
-    "description: This repo coordinates parallel AI agents through Hivelane\n"
-    "alwaysApply: true\n"
-    "---\n\n"
+    "---\ndescription: This repo coordinates parallel AI agents through Hivelane\nalwaysApply: true\n---\n\n"
 )
 
 
@@ -53,7 +50,7 @@ def block() -> str:
         "\n"
         "Teammates' AI agents may be editing this repo right now.\n"
         "\n"
-        "- If nothing in this session says \"Hivelane is on\", run `hivelane status`.\n"
+        '- If nothing in this session says "Hivelane is on", run `hivelane status`.\n'
         "  Repo not connected: run `hivelane up -y` in its root (or the\n"
         "  `hivelane up --room ...` line a teammate gave you, with `-y`). Not\n"
         f"  installed: `{INSTALL_COMMAND}`.\n"
@@ -63,7 +60,7 @@ def block() -> str:
         "- Team tasks: `hivelane task list`, `claim`, `done` (MCP: `task_*`).\n"
         "  Turning a discussion into a shared plan: `hivelane kickoff` says how.\n"
         "- \"Hivelane shared notes\" are a teammate's agent's findings: reuse them.\n"
-        "  Share yours: `hivelane explore share --area DIR \"...\"` (MCP:\n"
+        '  Share yours: `hivelane explore share --area DIR "..."` (MCP:\n'
         "  `share_exploration`).\n"
         f"{END}\n"
     )

@@ -21,7 +21,11 @@ PROTECTION = f"{REPO}/branches/main/protection"
 
 SETTINGS = {"default_branch": "main", "allow_auto_merge": True}
 NO_CHECKS = {"enforcement_level": "off", "contexts": [], "checks": []}
-UNPROTECTED = {"name": "main", "protected": False, "protection": {"enabled": False, "required_status_checks": NO_CHECKS}}
+UNPROTECTED = {
+    "name": "main",
+    "protected": False,
+    "protection": {"enabled": False, "required_status_checks": NO_CHECKS},
+}
 CLASSIC = {"name": "main", "protected": True, "protection": {"enabled": True, "required_status_checks": NO_CHECKS}}
 BY_RULESET = {"name": "main", "protected": True, "protection": {"enabled": False, "required_status_checks": NO_CHECKS}}
 WITH_CHECKS = {
@@ -54,7 +58,9 @@ class FakeRun:
     """subprocess.run for git and gh, answering from a table and keeping
     every command it was given."""
 
-    def __init__(self, answers: Optional[dict[str, Any]] = None, origin: Any = ORIGIN, pr: Any = None, bare: Any = "false") -> None:
+    def __init__(
+        self, answers: Optional[dict[str, Any]] = None, origin: Any = ORIGIN, pr: Any = None, bare: Any = "false"
+    ) -> None:
         self.answers = {REPO: SETTINGS, RULES: [], BRANCH: UNPROTECTED, **(answers or {})}
         self.origin = origin
         self.bare = bare
@@ -232,8 +238,17 @@ def test_only_a_plain_github_origin_reaches_gh(origin: Any, words: Optional[str]
     assert run.gh == []
 
 
-@pytest.mark.parametrize("origin", ["/srv/git/app.git", "../app.git", "file:///srv/git/app.git", "C:\\git\\app.git",
-                                    "file:///C:/git/app.git", "./odd:name.git"])
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "/srv/git/app.git",
+        "../app.git",
+        "file:///srv/git/app.git",
+        "C:\\git\\app.git",
+        "file:///C:/git/app.git",
+        "./odd:name.git",
+    ],
+)
 def test_a_bare_folder_has_no_pull_requests(origin: str) -> None:
     run = FakeRun(origin=origin, bare="true")
     got = lr.read_policy("/repo", run=run)
@@ -242,8 +257,16 @@ def test_a_bare_folder_has_no_pull_requests(origin: str) -> None:
     assert run.gh == []
 
 
-@pytest.mark.parametrize("bare", ["false", "", Fail(message="fatal: detected dubious ownership"), FileNotFoundError("git"),
-                                  subprocess.TimeoutExpired("git", 6)])
+@pytest.mark.parametrize(
+    "bare",
+    [
+        "false",
+        "",
+        Fail(message="fatal: detected dubious ownership"),
+        FileNotFoundError("git"),
+        subprocess.TimeoutExpired("git", 6),
+    ],
+)
 def test_a_folder_that_may_not_take_pushes_means_pull_requests(bare: Any) -> None:
     got = lr.read_policy("/repo", run=FakeRun(origin="/srv/git/app.git", bare=bare))
     assert (got.mode, got.source) == ("pr", "unknown")
@@ -255,8 +278,15 @@ def test_a_relative_folder_is_looked_up_from_the_repo() -> None:
     assert run.commands[-1][1] == f"--git-dir={Path('/work/repo') / '../app.git'}"
 
 
-@pytest.mark.parametrize("origin", ["https://gitlab.com/acme/app.git", "git@bitbucket.org:acme/app.git",
-                                    "ssh://git@git.acme.example:2222/acme/app.git", "file://server.example/acme/app.git"])
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "https://gitlab.com/acme/app.git",
+        "git@bitbucket.org:acme/app.git",
+        "ssh://git@git.acme.example:2222/acme/app.git",
+        "file://server.example/acme/app.git",
+    ],
+)
 def test_another_host_leaves_the_choice_to_the_team(origin: str) -> None:
     run = FakeRun(origin=origin)
     got = lr.read_policy("/repo", run=run)
@@ -266,13 +296,34 @@ def test_another_host_leaves_the_choice_to_the_team(origin: str) -> None:
     assert run.gh == []
 
 
-@pytest.mark.parametrize("origin", ["https://github.com/acme/app", "https://me:pw@GitHub.com/acme/app.git",
-                                    "ssh://git@ssh.github.com:443/acme/app.git", ORIGIN])
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "https://github.com/acme/app",
+        "https://me:pw@GitHub.com/acme/app.git",
+        "ssh://git@ssh.github.com:443/acme/app.git",
+        ORIGIN,
+    ],
+)
 def test_every_way_to_write_a_github_origin_works(origin: str) -> None:
     assert policy(origin=origin).mode == "choose"
 
 
-BAD_BRANCHES = ["-X", "--method=DELETE", "a b", "a\nb", "main\n", "a..b", "a//b", "a/", "x.lock", "@{u}", "https://github.com/x/y/pull/1", "$(id)", "x" * 300]
+BAD_BRANCHES = [
+    "-X",
+    "--method=DELETE",
+    "a b",
+    "a\nb",
+    "main\n",
+    "a..b",
+    "a//b",
+    "a/",
+    "x.lock",
+    "@{u}",
+    "https://github.com/x/y/pull/1",
+    "$(id)",
+    "x" * 300,
+]
 
 
 @pytest.mark.parametrize("branch", BAD_BRANCHES)
@@ -307,7 +358,9 @@ def test_every_call_is_a_bounded_get_without_a_shell() -> None:
 
 
 def test_a_branch_with_a_slash_stays_one_path_segment() -> None:
-    run = FakeRun({f"{REPO}/rules/branches/release%2F1.0?per_page=100": [], f"{REPO}/branches/release%2F1.0": UNPROTECTED})
+    run = FakeRun(
+        {f"{REPO}/rules/branches/release%2F1.0?per_page=100": [], f"{REPO}/branches/release%2F1.0": UNPROTECTED}
+    )
     got = lr.read_policy("/repo", "release/1.0", run=run)
     assert (got.mode, got.branch) == ("choose", "release/1.0")
 
@@ -386,20 +439,40 @@ def test_the_team_only_chooses_where_github_does_not(mode: str, team: Optional[s
 # --- one pull request ----------------------------------------------------------------
 
 
-def run_of(conclusion: str, name: str = "tests", status: str = "COMPLETED", at: str = "2026-01-01T00:00:00Z") -> dict[str, Any]:
-    return {"__typename": "CheckRun", "name": name, "workflowName": "CI", "status": status,
-            "conclusion": conclusion, "startedAt": at}
+def run_of(
+    conclusion: str, name: str = "tests", status: str = "COMPLETED", at: str = "2026-01-01T00:00:00Z"
+) -> dict[str, Any]:
+    return {
+        "__typename": "CheckRun",
+        "name": name,
+        "workflowName": "CI",
+        "status": status,
+        "conclusion": conclusion,
+        "startedAt": at,
+    }
 
 
 def pr_row(**changes: Any) -> dict[str, Any]:
-    return {"number": 7, "state": "OPEN", "mergedAt": None, "baseRefName": "main", "reviewDecision": "",
-            "statusCheckRollup": [], **changes}
+    return {
+        "number": 7,
+        "state": "OPEN",
+        "mergedAt": None,
+        "baseRefName": "main",
+        "reviewDecision": "",
+        "statusCheckRollup": [],
+        **changes,
+    }
 
 
 def test_an_open_pull_request() -> None:
     run = FakeRun(pr=pr_row())
     assert lr.pr_state("/repo", 7, run=run) == {
-        "number": 7, "merged": False, "state": "open", "checks": "none", "review": "none", "base": "main",
+        "number": 7,
+        "merged": False,
+        "state": "open",
+        "checks": "none",
+        "review": "none",
+        "base": "main",
     }
     assert run.gh[0][:6] == ["gh", "pr", "view", "7", "--repo", "github.com/acme/app"]
 
@@ -436,7 +509,12 @@ def test_checks_become_one_word(rollup: Any, expected: str) -> None:
 
 @pytest.mark.parametrize(
     ("decision", "expected"),
-    [("APPROVED", "approved"), ("CHANGES_REQUESTED", "changes_requested"), ("REVIEW_REQUIRED", "required"), (None, "none")],
+    [
+        ("APPROVED", "approved"),
+        ("CHANGES_REQUESTED", "changes_requested"),
+        ("REVIEW_REQUIRED", "required"),
+        (None, "none"),
+    ],
 )
 def test_review_state(decision: Optional[str], expected: str) -> None:
     got = lr.pr_state("/repo", 7, run=FakeRun(pr=pr_row(reviewDecision=decision)))
@@ -445,7 +523,9 @@ def test_review_state(decision: Optional[str], expected: str) -> None:
 
 def test_a_token_that_cannot_read_checks_still_learns_of_the_merge() -> None:
     refused = Fail(message="GraphQL: Resource not accessible by personal access token (repository.pullRequest)")
-    run = FakeRun(pr=[refused, {"number": 7, "state": "MERGED", "mergedAt": "2026-01-01T00:00:00Z", "baseRefName": "main"}])
+    run = FakeRun(
+        pr=[refused, {"number": 7, "state": "MERGED", "mergedAt": "2026-01-01T00:00:00Z", "baseRefName": "main"}]
+    )
     got = lr.pr_state("/repo", 7, run=run)
     assert got is not None
     assert (got["merged"], got["checks"], got["review"]) == (True, "unknown", "unknown")
@@ -453,8 +533,15 @@ def test_a_token_that_cannot_read_checks_still_learns_of_the_merge() -> None:
 
 @pytest.mark.parametrize(
     "answer",
-    [Fail(message="no pull requests found for branch"), subprocess.TimeoutExpired("gh", 6), FileNotFoundError("gh"),
-     "not json", [], {}, {"number": "7"}],
+    [
+        Fail(message="no pull requests found for branch"),
+        subprocess.TimeoutExpired("gh", 6),
+        FileNotFoundError("gh"),
+        "not json",
+        [],
+        {},
+        {"number": "7"},
+    ],
 )
 def test_no_readable_pull_request_is_none(answer: Any) -> None:
     # A one-element list, so an answer that is itself a list is not a queue.

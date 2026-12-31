@@ -19,9 +19,7 @@ MAX_FRAMES = 12
 
 
 def _join(socket: Any, name: str, agent: str, **meta: str) -> None:
-    socket.send_json(
-        {"type": "join", "name": name, "agent": agent, "protocol_version": PROTOCOL_VERSION, **meta}
-    )
+    socket.send_json({"type": "join", "name": name, "agent": agent, "protocol_version": PROTOCOL_VERSION, **meta})
 
 
 def _user_joined(socket: Any, user_id: str) -> dict:
@@ -99,7 +97,9 @@ def test_a_chat_and_its_own_subagent_never_conflict() -> None:
         room.add_member(name, object(), "claude-code", {"parent": parent})  # type: ignore[arg-type]
 
     def touch(user: str) -> ActivityMessage:
-        return ActivityMessage(user_id=user, changes=[FileChange(file_path="app.py", change_type="modified", diff="@@ -1 +1 @@\n-a\n+b\n")])
+        return ActivityMessage(
+            user_id=user, changes=[FileChange(file_path="app.py", change_type="modified", diff="@@ -1 +1 @@\n-a\n+b\n")]
+        )
 
     room.record_activity(touch("ada"))
     assert room.find_overlaps(touch("ada-explore-1")) == []  # its own chat: a hand-off

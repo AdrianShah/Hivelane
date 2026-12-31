@@ -361,11 +361,21 @@ def test_a_plan_step_is_created_claimed_and_reserves_only_while_active() -> None
     room = _room("ada", "ben")
     board = room.tasks
     step = board.create(
-        "ada", T0, title="Wire the API", repo_id="r", claim=True, source="agent_plan",
-        lane="ada-claude", lease_seconds=3600,
+        "ada",
+        T0,
+        title="Wire the API",
+        repo_id="r",
+        claim=True,
+        source="agent_plan",
+        lane="ada-claude",
+        lease_seconds=3600,
     )
     assert (step.status, step.claimer, step.source, step.lane, step.active) == (
-        "claimed", "ada", "agent_plan", "ada-claude", False,
+        "claimed",
+        "ada",
+        "agent_plan",
+        "ada-claude",
+        False,
     )
     assert step.lease_until == T0 + 3600
 
@@ -480,10 +490,18 @@ def test_a_dashboard_creates_and_cancels_its_tasks_over_the_wire(monkeypatch: py
     with client.websocket_connect(f"/ws/{room_id}") as ben, client.websocket_connect(f"/ws/{room_id}") as dash:
         _join(ben, "ben")
         dash.send_json({"type": "join", "name": None, "role": "spectator"})
-        dash.send_json({
-            "type": "task", "request_id": "d1", "op": "create", "title": "Fix login",
-            "files": [API], "as_name": "Adrian!", "suggested_for": "ben", "dashboard_key": KEY,
-        })
+        dash.send_json(
+            {
+                "type": "task",
+                "request_id": "d1",
+                "op": "create",
+                "title": "Fix login",
+                "files": [API],
+                "as_name": "Adrian!",
+                "suggested_for": "ben",
+                "dashboard_key": KEY,
+            }
+        )
         created = _next(dash, "task_reply")
         assert created["ok"], created
         task = created["task"]

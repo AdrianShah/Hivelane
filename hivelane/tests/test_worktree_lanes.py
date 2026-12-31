@@ -89,19 +89,31 @@ def test_room_sees_the_agent_worktrees_and_subagents(tmp_path: Path) -> None:
             # Its subagent: a lane that names the worktree chat as its parent.
             await daemon.handle_event(
                 event(
-                    "pre_edit", tree, tree / "src" / "c.py", session_id="chat2",
-                    subagent_id="agent-9f31", subagent_type="Explore",
+                    "pre_edit",
+                    tree,
+                    tree / "src" / "c.py",
+                    session_id="chat2",
+                    subagent_id="agent-9f31",
+                    subagent_type="Explore",
                 )
             )
             await wait_for(lambda: "ada-explore-9f31" in relay.members(), "the subagent lane")
             sub = next(j for j in relay.joins if j["name"] == "ada-explore-9f31")
-            assert (sub["parent"], sub["subagent_type"], sub["worktree"]) == ("ada-ghost-merge", "Explore", "ghost-merge")
+            assert (sub["parent"], sub["subagent_type"], sub["worktree"]) == (
+                "ada-ghost-merge",
+                "Explore",
+                "ghost-merge",
+            )
 
             # A subagent of the main-checkout chat belongs to the repo's connection.
             await daemon.handle_event(
                 event(
-                    "pre_edit", main, main / "src" / "d.py", session_id="chat1",
-                    subagent_id="agent-77aa", subagent_type="Plan",
+                    "pre_edit",
+                    main,
+                    main / "src" / "d.py",
+                    session_id="chat1",
+                    subagent_id="agent-77aa",
+                    subagent_type="Plan",
                 )
             )
             await wait_for(lambda: "ada-plan-77aa" in relay.members(), "the main chat's subagent")

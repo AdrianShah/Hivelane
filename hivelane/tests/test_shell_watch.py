@@ -25,9 +25,17 @@ ROOM = "ROOM"
 
 def git(repo: Path, *args: str) -> str:
     return subprocess.run(
-        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True,
-        env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x", "GIT_COMMITTER_NAME": "t",
-             "GIT_COMMITTER_EMAIL": "t@x"},
+        ["git", "-C", str(repo), *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        env={
+            **os.environ,
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@x",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@x",
+        },
     ).stdout
 
 
@@ -49,8 +57,12 @@ def repo(tmp_path: Path) -> Path:
 
 def shell(kind: str, repo: Path, command: str, call_id: str = "toolu_1", session: str = "s1") -> NormalizedEvent:
     payload = {
-        "session_id": session, "cwd": str(repo), "hook_event_name": "PreToolUse" if kind == "pre_shell" else "PostToolUse",
-        "tool_name": "Bash", "tool_use_id": call_id, "tool_input": {"command": command},
+        "session_id": session,
+        "cwd": str(repo),
+        "hook_event_name": "PreToolUse" if kind == "pre_shell" else "PostToolUse",
+        "tool_name": "Bash",
+        "tool_use_id": call_id,
+        "tool_input": {"command": command},
     }
     (event,) = claude_code.ADAPTER.normalize(payload)
     assert event["kind"] == kind
@@ -121,7 +133,9 @@ def test_observe_mode_checks_nothing_but_still_reports(repo: Path) -> None:
             relay.decision[ROOM] = "block"
             daemon = await started(repo, relay, shell_edits="observe")
             ack = await run_command(
-                daemon, repo, "sed -i s/pass/return/ src/room.py",
+                daemon,
+                repo,
+                "sed -i s/pass/return/ src/room.py",
                 lambda: (repo / "src" / "room.py").write_text("def room():\n    return\n", encoding="utf-8"),
             )
             await wait_for(lambda: changes(relay), "activity")
@@ -208,7 +222,9 @@ def test_a_dirty_file_changed_again_diffs_against_its_dirty_text(repo: Path) -> 
         async with StubRelay() as relay:
             daemon = await started(repo, relay)
             await run_command(
-                daemon, repo, "make",
+                daemon,
+                repo,
+                "make",
                 lambda: (repo / "src" / "dirty.py").write_text("a = 3\n", encoding="utf-8"),
             )
             await wait_for(lambda: changes(relay), "activity")
@@ -230,9 +246,16 @@ def test_edits_an_edit_tool_reported_meanwhile_are_left_out(repo: Path) -> None:
             (repo / "notes.txt").write_text("changed by the build\n", encoding="utf-8")
             # A parallel Edit tool call reported room.py itself.
             await daemon.handle_event(
-                NormalizedEvent(kind="post_edit", agent="claude-code", session_id="s1", cwd=str(repo),
-                                file_path=str(repo / "src" / "room.py"), tool="Edit",
-                                old_content="def room():\n    pass\n", new_content="def room():\n    return 2\n")
+                NormalizedEvent(
+                    kind="post_edit",
+                    agent="claude-code",
+                    session_id="s1",
+                    cwd=str(repo),
+                    file_path=str(repo / "src" / "room.py"),
+                    tool="Edit",
+                    old_content="def room():\n    pass\n",
+                    new_content="def room():\n    return 2\n",
+                )
             )
             await daemon.handle_event(shell("post_shell", repo, "npm run build"))
             await daemon.shell.drain()
@@ -281,8 +304,13 @@ def test_pre_and_post_pair_by_call_id(repo: Path) -> None:
 
 
 def test_read_only_commands_never_reach_the_daemon() -> None:
-    payload = {"session_id": "s", "cwd": "/r", "hook_event_name": "PreToolUse", "tool_name": "Bash",
-               "tool_input": {"command": "git status && ls -la | head"}}
+    payload = {
+        "session_id": "s",
+        "cwd": "/r",
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": "git status && ls -la | head"},
+    }
     assert claude_code.ADAPTER.normalize(payload) == []
 
 

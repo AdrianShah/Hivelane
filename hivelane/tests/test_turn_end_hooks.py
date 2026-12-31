@@ -73,11 +73,23 @@ def test_work_keeps_the_agent_going(stop: Any, agent: str) -> None:
 
 
 @pytest.mark.parametrize("agent", AGENTS)
-@pytest.mark.parametrize("answer", [
-    {"decision": "allow", "continue_with": ""}, None, [], "work", 7, {"continue_with": 3},
-    hook_fast.DaemonUnreachable("down", not_running=True), hook_fast.DaemonUnreachable("slow"),
-    hook_fast.BadResponse("junk"), ValueError("not json"), OSError("reset"), KeyboardInterrupt(),
-])
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"decision": "allow", "continue_with": ""},
+        None,
+        [],
+        "work",
+        7,
+        {"continue_with": 3},
+        hook_fast.DaemonUnreachable("down", not_running=True),
+        hook_fast.DaemonUnreachable("slow"),
+        hook_fast.BadResponse("junk"),
+        ValueError("not json"),
+        OSError("reset"),
+        KeyboardInterrupt(),
+    ],
+)
 def test_anything_else_lets_it_stop_in_silence(stop: Any, agent: str, answer: Any) -> None:
     out, posts = stop(answer, agent)
     assert out == "" and len(posts) == 1
@@ -133,7 +145,10 @@ def test_interrupting_the_wait_ends_the_hook_without_output(hung_daemon: int, tm
         "sys.exit(cli.main(['hook', 'claude-code', '--hold', '60']))"
     )
     process = subprocess.Popen(
-        [sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        [sys.executable, "-c", code],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         env=dict(os.environ, HIVELANE_PORT=str(hung_daemon), HIVELANE_HOME=str(tmp_path / "home")),
     )
     try:
@@ -254,7 +269,9 @@ def test_nobody_gets_it_without_asking(agent: str, machine: Machine) -> None:  #
 
 @pytest.mark.parametrize("agent", AGENTS)
 def test_asked_for_it_goes_in_the_users_settings_once(
-    agent: str, machine: Machine, capsys: pytest.CaptureFixture[str]  # noqa: F811
+    agent: str,
+    machine: Machine,
+    capsys: pytest.CaptureFixture[str],  # noqa: F811
 ) -> None:
     mine = {"hooks": [{"type": "command", "command": "./notify.sh"}]}
     path = machine.home / FILES[agent]
@@ -289,14 +306,20 @@ def test_remove_takes_only_the_stop_entry(machine: Machine) -> None:  # noqa: F8
     assert adapters.load("claude-code").is_installed(base.USER_SCOPE)
 
 
-@pytest.mark.parametrize("before, after", [
-    ("hivelane hook claude-code", "hivelane hook claude-code --hold 25"),
-    ("hivelane hook claude-code --hold 90", "hivelane hook claude-code --hold 25"),
-    ("hivelane hook claude-code --port 4700", "hivelane hook claude-code --port 4700 --hold 25"),
-    ("hivelane hook claude-code --hold 0", "hivelane hook claude-code --hold 0"),
-])
+@pytest.mark.parametrize(
+    "before, after",
+    [
+        ("hivelane hook claude-code", "hivelane hook claude-code --hold 25"),
+        ("hivelane hook claude-code --hold 90", "hivelane hook claude-code --hold 25"),
+        ("hivelane hook claude-code --port 4700", "hivelane hook claude-code --port 4700 --hold 25"),
+        ("hivelane hook claude-code --hold 0", "hivelane hook claude-code --hold 0"),
+    ],
+)
 def test_up_upgrades_an_older_entry_in_place(
-    before: str, after: str, machine: Machine, capsys: pytest.CaptureFixture[str]  # noqa: F811
+    before: str,
+    after: str,
+    machine: Machine,
+    capsys: pytest.CaptureFixture[str],  # noqa: F811
 ) -> None:
     path = machine.home / FILES["claude-code"]
     path.parent.mkdir()
@@ -345,6 +368,9 @@ def test_doctor_knows_the_entry(machine: Machine, capsys: pytest.CaptureFixture[
     # It is no substitute for the hooks that check edits.
     assert not adapters.load("claude-code").is_installed(base.USER_SCOPE)
     path = machine.home / FILES["claude-code"]
-    path.write_text(path.read_text(encoding="utf-8").replace(f'"timeout": {base.TURN_END_TIMEOUT}', '"timeout": 5'), encoding="utf-8")
+    path.write_text(
+        path.read_text(encoding="utf-8").replace(f'"timeout": {base.TURN_END_TIMEOUT}', '"timeout": 5'),
+        encoding="utf-8",
+    )
     line = doctor_line(capsys)
     assert "✖" in line and "Claude Code" in line

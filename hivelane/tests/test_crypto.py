@@ -22,9 +22,7 @@ def test_hkdf_matches_rfc5869_case_1() -> None:
     salt = bytes.fromhex("000102030405060708090a0b0c")
     info = bytes.fromhex("f0f1f2f3f4f5f6f7f8f9")
     okm = crypto.hkdf_sha256(ikm, salt, info, 42)
-    assert okm.hex() == (
-        "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"
-    )
+    assert okm.hex() == ("3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865")
 
 
 def test_room_code_case_does_not_matter() -> None:
@@ -150,7 +148,7 @@ def test_nfd_and_nfc_passphrases_are_one_key() -> None:
 def test_blobs_from_older_key_versions_are_refused_clearly() -> None:
     vector = VECTORS["vectors"][0]
     key = crypto.derive(vector["passphrase"], vector["room"])
-    body = vector["encryptions"][0]["blob"][len(crypto.BLOB_PREFIX):]
+    body = vector["encryptions"][0]["blob"][len(crypto.BLOB_PREFIX) :]
     for older in (body, "2." + body):  # what v1 and v2 daemons wrote
         with pytest.raises(crypto.DecryptError, match="older room key version"):
             key.open(older)
@@ -200,9 +198,7 @@ def test_repo_token_is_keyed_and_stable() -> None:
     assert a.repo_token("") == ""
 
 
-@pytest.mark.parametrize(
-    "weak", ["acme2024", "password", "correcthorse", "a" * 20, "1" * 22, "abababababababababab"]
-)
+@pytest.mark.parametrize("weak", ["acme2024", "password", "correcthorse", "a" * 20, "1" * 22, "abababababababababab"])
 def test_weak_passphrases_are_flagged(weak: str) -> None:
     assert crypto.passphrase_problem(weak)
 

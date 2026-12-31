@@ -132,7 +132,9 @@ def setup_agent_docs(root: Path, *, skip: bool, assume_yes: bool) -> None:
     if skip:
         return
     for path in agent_docs.skipped(root):
-        say(f"  {mark('warn')} agent instructions: {display_path(path, root)} is a symlink or leads outside the repo, not changed")
+        say(
+            f"  {mark('warn')} agent instructions: {display_path(path, root)} is a symlink or leads outside the repo, not changed"
+        )
     try:
         todo = agent_docs.pending(root)
     except OSError as exc:
@@ -159,9 +161,11 @@ def setup_agent_docs(root: Path, *, skip: bool, assume_yes: bool) -> None:
     for change in changes:
         if change.action == "unchanged":
             continue
-        verb = {"created": "created", "added": "added the Hivelane section to", "updated": "updated the Hivelane section in"}[
-            change.action
-        ]
+        verb = {
+            "created": "created",
+            "added": "added the Hivelane section to",
+            "updated": "updated the Hivelane section in",
+        }[change.action]
         say(f"  {mark('ok')} agent instructions: {verb} {display_path(change.path, root)} (commit it for your team)")
 
 
@@ -190,7 +194,9 @@ def offer_status_line(root: Path, *, choice: Optional[bool]) -> None:
         return
     path = root / ".claude" / "settings.json"
     if not hook_install.inside_root(root, path):
-        say(f"  {mark('warn')} Claude Code status line: not changed, {display_path(path, root)} is a symlink or leads outside the repo")
+        say(
+            f"  {mark('warn')} Claude Code status line: not changed, {display_path(path, root)} is a symlink or leads outside the repo"
+        )
         return
     try:
         settings, fmt = hook_install.read_settings(path)
@@ -210,7 +216,9 @@ def offer_status_line(root: Path, *, choice: Optional[bool]) -> None:
         say(f"  {mark('info')} Claude Code status line: not changed (hivelane up --status-line adds it)")
         return
     if fmt.commented:
-        say(f"  {mark('warn')} {where} has comments, add by hand: \"statusLine\": {{\"type\": \"command\", \"command\": \"{status_line_command()}\"}}")
+        say(
+            f'  {mark("warn")} {where} has comments, add by hand: "statusLine": {{"type": "command", "command": "{status_line_command()}"}}'
+        )
         return
     settings["statusLine"] = {"type": "command", "command": status_line_command(), "padding": 0}
     try:

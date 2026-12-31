@@ -65,7 +65,6 @@ def test_spectator_is_exempt(room_id: str) -> None:
     assert frame["type"] == "room_settings"
 
 
-
 def _join(protocol: int, e2e: bool) -> dict:
     frame: dict = {"type": "join", "name": "adrian", "agent": "claude-code", "protocol_version": protocol}
     if e2e:
@@ -107,7 +106,9 @@ def test_pre_v3_member_still_joins_a_cleartext_room(room_id: str) -> None:
 
 def _editor_extension_protocol() -> int:
     """The version the VS Code extension puts in its join."""
-    found = re.search(r"^export const PROTOCOL_VERSION = (\d+);$", RELAY_FEED_TS.read_text(encoding="utf-8"), re.MULTILINE)
+    found = re.search(
+        r"^export const PROTOCOL_VERSION = (\d+);$", RELAY_FEED_TS.read_text(encoding="utf-8"), re.MULTILINE
+    )
     assert found, f"no PROTOCOL_VERSION in {RELAY_FEED_TS}"
     return int(found[1])
 

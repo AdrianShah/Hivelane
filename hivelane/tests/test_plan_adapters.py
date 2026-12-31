@@ -13,8 +13,11 @@ from hivelane.events import NormalizedEvent
 
 def payload(tool: str, tool_input: dict, cwd: Path, event: str = "PostToolUse") -> dict:
     return {
-        "session_id": "s1", "cwd": str(cwd), "hook_event_name": event,
-        "tool_name": tool, "tool_input": tool_input,
+        "session_id": "s1",
+        "cwd": str(cwd),
+        "hook_event_name": event,
+        "tool_name": tool,
+        "tool_input": tool_input,
     }
 
 
@@ -102,7 +105,9 @@ def test_gemini_replace_hints(tmp_path: Path) -> None:
     target = tmp_path / "a.py"
     target.write_text("x = 1\n")
     (event,) = gemini_cli.normalize_payload(
-        payload("replace", {"file_path": str(target), "old_string": "x = 1", "new_string": "x = 3"}, tmp_path, "BeforeTool")
+        payload(
+            "replace", {"file_path": str(target), "old_string": "x = 1", "new_string": "x = 3"}, tmp_path, "BeforeTool"
+        )
     )
     assert event["edit_hints"] == [{"old": "x = 1", "new": "x = 3"}]
 
@@ -132,7 +137,8 @@ def test_codex_patch_hints(tmp_path: Path) -> None:
     )
     by_path = {Path(e["file_path"]).name: e for e in events}
     assert by_path["app.py"]["edit_hints"] == [
-        {"old": "b = 2\nc = 3", "new": "b = 20"}, {"old": "e = 5", "new": "f = 6"},
+        {"old": "b = 2\nc = 3", "new": "b = 20"},
+        {"old": "e = 5", "new": "f = 6"},
     ]
     assert by_path["new.py"]["edit_hints"] is None
 

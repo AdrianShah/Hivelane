@@ -69,9 +69,7 @@ def _activity(user_id: str, timestamp: float, file_path: str = FILE) -> Activity
 
 def test_default_room_uses_the_documented_windows() -> None:
     assert Room().settings == DEFAULT_SETTINGS
-    assert DEFAULT_SETTINGS == RoomSettings(
-        block_window_seconds=20.0, warn_window_seconds=60.0
-    )
+    assert DEFAULT_SETTINGS == RoomSettings(block_window_seconds=20.0, warn_window_seconds=60.0)
 
 
 def test_a_narrow_block_window_turns_a_block_into_a_warning() -> None:
@@ -174,9 +172,7 @@ def test_warn_window_shorter_than_block_window_is_ignored(
 ) -> None:
     room = Room()
 
-    update = room.apply_settings(
-        RoomSettings(block_window_seconds=50.0, warn_window_seconds=10.0), set_by="sam"
-    )
+    update = room.apply_settings(RoomSettings(block_window_seconds=50.0, warn_window_seconds=10.0), set_by="sam")
 
     assert update is None
     assert room.settings == DEFAULT_SETTINGS
@@ -285,9 +281,7 @@ def test_post_rooms_with_settings_starts_the_room_on_them(relay: RoomManager) ->
         {"block_window_seconds": 20.0, "warn_window_seconds": 99999.0},
     ],
 )
-def test_post_rooms_refuses_unenforceable_settings(
-    relay: RoomManager, settings: dict
-) -> None:
+def test_post_rooms_refuses_unenforceable_settings(relay: RoomManager, settings: dict) -> None:
     response = TestClient(app).post("/rooms", json={"settings": settings})
 
     assert response.status_code == 422
@@ -333,13 +327,9 @@ def test_join_with_settings_updates_the_room_and_broadcasts_them(
     assert room.settings == RoomSettings(**custom)
 
 
-def test_member_settings_are_persisted_for_a_revived_room(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_member_settings_are_persisted_for_a_revived_room(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     state_path = str(tmp_path / "hivelane.db")
-    monkeypatch.setattr(
-        main, "room_manager", RoomManager(store=SqliteRoomStore(state_path))
-    )
+    monkeypatch.setattr(main, "room_manager", RoomManager(store=SqliteRoomStore(state_path)))
     client = TestClient(app)
     room_id = client.post("/rooms").json()["room_id"]
     custom = {"block_window_seconds": 5.0, "warn_window_seconds": 30.0}
@@ -399,9 +389,7 @@ def test_edit_check_over_the_wire_honours_the_room_windows(relay: RoomManager) -
                 }
             )
             _next_feed_event(sam, "activity_update")
-            priya.send_json(
-                {"type": "edit_check", "request_id": "req-1", "file_path": FILE}
-            )
+            priya.send_json({"type": "edit_check", "request_id": "req-1", "file_path": FILE})
             response = _next_frame(priya, "edit_check_response")
 
     # A fresh peer edit blocks under the defaults; this room never blocks.

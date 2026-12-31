@@ -50,10 +50,7 @@ def _load(tasks: Iterable[Task]) -> int:
         dep
         for task in unfinished
         for dep in task.depends_on
-        if (other := by_id.get(dep)) is not None
-        and other.status == "done"
-        and other.landing
-        and not other.landed
+        if (other := by_id.get(dep)) is not None and other.status == "done" and other.landing and not other.landed
     }
     return len(unfinished) + len(awaited)
 
@@ -179,9 +176,7 @@ class PlanBoard(TaskBoard):
                 after += 1
         # A dependency the snapshot no longer has was closed and pruned.
         depends = {
-            ids[task_id]: list(
-                dict.fromkeys(ids[d] for d in map(normalize_id, task.depends_on) if d in ids)
-            )
+            ids[task_id]: list(dict.fromkeys(ids[d] for d in map(normalize_id, task.depends_on) if d in ids))
             for task_id, task in offered.items()
         }
         if _has_cycle(depends):

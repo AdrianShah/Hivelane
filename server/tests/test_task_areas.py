@@ -44,11 +44,26 @@ def _holder(board: TaskBoard, path: str, who: str, *hashes: str) -> str | None:
 @pytest.mark.parametrize(
     ("raw", "area"),
     [
-        ("api", "api"), ("api/", "api"), ("/api/", "api"), ("./api", "api"), ("api//v1/", "api/v1"),
-        ("api/**", "api"), ("api/*", "api"), ("api\\v1", "api/v1"), (" web/[id] ", "web/[id]"),
+        ("api", "api"),
+        ("api/", "api"),
+        ("/api/", "api"),
+        ("./api", "api"),
+        ("api//v1/", "api/v1"),
+        ("api/**", "api"),
+        ("api/*", "api"),
+        ("api\\v1", "api/v1"),
+        (" web/[id] ", "web/[id]"),
         (_h("a"), _h("a")),
-        ("", ""), ("/", ""), (".", ""), ("**", ""), ("..", ""), ("../x", ""), ("api/../web", ""),
-        ("api/*/x", ""), ("a\x1b[2Jb", ""), ("x" * 2000, ""),
+        ("", ""),
+        ("/", ""),
+        (".", ""),
+        ("**", ""),
+        ("..", ""),
+        ("../x", ""),
+        ("api/../web", ""),
+        ("api/*/x", ""),
+        ("a\x1b[2Jb", ""),
+        ("x" * 2000, ""),
     ],
 )
 def test_areas_are_normalised_and_impossible_ones_dropped(raw: str, area: str) -> None:
@@ -194,10 +209,16 @@ def test_areas_travel_from_create_to_a_block_and_a_renewed_lease() -> None:
     with client.websocket_connect(f"/ws/{room_id}") as ada, client.websocket_connect(f"/ws/{room_id}") as ben:
         _join(ada, "ada")
         _join(ben, "ben")
-        ada.send_json({
-            "type": "task", "request_id": "c1", "op": "create", "title": "Backend",
-            "areas": ["api/**", "..", ""], "claim": True,
-        })
+        ada.send_json(
+            {
+                "type": "task",
+                "request_id": "c1",
+                "op": "create",
+                "title": "Backend",
+                "areas": ["api/**", "..", ""],
+                "claim": True,
+            }
+        )
         task = _next(ada, "task_reply")["task"]
         assert task["areas"] == ["api"]
 
@@ -233,7 +254,14 @@ def test_a_dashboard_may_not_send_readable_areas_to_an_encrypted_room() -> None:
 
     room.send = send  # type: ignore[method-assign, assignment]
     room.is_activity_rate_limited = lambda *a, **k: False  # type: ignore[method-assign]
-    base = {"type": "task", "request_id": "x", "op": "create", "e2e": "blob", "as_name": "viewer", "dashboard_key": "k" * 32}
+    base = {
+        "type": "task",
+        "request_id": "x",
+        "op": "create",
+        "e2e": "blob",
+        "as_name": "viewer",
+        "dashboard_key": "k" * 32,
+    }
     for areas, ok in (["api"], False), ([_h("a")], True):
         asyncio.run(handle_dashboard_task(room, object(), {**base, "areas": areas}))  # type: ignore[arg-type]
         assert sent[-1]["ok"] is ok

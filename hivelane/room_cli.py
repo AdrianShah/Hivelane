@@ -71,7 +71,9 @@ def cmd_room(args: argparse.Namespace) -> int:
     port = resolve_port(args.port)
     action = args.room_command
     if action in ("approve", "deny"):
-        reply = cli_common.daemon_call(port, "/rooms/decide", {"request_id": args.request_id, "approve": action == "approve"})
+        reply = cli_common.daemon_call(
+            port, "/rooms/decide", {"request_id": args.request_id, "approve": action == "approve"}
+        )
         verb = "approved" if action == "approve" else "denied"
         say(f"hivelane: {verb} join request {args.request_id} in room {reply.get('room', '?')}")
         return 0
@@ -79,7 +81,9 @@ def cmd_room(args: argparse.Namespace) -> int:
     on = args.state == "on"
     reply = cli_common.daemon_call(port, "/rooms/policy", {"root": str(root), "require_approval": on})
     if on:
-        say(f"hivelane: room {reply.get('room', '?')} now holds newcomers until you approve them (`hivelane status` lists them)")
+        say(
+            f"hivelane: room {reply.get('room', '?')} now holds newcomers until you approve them (`hivelane status` lists them)"
+        )
     else:
         say(f"hivelane: room {reply.get('room', '?')} lets anyone with the code join again")
     return 0

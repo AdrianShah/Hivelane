@@ -57,9 +57,7 @@ def redis() -> Iterator[Cli]:
     directory = tempfile.mkdtemp(prefix="hl-redis-")
     socket = str(Path(directory) / "s")
     options = ["--port", "0", "--unixsocket", socket, "--save", "", "--appendonly", "no"]
-    server = subprocess.Popen(
-        ["redis-server", *options, "--dir", directory], stdout=subprocess.DEVNULL
-    )
+    server = subprocess.Popen(["redis-server", *options, "--dir", directory], stdout=subprocess.DEVNULL)
     try:
         deadline = time.monotonic() + 10
         while not Path(socket).exists():

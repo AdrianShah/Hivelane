@@ -26,16 +26,31 @@ ROOM = "ROOM"
 
 def task(task_id: str = "T1", **fields: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
-        "task_id": task_id, "title": f"Build {task_id}", "body": "Line one\nLine two", "files": ["api/x.py"],
-        "areas": ["api"], "check": "pytest -q", "status": "open", "source": "manual", "created_by": "sam",
+        "task_id": task_id,
+        "title": f"Build {task_id}",
+        "body": "Line one\nLine two",
+        "files": ["api/x.py"],
+        "areas": ["api"],
+        "check": "pytest -q",
+        "status": "open",
+        "source": "manual",
+        "created_by": "sam",
     }
     return {**base, **fields}
 
 
 def brief(**fields: Any) -> dict[str, Any]:
     base = {
-        "rev": 1, "state": "live", "title": "Shop", "goal": "Sell socks", "stack": "FastAPI", "constraints": "",
-        "out_of_scope": "Payments", "contracts": "GET /socks\n-> [{id}]", "landing": "pr", "author": "sam",
+        "rev": 1,
+        "state": "live",
+        "title": "Shop",
+        "goal": "Sell socks",
+        "stack": "FastAPI",
+        "constraints": "",
+        "out_of_scope": "Payments",
+        "contracts": "GET /socks\n-> [{id}]",
+        "landing": "pr",
+        "author": "sam",
     }
     return {**base, **fields}
 
@@ -76,7 +91,8 @@ class Hooks:
     def _changes(self, agents: Any) -> list[Any]:
         return [
             types.SimpleNamespace(agent=a, label=name, path=path, events=("Stop",), error=self.error)
-            for a, name, path in self.missing if agents is None or a in agents
+            for a, name, path in self.missing
+            if agents is None or a in agents
         ]
 
     def install(self, agents: list[str]) -> list[Any]:
@@ -142,8 +158,23 @@ def test_on_shows_everything_and_approves_exactly_that(
     shown = dict(room.tasks[0])
     assert cli.main(["autopilot", "on"]) == 0
     out = capsys.readouterr().out
-    for text in ("Shop", "Sell socks", "FastAPI", "Payments", "GET /socks", "-> [{id}]", "landing", "step 0 ", "step 199 ",
-                 "- api/x.py", "- api", "pytest -q", "Build the page", "T2, from sam", "2 tasks"):
+    for text in (
+        "Shop",
+        "Sell socks",
+        "FastAPI",
+        "Payments",
+        "GET /socks",
+        "-> [{id}]",
+        "landing",
+        "step 0 ",
+        "step 199 ",
+        "- api/x.py",
+        "- api",
+        "pytest -q",
+        "Build the page",
+        "T2, from sam",
+        "2 tasks",
+    ):
         assert text in out, text
     assert out.count("x") >= 200 * 150  # nothing shortened
     store = Approvals()
@@ -272,9 +303,19 @@ def test_the_same_plan_from_another_repo_keeps_what_was_approved(room: Room, per
 
 
 HIDDEN = {
-    "escape": "a\x1b[2Jb", "bidi": "a\u202egnp.exe", "zero width": "a\u200bb", "tag letters": "a\U000e0072\U000e006d",
-    "selectors": "a\ufe01\ufe02", "bare selector": "a\ufe0f", "return": "safe\rtext", "line separator": "a\u2028b",
-    "filler": "a\u3164b", "bom": "\ufeffa", "surrogate": "a\udc80", "nul": "a\x00b", "stacked": "a" + "\u0301" * 9,
+    "escape": "a\x1b[2Jb",
+    "bidi": "a\u202egnp.exe",
+    "zero width": "a\u200bb",
+    "tag letters": "a\U000e0072\U000e006d",
+    "selectors": "a\ufe01\ufe02",
+    "bare selector": "a\ufe0f",
+    "return": "safe\rtext",
+    "line separator": "a\u2028b",
+    "filler": "a\u3164b",
+    "bom": "\ufeffa",
+    "surrogate": "a\udc80",
+    "nul": "a\x00b",
+    "stacked": "a" + "\u0301" * 9,
 }
 
 
@@ -311,7 +352,9 @@ def test_a_brief_or_task_that_cannot_be_read_is_refused(
     assert "hivelane kickoff" in capsys.readouterr().err
 
 
-def test_ordinary_writing_is_not_called_hidden(room: Room, person: dict[str, Any], capsys: pytest.CaptureFixture[str]) -> None:
+def test_ordinary_writing_is_not_called_hidden(
+    room: Room, person: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
     body = "⚠️ 1️⃣ 👩‍💻 ❤️‍🔥 café ＡＢ 日本語 نمی‌خواهم\r\n\tindented\u00a0code"
     room.tasks = [task("T1", body=body)]
     assert cli.main(["autopilot", "on"]) == 0
@@ -435,14 +478,21 @@ def test_which_agents_need_the_hook(monkeypatch: pytest.MonkeyPatch) -> None:
 
     def load(name: str) -> Any:
         return types.SimpleNamespace(
-            id=name, label=name.title(), settings_path=lambda scope: Path(f"/{scope}/{name}"),
+            id=name,
+            label=name.title(),
+            settings_path=lambda scope: Path(f"/{scope}/{name}"),
             turn_end_settings=lambda: {} if name == "cursor" else {"Stop": []},
         )
 
-    monkeypatch.setattr(detect, "detect_agents", lambda: [
-        agent("claude"), agent("codex"), agent("new"), agent("cursor"), agent("aider", adapter=False)])
+    monkeypatch.setattr(
+        detect,
+        "detect_agents",
+        lambda: [agent("claude"), agent("codex"), agent("new"), agent("cursor"), agent("aider", adapter=False)],
+    )
     monkeypatch.setattr(adapters, "load", load)
-    monkeypatch.setattr(sys.modules["hivelane.turn_end_hooks"], "states", lambda: {"claude": "ok", "codex": "old"}, raising=False)
+    monkeypatch.setattr(
+        sys.modules["hivelane.turn_end_hooks"], "states", lambda: {"claude": "ok", "codex": "old"}, raising=False
+    )
     # Up to date, or without such a hook: not listed. Outdated: listed, it changes too.
     assert find_missing_hooks() == [("codex", "Codex", Path("/user/codex")), ("new", "New", Path("/user/new"))]
 
@@ -459,7 +509,11 @@ def test_a_hook_that_cannot_be_added_is_reported(
 
 
 def test_off_removes_the_hook_only_when_no_room_needs_it(
-    room: Room, person: dict[str, Any], hooks: Hooks, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    room: Room,
+    person: dict[str, Any],
+    hooks: Hooks,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     hooks.missing = [CLAUDE]
     assert cli.main(["autopilot", "on"]) == 0
@@ -495,7 +549,8 @@ sys.exit(cli.main(sys.argv[1:]))
 def _environment(**extra: str) -> dict[str, str]:
     answers = {
         "/approvals": {"ok": True, "relay": RELAY, "room": ROOM, "senders": {}},
-        "/brief": {"ok": True, "brief": brief()}, "/tasks": {"ok": True, "tasks": [task("T1")]},
+        "/brief": {"ok": True, "brief": brief()},
+        "/tasks": {"ok": True, "tasks": [task("T1")]},
     }
     env = {k: v for k, v in os.environ.items() if k not in autopilot_cli.AGENT_ENV}
     return {**env, "FAKE_DAEMON": json.dumps(answers), **extra}
@@ -510,8 +565,12 @@ def _in_terminal(answer: Callable[[str], str | None], **extra: str) -> tuple[int
 
     master, slave = pty.openpty()
     process = subprocess.Popen(
-        [sys.executable, "-c", DRIVER, "autopilot", "on"], stdin=slave, stdout=slave, stderr=slave,
-        env=_environment(**extra), start_new_session=True,
+        [sys.executable, "-c", DRIVER, "autopilot", "on"],
+        stdin=slave,
+        stdout=slave,
+        stderr=slave,
+        env=_environment(**extra),
+        start_new_session=True,
     )
     os.close(slave)
     out, seen = "", 0
@@ -581,7 +640,10 @@ def test_half_a_terminal_is_not_one(piped: str) -> None:
     try:
         streams = {"stdin": slave, "stdout": slave, piped: subprocess.PIPE}
         process = subprocess.Popen(
-            [sys.executable, "-c", DRIVER, "autopilot", "on"], stderr=subprocess.PIPE, env=_environment(), **streams,
+            [sys.executable, "-c", DRIVER, "autopilot", "on"],
+            stderr=subprocess.PIPE,
+            env=_environment(),
+            **streams,
         )
         out, err = process.communicate(b"yes\n" * 5 if piped == "stdin" else None, timeout=60)
     finally:
@@ -594,8 +656,12 @@ def test_half_a_terminal_is_not_one(piped: str) -> None:
 def test_piping_an_answer_in_does_not_work() -> None:
     for typed in ("yes\n", "10\n120\nAAAA\n"):
         done = subprocess.run(
-            [sys.executable, "-c", DRIVER, "autopilot", "on"], input=typed, capture_output=True, text=True,
-            env=_environment(), timeout=60,
+            [sys.executable, "-c", DRIVER, "autopilot", "on"],
+            input=typed,
+            capture_output=True,
+            text=True,
+            env=_environment(),
+            timeout=60,
         )
         assert done.returncode == 1 and "needs you at a terminal" in done.stderr and done.stdout == ""
     assert not Approvals().enabled(RELAY, ROOM)

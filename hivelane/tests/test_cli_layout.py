@@ -14,12 +14,24 @@ from hivelane.tests.test_hook_fast import HEAVY
 
 PACKAGE = Path(cli.__file__).parent
 # What the commands run on, next to the *_cli modules that hold them.
-SHARED = ("cli_common", "agent_setup", "display_name", "doctor", "relay_rooms", "repo_connect", "room_args", "room_config", "up")
+SHARED = (
+    "cli_common",
+    "agent_setup",
+    "display_name",
+    "doctor",
+    "relay_rooms",
+    "repo_connect",
+    "room_args",
+    "room_config",
+    "up",
+)
 
 
 def _modules_after(code: str) -> set[str]:
     code += "; print('\\n'.join(m for m in sys.modules))"
-    done = subprocess.run([sys.executable, "-c", "import sys; " + code], capture_output=True, text=True, timeout=60, check=True)
+    done = subprocess.run(
+        [sys.executable, "-c", "import sys; " + code], capture_output=True, text=True, timeout=60, check=True
+    )
     return set(done.stdout.split())
 
 

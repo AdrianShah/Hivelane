@@ -21,8 +21,11 @@ class FakeRoom:
 
 
 def frame(warnings: int, repo: str = "r1") -> dict:
-    return {"type": "outcome_ledger", "repo_id": repo,
-            "counts": {"warnings": warnings, "by_scope": [{"scope": "symbol", "issued": warnings}]}}
+    return {
+        "type": "outcome_ledger",
+        "repo_id": repo,
+        "counts": {"warnings": warnings, "by_scope": [{"scope": "symbol", "issued": warnings}]},
+    }
 
 
 def test_latest_ledger_is_kept_forwarded_to_dashboards_and_caught_up() -> None:

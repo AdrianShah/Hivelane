@@ -290,9 +290,7 @@ class Room:
     def __init__(self, settings: Optional[RoomSettings] = None) -> None:
         # Conflict windows in force. Never None and always valid: callers that
         # load settings from elsewhere validate them first (apply_settings).
-        self._settings = (
-            DEFAULT_SETTINGS.model_copy() if settings is None else settings.model_copy()
-        )
+        self._settings = DEFAULT_SETTINGS.model_copy() if settings is None else settings.model_copy()
         # Who last changed the settings, and when (for room_settings frames).
         self._settings_set_by: Optional[str] = None
         self._settings_updated_at = time.time()
@@ -446,8 +444,7 @@ class Room:
         agent and the subagent it started. Siblings are not: two subagents of
         one chat can still trip over each other."""
         return (
-            self._member_meta.get(a, {}).get("parent", "") == b
-            or self._member_meta.get(b, {}).get("parent", "") == a
+            self._member_meta.get(a, {}).get("parent", "") == b or self._member_meta.get(b, {}).get("parent", "") == a
         )
 
     def update_member(self, user_id: str, agent: AgentKind, worktree: str) -> bool:
@@ -529,9 +526,7 @@ class Room:
             expires_at=self.expires_at,
         )
 
-    def apply_settings(
-        self, settings: RoomSettings, set_by: Optional[str] = None
-    ) -> Optional[RoomSettingsUpdate]:
+    def apply_settings(self, settings: RoomSettings, set_by: Optional[str] = None) -> Optional[RoomSettingsUpdate]:
         """Adopt new conflict windows. Returns the frame to broadcast, or None
         when nothing changed.
 
@@ -553,8 +548,7 @@ class Room:
         if settings == self._settings:
             return None
         log.info(
-            "Room settings changed by %s: block %gs -> %gs, warn %gs -> %gs, "
-            "e2e %s -> %s",
+            "Room settings changed by %s: block %gs -> %gs, warn %gs -> %gs, e2e %s -> %s",
             set_by or "the relay",
             self._settings.block_window_seconds,
             settings.block_window_seconds,
@@ -650,9 +644,7 @@ class Room:
     def verify_member_token(self, token: Optional[str]) -> Optional[str]:
         return self.access.verify_member_token(token)
 
-    def remember_member(
-        self, name: str, kind: str = "member", now: Optional[float] = None
-    ) -> tuple[str, str]:
+    def remember_member(self, name: str, kind: str = "member", now: Optional[float] = None) -> tuple[str, str]:
         return self.access.remember_member(name, kind, now)
 
     def rename_member(self, member_id: str, name: str) -> bool:
@@ -824,9 +816,7 @@ class Room:
             user_id,
             now,
             repo_id=repo_id,
-            window_seconds=(
-                self._settings.warn_window_seconds if window_seconds is None else window_seconds
-            ),
+            window_seconds=(self._settings.warn_window_seconds if window_seconds is None else window_seconds),
             is_active=self.is_active if active_only else None,
             include_pending=include_pending,
         )
@@ -875,15 +865,11 @@ class Room:
     def latest_intents(self) -> list[IntentUpdate]:
         return self.declared.latest_intents()
 
-    def intent_mentions(
-        self, file_path: str, user_id: str, now: float, repo_id: str = ""
-    ) -> list[FileTouch]:
+    def intent_mentions(self, file_path: str, user_id: str, now: float, repo_id: str = "") -> list[FileTouch]:
         """Active peers whose recent prompt names this file, newest first."""
         return self.declared.intent_mentions(file_path, user_id, now, repo_id, self.is_active)
 
-    def record_plan(
-        self, message: PlanMessage, now: float, agent: AgentKind = "unknown"
-    ) -> PlanUpdate:
+    def record_plan(self, message: PlanMessage, now: float, agent: AgentKind = "unknown") -> PlanUpdate:
         """Store message as its sender's current plan, replacing any earlier one."""
         return self.declared.record_plan(message, now, agent)
 
@@ -900,9 +886,7 @@ class Room:
         symbols: list[str],
     ) -> list[FileTouch]:
         """Active peers whose plan covers this file, newest first."""
-        return self.declared.plan_mentions(
-            file_path, user_id, now, repo_id, symbols, self.is_active
-        )
+        return self.declared.plan_mentions(file_path, user_id, now, repo_id, symbols, self.is_active)
 
     def plan_conflicts(self, plan: PlanUpdate, now: float) -> list[PlanConflict]:
         """Other members' active plans and recent edits this plan collides with."""
@@ -937,10 +921,7 @@ class Room:
             # alert. Config files are always judged whole.
             if change.symbols and not is_always_warn_file(change.file_path):
                 others = [
-                    touch
-                    for touch in others
-                    if not touch.symbols
-                    or symbols_intersect(change.symbols, touch.symbols)
+                    touch for touch in others if not touch.symbols or symbols_intersect(change.symbols, touch.symbols)
                 ]
             if not others:
                 continue
@@ -1031,9 +1012,7 @@ class Room:
 
     # --- pending (unpushed) work (server/pending_work.py) ---------------------
 
-    def record_pending(
-        self, message: PendingChanges, now: float, agent: AgentKind = "unknown"
-    ) -> PendingUpdate:
+    def record_pending(self, message: PendingChanges, now: float, agent: AgentKind = "unknown") -> PendingUpdate:
         """Store message as its sender's unpushed files in its repo, replacing
         the previous report. Returns the dashboards' pending_update."""
         return self.pending_work.record(message, now, agent, self.is_active)
@@ -1061,9 +1040,7 @@ class Room:
         always_warn: bool,
     ) -> tuple[list[FileTouch], str]:
         """Other people's unpushed changes to file_path. See PendingWork.peers."""
-        return self.pending_work.peers(
-            file_path, mine, now, repo_id, symbols, branch, always_warn, self.is_active
-        )
+        return self.pending_work.peers(file_path, mine, now, repo_id, symbols, branch, always_warn, self.is_active)
 
     # --- wait queues (file_queue.py) -----------------------------------------
 
@@ -1217,9 +1194,7 @@ class Room:
             is_active=self.is_active,
         )
 
-    def _suggestion_inputs(
-        self, user_id: str, repo_id: str, now: float
-    ) -> tuple[set[str], set[str], list[str]]:
+    def _suggestion_inputs(self, user_id: str, repo_id: str, now: float) -> tuple[set[str], set[str], list[str]]:
         """(known paths, paths an active teammate is touching, planning or
         queued for, the requester's own plan files), all in repo_id."""
         known = {path for rid, path in self._known_paths if rid == repo_id}
@@ -1227,11 +1202,7 @@ class Room:
         window = self._settings.warn_window_seconds
         for touch in self.touches.in_repo(repo_id):
             known.add(touch.file_path)
-            if (
-                touch.user_id != user_id
-                and self.is_active(touch.user_id)
-                and now - touch.timestamp <= window
-            ):
+            if touch.user_id != user_id and self.is_active(touch.user_id) and now - touch.timestamp <= window:
                 busy.add(touch.file_path)
         own_plan: list[str] = []
         for plan in self.declared.active_in(repo_id, now, self.is_active):
@@ -1376,13 +1347,9 @@ class Room:
         )
         if reserved is not None and reserved.task.claimer:
             holders.append(reserved.task.claimer)
-        pending, _reason = self.pending_peers(
-            file_path, {asker.lower()}, now, repo_id, [], "", False
-        )
+        pending, _reason = self.pending_peers(file_path, {asker.lower()}, now, repo_id, [], "", False)
         holders.extend(touch.user_id for touch in pending)
-        return [
-            user for user in dict.fromkeys(holders) if user != asker and self.is_active(user)
-        ]
+        return [user for user in dict.fromkeys(holders) if user != asker and self.is_active(user)]
 
     def yield_file(
         self, repo_id: str, file_path: str, holder: str, asker: str, now: float, *, e2e: str = ""
@@ -1398,9 +1365,7 @@ class Room:
             return None
         key: QueueKey = (repo_id, file_path)
         self.remember_path(repo_id, file_path)
-        self.passes.yield_to(
-            repo_id, file_path, holder, asker, now, self._settings.block_window_seconds
-        )
+        self.passes.yield_to(repo_id, file_path, holder, asker, now, self._settings.block_window_seconds)
         self.touches.forget_check(file_path, repo_id, holder)
         self.file_queues.drop_claim(key, holder)
         position = self.file_queues.enqueue(key, asker, self.member_agent(asker), now, e2e=e2e)
@@ -1419,9 +1384,7 @@ class Room:
                 return touch.e2e
         return ""
 
-    def go_first(
-        self, repo_id: str, file_path: str, user_id: str, now: float, *, e2e: str = ""
-    ) -> Optional[GoFirst]:
+    def go_first(self, repo_id: str, file_path: str, user_id: str, now: float, *, e2e: str = "") -> Optional[GoFirst]:
         """An owner decided user_id edits file_path first.
 
         user_id moves to the front of the file's line and has the file
@@ -1454,17 +1417,11 @@ class Room:
         ]
         involved.extend(entry.user_id for entry in queues.queue(key))
         involved.extend(queues.claimers(key))
-        others = [
-            other
-            for other in dict.fromkeys(involved)
-            if other != user_id and self.is_active(other)
-        ]
+        others = [other for other in dict.fromkeys(involved) if other != user_id and self.is_active(other)]
         blob = self._file_e2e(repo_id, file_path, e2e)
         for other in others:
             self.passes.withdraw(repo_id, file_path, other)
-        self.passes.let_through(
-            repo_id, file_path, user_id, now, self._settings.block_window_seconds
-        )
+        self.passes.let_through(repo_id, file_path, user_id, now, self._settings.block_window_seconds)
         queues.drop_claims(key, exclude=user_id)
         head = queues.prioritize(key, user_id, self.member_agent(user_id), now, e2e=blob)
         for other in others:
@@ -1473,9 +1430,7 @@ class Room:
         notices = [QueueNotice("released", user_id, key, head, now)]
         notices.extend(notify_holders(key, head, others, now, self.is_active))
         waiting = [
-            (entry.user_id, place)
-            for place, entry in enumerate(queues.queue(key), start=1)
-            if entry.user_id != user_id
+            (entry.user_id, place) for place, entry in enumerate(queues.queue(key), start=1) if entry.user_id != user_id
         ]
         return GoFirst(user_id, repo_id, file_path, notices, waiting, blob)
 
@@ -1524,9 +1479,7 @@ class Room:
         votes = self._decisions.get(decision_id)
         return None if votes is None else votes.scope
 
-    def record_feedback(
-        self, decision_id: str, useful: bool, voter: str
-    ) -> Optional[DecisionFeedbackUpdate]:
+    def record_feedback(self, decision_id: str, useful: bool, voter: str) -> Optional[DecisionFeedbackUpdate]:
         """Count one vote. None for an unknown (or evicted) decision, or for a
         voter who already voted on it."""
         votes = self._decisions.get(decision_id)

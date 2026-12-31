@@ -167,12 +167,16 @@ def _step(raw: Any) -> SavedStep:
     spoils its file: a guess could cancel the wrong task."""
     step = SavedStep(**raw)
     if not (
-        isinstance(step.task_id, str) and _TASK_ID.fullmatch(step.task_id)
-        and isinstance(step.created_at, float) and math.isfinite(step.created_at)
+        isinstance(step.task_id, str)
+        and _TASK_ID.fullmatch(step.task_id)
+        and isinstance(step.created_at, float)
+        and math.isfinite(step.created_at)
         and step.status in _STATUSES
         and isinstance(step.closed, bool)
-        and isinstance(step.title, str) and _DIGEST.fullmatch(step.title)
-        and isinstance(step.agent_id, str) and _DIGEST.fullmatch(step.agent_id)
+        and isinstance(step.title, str)
+        and _DIGEST.fullmatch(step.title)
+        and isinstance(step.agent_id, str)
+        and _DIGEST.fullmatch(step.agent_id)
     ):
         raise ValueError("not a plan step")
     return step

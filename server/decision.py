@@ -98,9 +98,7 @@ def _merged_ranges(ranges: list[tuple[int, int]]) -> list[tuple[int, int]]:
     return out
 
 
-def ranges_near(
-    a: list[tuple[int, int]], b: list[tuple[int, int]], proximity: int = LINE_PROXIMITY
-) -> bool:
+def ranges_near(a: list[tuple[int, int]], b: list[tuple[int, int]], proximity: int = LINE_PROXIMITY) -> bool:
     """True when any range of a overlaps or lies within proximity lines of b.
 
     Sorted sweep, O((n + m) log(n + m)): the queue sweep calls this for every
@@ -245,9 +243,7 @@ def judge_touch(
     hard = hard_at(touch.timestamp)
     # Symbols edited before the warn window no longer describe the peer.
     touch_symbols = [
-        name
-        for name in touch.symbols
-        if now - touch.symbol_seen.get(name, touch.timestamp) <= warn_window
+        name for name in touch.symbols if now - touch.symbol_seen.get(name, touch.timestamp) <= warn_window
     ]
     # Line numbers compare only within one version of the file: after a
     # peer adds lines in their checkout, the same numbers name different
@@ -345,10 +341,7 @@ def _reservation_reason(verdict: EditVerdict, file_path: str, now: float) -> str
         title = title[: TASK_TITLE_IN_REASON - 1].rstrip() + "…"
     named = f' "{title}"' if title else ""
     where = f"is in {verdict.task_area}/, reserved" if verdict.task_area else "is reserved"
-    return (
-        f"{file_path} {where} by {claimer}'s task {verdict.task_id}{named} "
-        f"({minutes} min left on its lease)"
-    )
+    return f"{file_path} {where} by {claimer}'s task {verdict.task_id}{named} ({minutes} min left on its lease)"
 
 
 class RoomFacts(Protocol):
@@ -398,9 +391,7 @@ class RoomFacts(Protocol):
         self, file_path: str, user_id: str, now: float, repo_id: str, symbols: list[str]
     ) -> list[FileTouch]: ...
 
-    def intent_mentions(
-        self, file_path: str, user_id: str, now: float, repo_id: str
-    ) -> list[FileTouch]: ...
+    def intent_mentions(self, file_path: str, user_id: str, now: float, repo_id: str) -> list[FileTouch]: ...
 
 
 def decide_edit(
@@ -479,9 +470,7 @@ def decide_edit(
             block_window=block_window,
             warn_window=warn_window,
         )
-        if decision == "block" and (
-            let_through or touch.user_id.lower() in capped or touch.user_id in yielded
-        ):
+        if decision == "block" and (let_through or touch.user_id.lower() in capped or touch.user_id in yielded):
             decision = "warn"
         judged.append((touch, decision, scope))
     in_same_code = {
@@ -491,12 +480,8 @@ def decide_edit(
     }
     blocking = [(touch, scope) for touch, decision, scope in judged if decision == "block"]
     if blocking:
-        return EditVerdict(
-            "block", [touch for touch, _ in blocking], _reported_scope(blocking[0][1])
-        )
-    reserved = room.reservation_for(
-        repo_id, file_path, user_id, [*own_names, *same_chat], now, area_hashes
-    )
+        return EditVerdict("block", [touch for touch, _ in blocking], _reported_scope(blocking[0][1]))
+    reserved = room.reservation_for(repo_id, file_path, user_id, [*own_names, *same_chat], now, area_hashes)
     reservation: Optional[EditVerdict] = None
     if reserved is not None:
         task, area = reserved
@@ -526,9 +511,7 @@ def decide_edit(
         if reservation.decision == "block":
             return reservation
     mine = {user_id.lower(), *ignored, *(name.lower() for name in own_names)}
-    pending, pending_reason = room.pending_peers(
-        file_path, mine, now, repo_id, wanted_symbols, branch, always_warn
-    )
+    pending, pending_reason = room.pending_peers(file_path, mine, now, repo_id, wanted_symbols, branch, always_warn)
     if judged:
         # Same-branch peers first (stable sort keeps newest-first within):
         # a live edit matters more than a future merge conflict.

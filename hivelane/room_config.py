@@ -52,9 +52,7 @@ def project_file_values(root: Path) -> dict[str, Any]:
         raise ConfigError(f"{path} is not valid TOML ({exc})") from None
 
 
-def resolve_repo_room(
-    root: Optional[Path], config: HivelaneConfig
-) -> tuple[Optional[str], str]:
+def resolve_repo_room(root: Optional[Path], config: HivelaneConfig) -> tuple[Optional[str], str]:
     """(canonical room or None, relay) from `.hivelane.toml`, else remembered on this machine."""
     from hivelane import config as cfg
 

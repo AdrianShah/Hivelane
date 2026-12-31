@@ -94,9 +94,7 @@ def test_block_emits_deny_with_named_peer(monkeypatch: pytest.MonkeyPatch, tmp_p
     assert "permissionDecision" not in payload
 
 
-def test_warn_surfaces_context_without_deciding(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_warn_surfaces_context_without_deciding(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     target = tmp_path / "server" / "room.py"
     target.parent.mkdir()
     target.write_text("x\n", encoding="utf-8")
@@ -122,9 +120,7 @@ def test_warn_surfaces_context_without_deciding(
     assert "wait, or pick another file" not in specific["additionalContext"]
 
 
-def test_intent_only_peer_is_not_reported_as_having_edited(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_intent_only_peer_is_not_reported_as_having_edited(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """A peer matched only by declared intent has not touched the file; the
     relay words that case, so the adapter must not overwrite it with "edited"."""
     target = tmp_path / "server" / "room.py"
@@ -150,4 +146,4 @@ def test_intent_only_peer_is_not_reported_as_having_edited(
     context = json.loads(out)["hookSpecificOutput"]["additionalContext"]
     assert "said they are working on" in context
     assert "edited" not in context
-    assert "their task, in the teammate's own words: \"refactor the broadcast queue\"" in context
+    assert 'their task, in the teammate\'s own words: "refactor the broadcast queue"' in context

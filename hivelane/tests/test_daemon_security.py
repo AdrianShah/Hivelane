@@ -73,7 +73,15 @@ class ScriptedRelay:
                     if (self.on_join or {}).get("type") not in REFUSALS:
                         # Like the real relay: the joiner hears its own
                         # user_joined, which is what admits it.
-                        await ws.send(json.dumps({"type": "user_joined", "user_id": str(data.get("name") or "").lower(), "agent": data.get("agent") or "unknown"}))
+                        await ws.send(
+                            json.dumps(
+                                {
+                                    "type": "user_joined",
+                                    "user_id": str(data.get("name") or "").lower(),
+                                    "agent": data.get("agent") or "unknown",
+                                }
+                            )
+                        )
                     continue
                 self.frames[room].append(data)
                 if data.get("type") == "edit_check":
@@ -154,19 +162,21 @@ def test_nothing_secret_reaches_the_relay(tmp_path: Path) -> None:
         async with ScriptedRelay() as relay:
             daemon = Daemon(batch_seconds=0.05)
             await daemon.start()
-            await daemon.register(
-                repo, "TEAM", relay=relay.url, name="ada", redact_patterns=[r"ACME-\d{4}"]
-            )
+            await daemon.register(repo, "TEAM", relay=relay.url, name="ada", redact_patterns=[r"ACME-\d{4}"])
             await wait_for(lambda: daemon.status()["repos"][0]["connected"], "the join")
             await daemon.handle_event(
                 event("intent", repo, prompt="use key sk-ant-api03-abcdefghijklmnop1234567890 for ACME-1234")
             )
             await daemon.handle_event(
-                event("post_edit", repo, repo / "server" / "app.py", old_content="x = 1\n", new_content=f"x = 1\n{SECRET_DIFF_LINE}\n")
+                event(
+                    "post_edit",
+                    repo,
+                    repo / "server" / "app.py",
+                    old_content="x = 1\n",
+                    new_content=f"x = 1\n{SECRET_DIFF_LINE}\n",
+                )
             )
-            await daemon.handle_event(
-                event("post_edit", repo, repo / ".env", old_content="A=1\n", new_content="A=2\n")
-            )
+            await daemon.handle_event(event("post_edit", repo, repo / ".env", old_content="A=1\n", new_content="A=2\n"))
             await wait_for(lambda: relay.of_type("TEAM", "activity"), "the activity")
             await daemon.aclose()
 
@@ -187,9 +197,7 @@ def test_nothing_secret_reaches_the_relay(tmp_path: Path) -> None:
 
 # AES-GCM comes from the optional e2e extra; `pip install -e .[dev]` alone does
 # not pull in cryptography.
-needs_crypto = pytest.mark.skipif(
-    not crypto.available(), reason="needs the e2e extra (cryptography)"
-)
+needs_crypto = pytest.mark.skipif(not crypto.available(), reason="needs the e2e extra (cryptography)")
 
 
 def peer_blob(kind: str, envelope: dict[str, Any]) -> str:
@@ -207,35 +215,53 @@ def test_an_e2e_room_sees_hashes_and_ciphertext_only(tmp_path: Path) -> None:
             # The teammate the relay reports: edited the same file, with a task.
             sam_blob = peer_blob(
                 "activity",
-                {"v": 1, "prompt": "rework the join handshake", "branch": "main",
-                 "changes": [{"file_path": rel, "diff": "-a\n+b", "symbols": ["Room.join"]}]},
+                {
+                    "v": 1,
+                    "prompt": "rework the join handshake",
+                    "branch": "main",
+                    "changes": [{"file_path": rel, "diff": "-a\n+b", "symbols": ["Room.join"]}],
+                },
             )
             relay.on_check = lambda data: {
                 "decision": "block",
-                "others": [{"user_id": "sam", "agent": "cursor", "seconds_ago": 3.0,
-                            "symbols": [key.hash("Room.join")], "branch": key.hash("main"),
-                            "kind": "edited", "e2e": sam_blob}],
+                "others": [
+                    {
+                        "user_id": "sam",
+                        "agent": "cursor",
+                        "seconds_ago": 3.0,
+                        "symbols": [key.hash("Room.join")],
+                        "branch": key.hash("main"),
+                        "kind": "edited",
+                        "e2e": sam_blob,
+                    }
+                ],
                 "reason": f"sam's cursor edited {data['file_path']} 3s ago",
                 "scope": "file",
             }
             daemon = Daemon(batch_seconds=0.05)
             await daemon.start()
-            await daemon.register(
-                repo, ROOM, relay=relay.url, name="ada", settings=E2E, room_key=PASSPHRASE
-            )
+            await daemon.register(repo, ROOM, relay=relay.url, name="ada", settings=E2E, room_key=PASSPHRASE)
             await wait_for(lambda: daemon.status()["repos"][0]["connected"], "the join")
             assert relay.joins[ROOM][0]["settings"]["e2e"] is True
 
             await daemon.handle_event(event("intent", repo, prompt="fix the login bug"))
             ack = await daemon.handle_event(
-                event("pre_edit", repo, repo / "server" / "room.py",
-                      old_content="class Room:\n    def join(self):\n        pass\n",
-                      edit_hints=[{"old": "pass", "new": "return 1"}])
+                event(
+                    "pre_edit",
+                    repo,
+                    repo / "server" / "room.py",
+                    old_content="class Room:\n    def join(self):\n        pass\n",
+                    edit_hints=[{"old": "pass", "new": "return 1"}],
+                )
             )
             await daemon.handle_event(
-                event("post_edit", repo, repo / "server" / "room.py",
-                      old_content="class Room:\n    def join(self):\n        pass\n",
-                      new_content="class Room:\n    def join(self):\n        return 1\n")
+                event(
+                    "post_edit",
+                    repo,
+                    repo / "server" / "room.py",
+                    old_content="class Room:\n    def join(self):\n        pass\n",
+                    new_content="class Room:\n    def join(self):\n        return 1\n",
+                )
             )
             await daemon.handle_event(
                 event("post_edit", repo, repo / "package.json", old_content="{}\n", new_content='{"a": 1}\n')
@@ -287,12 +313,26 @@ def test_plan_conflicts_and_feed_blobs_are_opened(tmp_path: Path) -> None:
         async with ScriptedRelay() as relay:
             relay.plan_reply = {
                 "type": "plan_conflicts",
-                "conflicts": [{
-                    "file_path": key.hash("server/room.py"), "user_id": "sam", "agent": "cursor",
-                    "kind": "planned", "summary": "", "seconds_ago": 4.0,
-                    "e2e": peer_blob("plan", {"v": 1, "summary": "split Room", "files": ["server/room.py"],
-                                              "symbols": [], "branch": "main"}),
-                }],
+                "conflicts": [
+                    {
+                        "file_path": key.hash("server/room.py"),
+                        "user_id": "sam",
+                        "agent": "cursor",
+                        "kind": "planned",
+                        "summary": "",
+                        "seconds_ago": 4.0,
+                        "e2e": peer_blob(
+                            "plan",
+                            {
+                                "v": 1,
+                                "summary": "split Room",
+                                "files": ["server/room.py"],
+                                "symbols": [],
+                                "branch": "main",
+                            },
+                        ),
+                    }
+                ],
             }
             daemon = Daemon(batch_seconds=0.05)
             await daemon.start()
@@ -306,13 +346,36 @@ def test_plan_conflicts_and_feed_blobs_are_opened(tmp_path: Path) -> None:
 
             # A teammate's activity in the feed: depgraph gets the real diff.
             conn = daemon._bindings[repo].connection
-            await relay.push(ROOM, {"type": "hivelane_feed", "events": [{
-                "type": "activity_update", "user_id": "sam", "timestamp": 1.0, "prompt": None,
-                "changes": [{"file_path": key.hash("server/util.py"), "diff": "", "symbols": []}],
-                "e2e": peer_blob("activity", {"v": 1, "prompt": "add helper", "branch": "",
-                                              "changes": [{"file_path": "server/util.py",
-                                                           "diff": "-def f(a):\n+def f(a, b):", "symbols": ["f"]}]}),
-            }]})
+            await relay.push(
+                ROOM,
+                {
+                    "type": "hivelane_feed",
+                    "events": [
+                        {
+                            "type": "activity_update",
+                            "user_id": "sam",
+                            "timestamp": 1.0,
+                            "prompt": None,
+                            "changes": [{"file_path": key.hash("server/util.py"), "diff": "", "symbols": []}],
+                            "e2e": peer_blob(
+                                "activity",
+                                {
+                                    "v": 1,
+                                    "prompt": "add helper",
+                                    "branch": "",
+                                    "changes": [
+                                        {
+                                            "file_path": "server/util.py",
+                                            "diff": "-def f(a):\n+def f(a, b):",
+                                            "symbols": ["f"],
+                                        }
+                                    ],
+                                },
+                            ),
+                        }
+                    ],
+                },
+            )
             await wait_for(lambda: conn.cipher._peer_tasks.get("sam") == "add helper", "the decrypted feed")
             assert conn.reveal(f"see {key.hash('server/util.py')}") == "see server/util.py"
             plan = relay.of_type(ROOM, "plan")[0]
@@ -330,7 +393,13 @@ def test_a_wrong_key_reads_nothing_and_breaks_nothing(tmp_path: Path) -> None:
         async with ScriptedRelay() as relay:
             relay.on_check = lambda data: {
                 "decision": "warn",
-                "others": [{"user_id": "sam", "seconds_ago": 3.0, "e2e": peer_blob("activity", {"v": 1, "prompt": "secret task", "changes": []})}],
+                "others": [
+                    {
+                        "user_id": "sam",
+                        "seconds_ago": 3.0,
+                        "e2e": peer_blob("activity", {"v": 1, "prompt": "secret task", "changes": []}),
+                    }
+                ],
                 "reason": f"sam touched {data['file_path']}",
             }
             daemon = Daemon(batch_seconds=0.05)
@@ -376,13 +445,26 @@ def test_a_room_turned_e2e_by_a_teammate_stops_cleartext(tmp_path: Path) -> None
         async with ScriptedRelay() as relay:
             daemon = Daemon(batch_seconds=0.05)
             await daemon.start()
-            await daemon.register(repo, "TEAM", relay=relay.url, name="ada",
-                                  settings={"block_window_seconds": 20, "warn_window_seconds": 60})
+            await daemon.register(
+                repo,
+                "TEAM",
+                relay=relay.url,
+                name="ada",
+                settings={"block_window_seconds": 20, "warn_window_seconds": 60},
+            )
             await wait_for(lambda: daemon.status()["repos"][0]["connected"], "the join")
             # Never switches the room's flag off: the join leaves e2e out.
             assert "e2e" not in relay.joins["TEAM"][0]["settings"]
-            await relay.push("TEAM", {"type": "room_settings", "block_window_seconds": 20,
-                                      "warn_window_seconds": 60, "e2e": True, "set_by": "sam"})
+            await relay.push(
+                "TEAM",
+                {
+                    "type": "room_settings",
+                    "block_window_seconds": 20,
+                    "warn_window_seconds": 60,
+                    "e2e": True,
+                    "set_by": "sam",
+                },
+            )
             await wait_for(lambda: daemon.status()["repos"][0]["fatal"], "the stop")
             assert "e2e = true" in daemon.status()["repos"][0]["fatal"]
             await daemon.aclose()
@@ -404,21 +486,31 @@ def test_owner_token_join_requests_and_policy(tmp_path: Path) -> None:
             daemon = Daemon(port=port, batch_seconds=0.05)
             run = asyncio.create_task(daemon.run())
             headers = {auth.TOKEN_HEADER: daemon.ensure_token()}
-            async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", headers=headers,
-                                         timeout=5.0, trust_env=False) as http:
+            async with httpx.AsyncClient(
+                base_url=f"http://127.0.0.1:{port}", headers=headers, timeout=5.0, trust_env=False
+            ) as http:
                 await _wait_http(http)
-                body = {"root": str(repo), "room": "OWNED", "relay": relay.url, "name": "ada",
-                        "owner_token": "owner-secret-123"}
+                body = {
+                    "root": str(repo),
+                    "room": "OWNED",
+                    "relay": relay.url,
+                    "name": "ada",
+                    "owner_token": "owner-secret-123",
+                }
                 assert (await http.post("/repos", json=body)).status_code == 200
                 await wait_for(lambda: relay.joins["OWNED"], "the join")
                 assert relay.joins["OWNED"][0]["owner_token"] == "owner-secret-123"
 
-                await relay.push("OWNED", {"type": "join_request", "request_id": "req1",
-                                           "name": "eve", "agent": "cursor", "timestamp": 1.0})
+                await relay.push(
+                    "OWNED",
+                    {"type": "join_request", "request_id": "req1", "name": "eve", "agent": "cursor", "timestamp": 1.0},
+                )
                 await wait_for(lambda: (_entry(daemon)["join_requests"] or [None])[0], "the request")
                 entry = _entry(daemon)
                 assert entry["owner"] is True
-                assert entry["join_requests"] == [{"request_id": "req1", "name": "eve", "agent": "cursor", "timestamp": 1.0}]
+                assert entry["join_requests"] == [
+                    {"request_id": "req1", "name": "eve", "agent": "cursor", "timestamp": 1.0}
+                ]
                 assert "owner-secret-123" not in json.dumps((await http.get("/status")).json())
 
                 # GET /bee exposes pending requests both per room and at top level.
@@ -428,19 +520,36 @@ def test_owner_token_join_requests_and_policy(tmp_path: Path) -> None:
                 assert bee_view["rooms"][0]["join_requests"] == [expected_req]
 
                 # /rooms/decide rejects unauthenticated calls just like every other endpoint.
-                async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", timeout=5.0, trust_env=False) as unauth:
-                    assert (await unauth.post("/rooms/decide", json={"request_id": "req1", "approve": True})).status_code == 401
+                async with httpx.AsyncClient(
+                    base_url=f"http://127.0.0.1:{port}", timeout=5.0, trust_env=False
+                ) as unauth:
+                    assert (
+                        await unauth.post("/rooms/decide", json={"request_id": "req1", "approve": True})
+                    ).status_code == 401
 
                 reply = await http.post("/rooms/decide", json={"request_id": "req1", "approve": True})
                 assert reply.json() == {"sent": True, "room": "OWNED", "approve": True}
                 await wait_for(lambda: relay.of_type("OWNED", "join_decision"), "the decision")
                 assert relay.of_type("OWNED", "join_decision")[0] == {
-                    "type": "join_decision", "request_id": "req1", "approve": True}
-                assert (await http.post("/rooms/decide", json={"request_id": "req1", "approve": False})).status_code == 404
+                    "type": "join_decision",
+                    "request_id": "req1",
+                    "approve": True,
+                }
+                assert (
+                    await http.post("/rooms/decide", json={"request_id": "req1", "approve": False})
+                ).status_code == 404
 
                 # Another owner (or relay resolution) clears stale join_requests via join_resolved.
-                await relay.push("OWNED", {"type": "join_request", "request_id": "req2",
-                                           "name": "bob", "agent": "claude-code", "timestamp": 2.0})
+                await relay.push(
+                    "OWNED",
+                    {
+                        "type": "join_request",
+                        "request_id": "req2",
+                        "name": "bob",
+                        "agent": "claude-code",
+                        "timestamp": 2.0,
+                    },
+                )
                 await wait_for(lambda: (_entry(daemon)["join_requests"] or [None])[0], "the second request")
                 await relay.push("OWNED", {"type": "join_resolved", "request_id": "req2", "outcome": "approved"})
                 await wait_for(lambda: _entry(daemon)["join_requests"] == [], "request cleared")

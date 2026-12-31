@@ -77,7 +77,14 @@ def _daemon() -> PlanTasks:
     return PlanTasks(PlanMemory())
 
 
-def _send(plans: PlanTasks, relay: BoardRelay, *lists: list[dict[str, str]], key: Any = KEY, repo: str = "repo", partial: bool = False) -> None:
+def _send(
+    plans: PlanTasks,
+    relay: BoardRelay,
+    *lists: list[dict[str, str]],
+    key: Any = KEY,
+    repo: str = "repo",
+    partial: bool = False,
+) -> None:
     async def scenario() -> None:
         for steps in lists:
             plans.submit(relay, key, repo, LANE, steps, partial)
@@ -111,14 +118,22 @@ def test_the_same_list_after_a_restart_changes_nothing() -> None:
 def test_a_changed_list_after_a_restart_updates_the_same_tasks() -> None:
     relay = BoardRelay()
     _send(_daemon(), relay, [*FIRST, *_todos(("Drop me", "pending"))])
-    _send(_daemon(), relay, _todos(
-        ("Read the code", "completed"), ("Add the limiter", "completed"), ("Write more tests", "in_progress"),
-        ("Update docs", "pending"),
-    ))
+    _send(
+        _daemon(),
+        relay,
+        _todos(
+            ("Read the code", "completed"),
+            ("Add the limiter", "completed"),
+            ("Write more tests", "in_progress"),
+            ("Update docs", "pending"),
+        ),
+    )
     # Reworded in place, as without a restart. "Update docs" stands where
     # "Drop me" was, and so takes over its task.
     assert relay.tasks() == [
-        ("Read the code", "done"), ("Add the limiter", "done"), ("Write more tests", "claimed"),
+        ("Read the code", "done"),
+        ("Add the limiter", "done"),
+        ("Write more tests", "claimed"),
         ("Update docs", "claimed"),
     ]
     assert relay.board.get("T3").active and not relay.board.get("T4").active
@@ -130,7 +145,8 @@ def test_a_changed_list_after_a_restart_updates_the_same_tasks() -> None:
 def test_single_step_updates_after_a_restart_find_their_task() -> None:
     relay, first = BoardRelay(), _daemon()
     _send(
-        first, relay,
+        first,
+        relay,
         [{"content": "Add the limiter", "status": "in_progress", "id": "4"}],
         [{"content": "Write tests", "status": "pending", "id": "5"}],
         partial=True,
@@ -148,8 +164,10 @@ def test_single_step_updates_after_a_restart_find_their_task() -> None:
     assert (limiter.title, limiter.files, limiter.active) == ("Add the limiter", ["server/limits.py"], True)
     assert (tests.title, tests.active) == ("Write tests", True)
     _send(
-        _daemon(), relay,
-        [{"content": "", "status": "completed", "id": "4"}], [{"content": "", "status": "removed", "id": "5"}],
+        _daemon(),
+        relay,
+        [{"content": "", "status": "completed", "id": "4"}],
+        [{"content": "", "status": "removed", "id": "5"}],
         partial=True,
     )
     assert relay.tasks() == [("Add the limiter", "done"), ("Write tests", "cancelled")]
@@ -250,7 +268,9 @@ def test_a_relay_restart_makes_the_open_tasks_again_once(daemon_too: bool) -> No
     if daemon_too:
         plans = _daemon()
     # Only the last step changed; the unchanged one is missing there as well.
-    changed = _todos(("Read the code", "completed"), ("Add the limiter", "in_progress"), ("Write more tests", "pending"))
+    changed = _todos(
+        ("Read the code", "completed"), ("Add the limiter", "in_progress"), ("Write more tests", "pending")
+    )
     _send(plans, relay, changed, changed)
     assert relay.tasks() == [("Add the limiter", "claimed"), ("Write more tests", "claimed")]
     # The new ids are the ones remembered.
@@ -311,20 +331,28 @@ def test_two_sessions_with_the_same_steps_keep_their_own_tasks() -> None:
     plans = _daemon()
     # The second session speaks first after the restart.
     _send(plans, relay, _todos(("Read the code", "completed"), ("Add the limiter", "completed")), key=other)
-    assert relay.tasks() == [*FIRST_TASKS, ("Read the code", "done"), ("Add the limiter", "done"), ("Write tests", "cancelled")]
+    assert relay.tasks() == [
+        *FIRST_TASKS,
+        ("Read the code", "done"),
+        ("Add the limiter", "done"),
+        ("Write tests", "cancelled"),
+    ]
     _send(plans, relay, FIRST)
     assert relay.tasks()[:3] == FIRST_TASKS and len(relay.board.all()) == 6
 
 
-@pytest.mark.parametrize("change", [
-    {"key": ("claude-code", "s2", "")},
-    {"key": ("codex", "s1", "")},
-    {"key": ("claude-code", "s1", "sub-1")},
-    {"repo": "another"},
-    {"room": "OTHER"},
-    {"server": "wss://elsewhere/ws"},
-    {"name": "bob"},
-])
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"key": ("claude-code", "s2", "")},
+        {"key": ("codex", "s1", "")},
+        {"key": ("claude-code", "s1", "sub-1")},
+        {"repo": "another"},
+        {"room": "OTHER"},
+        {"server": "wss://elsewhere/ws"},
+        {"name": "bob"},
+    ],
+)
 def test_another_plan_never_matches(change: dict[str, Any]) -> None:
     relay = BoardRelay()
     _send(_daemon(), relay, FIRST)
@@ -361,13 +389,36 @@ def test_the_file_is_private_and_holds_no_text(monkeypatch: pytest.MonkeyPatch) 
 GOOD = {"task_id": "T1", "created_at": 1002.0, "status": "pending", "closed": False, "title": "0" * 16, "agent_id": ""}
 
 
-@pytest.mark.parametrize("content", [
-    b"", b"{", b"\xff\xfe\x00", b"null", b"[]", b"{}", b'{"v":1,"steps":7}', b'{"v":1,"steps":[7]}', b"[" * 50_000,
-    *(json.dumps({"v": 1, "steps": [{**GOOD, **bad}]}).encode() for bad in (
-        {"task_id": "T1; rm"}, {"task_id": 1}, {"created_at": "1"}, {"created_at": True}, {"created_at": float("nan")},
-        {"status": "odd"}, {"status": []}, {"closed": 1}, {"title": "Add the limiter"}, {"agent_id": None}, {"extra": 1},
-    )),
-])
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"",
+        b"{",
+        b"\xff\xfe\x00",
+        b"null",
+        b"[]",
+        b"{}",
+        b'{"v":1,"steps":7}',
+        b'{"v":1,"steps":[7]}',
+        b"[" * 50_000,
+        *(
+            json.dumps({"v": 1, "steps": [{**GOOD, **bad}]}).encode()
+            for bad in (
+                {"task_id": "T1; rm"},
+                {"task_id": 1},
+                {"created_at": "1"},
+                {"created_at": True},
+                {"created_at": float("nan")},
+                {"status": "odd"},
+                {"status": []},
+                {"closed": 1},
+                {"title": "Add the limiter"},
+                {"agent_id": None},
+                {"extra": 1},
+            )
+        ),
+    ],
+)
 def test_a_damaged_file_costs_only_the_memory(content: bytes) -> None:
     relay = BoardRelay()
     _send(_daemon(), relay, FIRST)

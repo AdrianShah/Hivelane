@@ -173,9 +173,7 @@ def test_ignored_files_and_the_cap(cloned: tuple[Path, Path]) -> None:
         (clone / f"f{n}.txt").write_text("x\n")
     (clone / "secret.env").write_text("x\n")
 
-    snapshot = pending_work.PendingScanner().scan(
-        clone, ignore=IgnoreRules(["*.env"]).matches, max_files=3
-    )
+    snapshot = pending_work.PendingScanner().scan(clone, ignore=IgnoreRules(["*.env"]).matches, max_files=3)
 
     assert snapshot is not None
     assert len(snapshot.files) == 3
@@ -184,9 +182,7 @@ def test_ignored_files_and_the_cap(cloned: tuple[Path, Path]) -> None:
 
 
 @needs_git
-def test_upstream_commits_not_pulled_are_noticed_after_a_fetch(
-    cloned: tuple[Path, Path], tmp_path: Path
-) -> None:
+def test_upstream_commits_not_pulled_are_noticed_after_a_fetch(cloned: tuple[Path, Path], tmp_path: Path) -> None:
     remote, clone = cloned
     other = tmp_path / "other"
     git(tmp_path, "clone", "-q", str(remote), str(other))
@@ -347,8 +343,13 @@ def test_post_edit_asks_for_an_early_scan_and_pre_edit_gets_the_pull_hint(
         try:
             await daemon.handle_event(
                 NormalizedEvent(
-                    agent="claude-code", kind="post_edit", session_id="s", cwd=str(clone),
-                    file_path=str(clone / "README.md"), old_content="hello\n", new_content="hi\n",
+                    agent="claude-code",
+                    kind="post_edit",
+                    session_id="s",
+                    cwd=str(clone),
+                    file_path=str(clone / "README.md"),
+                    old_content="hello\n",
+                    new_content="hi\n",
                 )
             )
             asked = daemon._pending_due is not None
@@ -358,8 +359,12 @@ def test_post_edit_asks_for_an_early_scan_and_pre_edit_gets_the_pull_hint(
             )
             ack = await daemon.handle_event(
                 NormalizedEvent(
-                    agent="claude-code", kind="pre_edit", session_id="s", cwd=str(clone),
-                    file_path=str(clone / "README.md"), old_content="hi\n",
+                    agent="claude-code",
+                    kind="pre_edit",
+                    session_id="s",
+                    cwd=str(clone),
+                    file_path=str(clone / "README.md"),
+                    old_content="hi\n",
                 )
             )
             return asked, ack.reason

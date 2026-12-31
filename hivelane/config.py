@@ -54,6 +54,7 @@ def room_key_env_name(room: str) -> str:
     """HIVELANE_ROOM_KEY_<ROOM>: the room code upper-cased, - as _."""
     return f"{ROOM_KEY_ENV}_{re.sub(r'[^A-Z0-9]', '_', room.strip().upper())}"
 
+
 # Keys the writer knows how to emit, in the order they are written.
 _PROJECT_KEYS = (
     "room",
@@ -373,23 +374,14 @@ def _float(data: dict[str, Any], key: str, path: Path) -> Optional[float]:
     if key not in data:
         return None
     value = data[key]
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not math.isfinite(value)
-        or value < 0
-    ):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
         raise ConfigFileError(f"{path}: {key} must be a non-negative number")
     return float(value)
 
 
 def is_loopback_host(host: str) -> bool:
     host = (host or "").strip("[]").lower()
-    return (
-        host in ("localhost", "::1", "0.0.0.0")
-        or host.endswith(".localhost")
-        or host.startswith("127.")
-    )
+    return host in ("localhost", "::1", "0.0.0.0") or host.endswith(".localhost") or host.startswith("127.")
 
 
 def transport_problem(relay: str, insecure: bool = False) -> Optional[str]:
@@ -416,9 +408,7 @@ def transport_problem(relay: str, insecure: bool = False) -> Optional[str]:
 
 def _check_relay(value: str, source: str) -> str:
     if not value.startswith(_RELAY_SCHEMES):
-        raise ConfigFileError(
-            f"{source}: relay must be a ws:// or wss:// URL (got {value!r})"
-        )
+        raise ConfigFileError(f"{source}: relay must be a ws:// or wss:// URL (got {value!r})")
     if not _PLAIN_RELAY_RE.fullmatch(value):
         raise ConfigFileError(
             f"{source}: relay must be a plain ws:// or wss:// URL with no credentials, "
@@ -525,9 +515,7 @@ def _apply(base: dict[str, Any], data: dict[str, Any], path: Path, *, project: b
                 raise ConfigFileError(f"{path}: {key} must be a non-empty string")
             value = data[key].strip()
             if key == "room" and not _ROOM_RE.match(value):
-                raise ConfigFileError(
-                    f"{path}: room must be letters, digits, '-' or '_' (got {value!r})"
-                )
+                raise ConfigFileError(f"{path}: room must be letters, digits, '-' or '_' (got {value!r})")
             if key == "relay":
                 _check_relay(value, str(path))
             if key == "room" and not project:
@@ -540,9 +528,7 @@ def _apply(base: dict[str, Any], data: dict[str, Any], path: Path, *, project: b
     hours = _float(data, "history_hours", path)
     if hours is not None:
         if hours > MAX_HISTORY_HOURS:
-            raise ConfigFileError(
-                f"{path}: history_hours must be between 0 and {MAX_HISTORY_HOURS:g}"
-            )
+            raise ConfigFileError(f"{path}: history_hours must be between 0 and {MAX_HISTORY_HOURS:g}")
         if project:
             base["history_hours"] = hours  # the team's, like the windows
     if "ignore" in data:
@@ -594,8 +580,7 @@ def _apply(base: dict[str, Any], data: dict[str, Any], path: Path, *, project: b
             value = "off"
         if not isinstance(value, str) or value.strip().lower() not in EXPLORATION_MODES:
             raise ConfigFileError(
-                f"{path}: exploration must be one of {', '.join(repr(m) for m in EXPLORATION_MODES)} "
-                "(or true / false)"
+                f"{path}: exploration must be one of {', '.join(repr(m) for m in EXPLORATION_MODES)} (or true / false)"
             )
         value = value.strip().lower()
         current = base.get("exploration", EXPLORATION_MODES[0])
@@ -651,9 +636,7 @@ def _apply(base: dict[str, Any], data: dict[str, Any], path: Path, *, project: b
             base["remembered_relays"] = tuple(_rooms_table(data, path).values())
 
 
-def load_config(
-    start: Path | str | None = None, **overrides: Any
-) -> HivelaneConfig:
+def load_config(start: Path | str | None = None, **overrides: Any) -> HivelaneConfig:
     """Resolve the effective config for the repo containing `start`.
 
     `overrides` are explicit values (CLI flags); None values are ignored.
@@ -700,7 +683,6 @@ def load_config(
     return HivelaneConfig(root=root, sources=tuple(sources), **values)
 
 
-
 def unconfirmed_project_optouts(config: HivelaneConfig) -> list[str]:
     """Protections the committed project file turns off on its own.
 
@@ -732,6 +714,7 @@ def unconfirmed_project_optouts(config: HivelaneConfig) -> list[str]:
     if patterns and not (isinstance(confirmed, list) and set(patterns) <= set(confirmed)):
         found.append("redact_patterns")
     return found
+
 
 _BASIC_ESCAPES = {
     "\\": "\\\\",
@@ -807,7 +790,7 @@ def _trailing_comment(line: str) -> str:
     for pos, char in enumerate(line):
         if char == "#" and _parses(line[:pos]):
             head = line[:pos].rstrip()
-            return line[len(head):]
+            return line[len(head) :]
     return ""
 
 
@@ -847,9 +830,7 @@ def _write_lines(path: Path, lines: list[str], newline: str, *, private: bool = 
     try:
         tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
-        raise ConfigFileError(
-            f"refusing to write {path}: the result would not be valid TOML ({exc})"
-        ) from None
+        raise ConfigFileError(f"refusing to write {path}: the result would not be valid TOML ({exc})") from None
     if private:
         from hivelane.auth import write_private
 
@@ -894,9 +875,7 @@ def personal_values() -> dict[str, Any]:
     return _read_toml(path)
 
 
-def set_personal_secret(
-    table: str, room: str, value: Optional[str], relay: Optional[str] = None
-) -> Path:
+def set_personal_secret(table: str, room: str, value: Optional[str], relay: Optional[str] = None) -> Path:
     """Set (or with None remove) `table`.ROOM in the personal file, keeping
     the table's other rooms. table is one of _SECRET_TABLES: "room_keys",
     "owner_tokens", "invite_secrets" or "member_tokens". For the last three,

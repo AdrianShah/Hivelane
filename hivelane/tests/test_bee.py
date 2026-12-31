@@ -14,7 +14,14 @@ from hivelane.daemon import ALERT_FRESH_SECONDS, fresh_alert
 
 
 def _repo(**over: Any) -> dict[str, Any]:
-    repo: dict[str, Any] = {"room": "ABCD2345", "root": "/r", "connected": True, "peers": ["ana"], "held": 0, "alert": None}
+    repo: dict[str, Any] = {
+        "room": "ABCD2345",
+        "root": "/r",
+        "connected": True,
+        "peers": ["ana"],
+        "held": 0,
+        "alert": None,
+    }
     repo.update(over)
     return repo
 
@@ -289,7 +296,12 @@ def test_several_clear_rooms_say_so() -> None:
 
 def test_each_room_gets_its_own_link() -> None:
     view = bee.bee_state(
-        {"repos": [_repo(room="ONE23456", relay="wss://a.example/ws"), _repo(room="TWO23456", relay="wss://b.example/ws")]}
+        {
+            "repos": [
+                _repo(room="ONE23456", relay="wss://a.example/ws"),
+                _repo(room="TWO23456", relay="wss://b.example/ws"),
+            ]
+        }
     )
     urls = {r["room"]: r["url"] for r in view["rooms"]}
     assert urls["ONE23456"].endswith("/r/ONE23456?relay=wss%3A%2F%2Fa.example%2Fws")
@@ -299,7 +311,10 @@ def test_each_room_gets_its_own_link() -> None:
 def test_windows_menu_rows_and_open_target() -> None:
     from hivelane import bee_win
 
-    assert bee_win.room_row({"room": "R2345678", "name": "a&b", "state": "block", "label": "1 held"}) == "R2345678 · a&&b — 1 held"
+    assert (
+        bee_win.room_row({"room": "R2345678", "name": "a&b", "state": "block", "label": "1 held"})
+        == "R2345678 · a&&b — 1 held"
+    )
     assert bee_win.room_row({"room": "R2345678", "name": "web", "state": "live", "label": ""}).endswith("— all clear")
     # The daemon's link as it is: a local relay's own dashboard stays local.
     assert bee_win.open_target({"url": "http://127.0.0.1:8010/r/R2345678"}) == "http://127.0.0.1:8010/r/R2345678"
@@ -397,7 +412,11 @@ def test_joiner_waiting_for_owner_approval_shows_amber_bee() -> None:
                 _repo(
                     room="APQEJN5W",
                     connected=False,
-                    awaiting_approval={"request_id": "req-1", "reason": "the owner approves joins", "since": time.time()},
+                    awaiting_approval={
+                        "request_id": "req-1",
+                        "reason": "the owner approves joins",
+                        "since": time.time(),
+                    },
                 )
             ]
         }
@@ -429,10 +448,7 @@ def test_owner_gets_amber_bee_and_deduplicated_join_requests() -> None:
 def test_windows_join_row_and_mac_script_include_approval_actions() -> None:
     from hivelane import bee_win
 
-    assert (
-        bee_win.join_row({"name": "Ana & Sam", "room": "APQEJN5W"})
-        == "Ana && Sam wants to join APQEJN5W"
-    )
+    assert bee_win.join_row({"name": "Ana & Sam", "room": "APQEJN5W"}) == "Ana && Sam wants to join APQEJN5W"
     assert "wants to join" in bee.mac_script()
     assert "Let in" in bee.mac_script()
     assert "Turn away" in bee.mac_script()

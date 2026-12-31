@@ -75,9 +75,7 @@ def test_edit_check_blocks_on_a_peers_fresh_edit() -> None:
             # the touch, so the edit_check below cannot race it.
             update = _next_feed_event(sam, "activity_update")
 
-            priya.send_json(
-                {"type": "edit_check", "request_id": "req-1", "file_path": FILE}
-            )
+            priya.send_json({"type": "edit_check", "request_id": "req-1", "file_path": FILE})
             response = _next_frame(priya, "edit_check_response")
 
     assert update["repo_id"] == ""
@@ -107,9 +105,7 @@ def test_warn_decision_reaches_the_feed() -> None:
             )
             _next_feed_event(sam, "intent_update")
 
-            priya.send_json(
-                {"type": "edit_check", "request_id": "req-2", "file_path": FILE}
-            )
+            priya.send_json({"type": "edit_check", "request_id": "req-2", "file_path": FILE})
             response = _next_frame(priya, "edit_check_response")
             decision = _next_feed_event(priya, "edit_decision")
 

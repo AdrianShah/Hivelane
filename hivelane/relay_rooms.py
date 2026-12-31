@@ -46,9 +46,7 @@ def _retry_hint(raw: Optional[str]) -> str:
     return f"Try again in {seconds} seconds"
 
 
-def create_room_with_owner(
-    relay: str, *, repo_key: Optional[str] = None
-) -> tuple[str, Optional[str], Optional[str]]:
+def create_room_with_owner(relay: str, *, repo_key: Optional[str] = None) -> tuple[str, Optional[str], Optional[str]]:
     """(room code, owner token or None, invite secret or None) from POST
     /rooms. The token makes whoever holds it the room's owner (join
     approvals); the invite secret goes in the share link and lets whoever
@@ -136,9 +134,7 @@ def lookup_room_by_repo(relay: str, repo_key: str) -> Optional[str]:
             "`hivelane up --room CODE`."
         )
     if response.status_code >= 400:
-        raise ConfigError(
-            f"the relay at {origin} refused repository lookup (HTTP {response.status_code})"
-        )
+        raise ConfigError(f"the relay at {origin} refused repository lookup (HTTP {response.status_code})")
     try:
         body = response.json()
         room = body["room_id"]
@@ -176,18 +172,14 @@ def owned_room_gone(relay: str, room: str, owner_token: str) -> bool:
 
     try:
         with http_client(timeout=3.0) as client:
-            response = client.get(
-                f"{http_origin(relay)}/rooms/{room}", headers={"X-Hivelane-Owner-Token": owner_token}
-            )
+            response = client.get(f"{http_origin(relay)}/rooms/{room}", headers={"X-Hivelane-Owner-Token": owner_token})
         body = response.json()
     except (httpx.HTTPError, ValueError, ConfigError):
         return False
     return response.status_code == 404 and isinstance(body, dict) and body.get("alive") is False
 
 
-def fetch_invite_secret(
-    relay: str, room: str, owner_token: str, *, rotate: bool = False
-) -> Optional[str]:
+def fetch_invite_secret(relay: str, room: str, owner_token: str, *, rotate: bool = False) -> Optional[str]:
     """The room's invite secret from the relay, for its owner (GET
     /rooms/<code>/invite), or a fresh one (POST .../invite/rotate). Reading
     is best-effort (None when the relay cannot say); rotating raises."""

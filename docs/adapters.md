@@ -369,10 +369,21 @@ def normalize_payload(payload: Any) -> list[dict[str, Any]]:
 
     if event == "BeforeEdit":
         hints = base.string_hints(payload, old_key="find", new_key="replace")
-        return [base.make_event(AGENT, "pre_edit", session, cwd, file_path=path, tool=tool,
-                                old_content=base.read_text(path), edit_hints=hints)]
-    return [base.make_event(AGENT, "post_edit", session, cwd, file_path=path, tool=tool,
-                            new_content=base.read_text(path))]
+        return [
+            base.make_event(
+                AGENT,
+                "pre_edit",
+                session,
+                cwd,
+                file_path=path,
+                tool=tool,
+                old_content=base.read_text(path),
+                edit_hints=hints,
+            )
+        ]
+    return [
+        base.make_event(AGENT, "post_edit", session, cwd, file_path=path, tool=tool, new_content=base.read_text(path))
+    ]
 
 
 def render_ack(event: dict[str, Any], ack: Any) -> str:

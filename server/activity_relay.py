@@ -206,9 +206,7 @@ async def _publish_deferred(room: Room, key: tuple[str, str], delay: float) -> N
     if message is None or not room.is_active(key[0]):
         return
     # Counts as this sender's accepted broadcast for the next interval.
-    room.is_activity_rate_limited(
-        key[0], ACTIVITY_MIN_INTERVAL_SECONDS, channel="activity", scope=key[1]
-    )
+    room.is_activity_rate_limited(key[0], ACTIVITY_MIN_INTERVAL_SECONDS, channel="activity", scope=key[1])
     await _publish_activity(room, message)
 
 
@@ -236,24 +234,18 @@ async def handle_activity(room: Room, user_id: str, raw: dict) -> None:
     # Alerts go out in the background, so a slow broadcast to a large room
     # never holds up this socket's receive loop.
     if overlaps:
-        task = asyncio.create_task(
-            evaluate_and_broadcast_conflicts(room, user_id, overlaps)
-        )
+        task = asyncio.create_task(evaluate_and_broadcast_conflicts(room, user_id, overlaps))
         task.add_done_callback(_log_conflict_task_error)
 
     # Only the broadcast is rate-limited, per (member, repo): a daemon sends
     # one activity per repo back to back, and an outbox drain sends many.
     # Throttled updates are coalesced and published once the interval passes.
     key = (user_id, message.repo_id)
-    if room.is_activity_rate_limited(
-        user_id, ACTIVITY_MIN_INTERVAL_SECONDS, channel="activity", scope=message.repo_id
-    ):
+    if room.is_activity_rate_limited(user_id, ACTIVITY_MIN_INTERVAL_SECONDS, channel="activity", scope=message.repo_id):
         pending = room.deferred_activity.get(key)
         if pending is None:
             room.deferred_activity[key] = message
-            task = asyncio.create_task(
-                _publish_deferred(room, key, ACTIVITY_MIN_INTERVAL_SECONDS)
-            )
+            task = asyncio.create_task(_publish_deferred(room, key, ACTIVITY_MIN_INTERVAL_SECONDS))
             task.add_done_callback(_log_conflict_task_error)
         else:
             room.deferred_activity[key] = _merge_deferred(pending, message)
@@ -280,9 +272,7 @@ async def handle_intent(room: Room, user_id: str, raw: dict) -> None:
     message.user_id = user_id
     message.timestamp = time.time()
 
-    if room.is_activity_rate_limited(
-        user_id, ACTIVITY_MIN_INTERVAL_SECONDS, channel="intent", scope=message.repo_id
-    ):
+    if room.is_activity_rate_limited(user_id, ACTIVITY_MIN_INTERVAL_SECONDS, channel="intent", scope=message.repo_id):
         log.debug("Rate-limiting intent from %s", user_id)
         return
     metrics.intents_total.inc()
@@ -309,9 +299,7 @@ def _raw_request_id(raw: object) -> str:
 async def answer_plan(room: Room, socket: WebSocket, raw: object, *, reason: str) -> None:
     """Every plan gets exactly one plan_conflicts: an unrecorded one says why."""
     with contextlib.suppress(Exception):
-        await room.send(
-            socket, PlanConflicts(conflicts=[], request_id=_raw_request_id(raw), reason=reason)
-        )
+        await room.send(socket, PlanConflicts(conflicts=[], request_id=_raw_request_id(raw), reason=reason))
 
 
 def _fit_plan_conflicts(conflicts: list[PlanConflict], request_id: str) -> None:
@@ -332,9 +320,7 @@ async def handle_plan(room: Room, socket: WebSocket, user_id: str, raw: dict) ->
     cap_plan(message)
 
     message.user_id = user_id
-    if room.is_activity_rate_limited(
-        user_id, ACTIVITY_MIN_INTERVAL_SECONDS, channel="plan", scope=message.repo_id
-    ):
+    if room.is_activity_rate_limited(user_id, ACTIVITY_MIN_INTERVAL_SECONDS, channel="plan", scope=message.repo_id):
         log.debug("Rate-limiting plan from %s", user_id)
         await answer_plan(room, socket, raw, reason="rate_limited")
         return
@@ -364,9 +350,7 @@ async def handle_pending_changes(room: Room, user_id: str, raw: dict) -> None:
         return
     cap_pending(message)
     message.user_id = user_id
-    if room.is_activity_rate_limited(
-        user_id, ACTIVITY_MIN_INTERVAL_SECONDS, channel="pending", scope=message.repo_id
-    ):
+    if room.is_activity_rate_limited(user_id, ACTIVITY_MIN_INTERVAL_SECONDS, channel="pending", scope=message.repo_id):
         log.debug("Rate-limiting pending_changes from %s", user_id)
         return
     update = room.record_pending(message, time.time(), room.member_agent(user_id))

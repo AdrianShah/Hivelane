@@ -137,8 +137,7 @@ def replay(session: dict, *, full: bool) -> list[dict]:
             if "message" in plan_params and PlanMessage is not None:
                 plan_fn(PlanMessage.model_validate(fields), now, "claude-code")
             else:  # older/alternative signature: keyword args only
-                plan_fn(**_filter({**fields, "agent": "claude-code", "timestamp": now,
-                                   "now": now}, plan_params))
+                plan_fn(**_filter({**fields, "agent": "claude-code", "timestamp": now, "now": now}, plan_params))
         elif kind == "post_edit":
             change: dict[str, Any] = {
                 "file_path": event["file"],
@@ -159,9 +158,7 @@ def replay(session: dict, *, full: bool) -> list[dict]:
             room.record_activity(ActivityMessage.model_validate(payload))
         elif kind == "pre_edit":
             kwargs = _filter({"repo_id": "", **extra}, check_params)
-            decision, scope = _decision_of(
-                check_fn(user, event["file"], now, **kwargs)
-            )
+            decision, scope = _decision_of(check_fn(user, event["file"], now, **kwargs))
             results.append(
                 {
                     "label": event["label"],
@@ -219,10 +216,7 @@ def run(verbose: bool, extra: list[Path] | None = None) -> dict:
         for engine, data in rows.items():
             m = metrics(data, rule)
             summary[(rule, engine)] = m
-            print(
-                f"  {engine:9} {m['precision']:6.2f} {m['recall']:6.2f} "
-                f"{m['fpr']:6.2f} {m['fp']:4} {m['tp']:4}"
-            )
+            print(f"  {engine:9} {m['precision']:6.2f} {m['recall']:6.2f} {m['fpr']:6.2f} {m['fp']:4} {m['tp']:4}")
         b, f = summary[(rule, "baseline")]["fp"], summary[(rule, "full")]["fp"]
         drop = (1 - f / b) * 100 if b else 0.0
         print(f"  false positives: {b} -> {f} ({drop:.0f}% reduction)\n")
@@ -265,10 +259,17 @@ def generate() -> None:
             "both agents edit the same function",
             [
                 _ev(0, "alice", "post_edit", f, symbols=[s1], line_ranges=[list(r1)], branch="main"),
-                _ev(6, "bob", "pre_edit", f, symbols=[s1],
-                    line_ranges=[[r1[0] + 5, r1[0] + 15]], branch="main", label="conflict"),
-                _ev(40, "bob", "pre_edit", f, symbols=[s1], line_ranges=[list(r1)],
-                    branch="main", label="conflict"),
+                _ev(
+                    6,
+                    "bob",
+                    "pre_edit",
+                    f,
+                    symbols=[s1],
+                    line_ranges=[[r1[0] + 5, r1[0] + 15]],
+                    branch="main",
+                    label="conflict",
+                ),
+                _ev(40, "bob", "pre_edit", f, symbols=[s1], line_ranges=[list(r1)], branch="main", label="conflict"),
             ],
         )
         add(
@@ -276,10 +277,8 @@ def generate() -> None:
             "same file, disjoint functions far apart",
             [
                 _ev(0, "alice", "post_edit", f, symbols=[s1], line_ranges=[list(r1)], branch="main"),
-                _ev(5, "bob", "pre_edit", f, symbols=[s2], line_ranges=[list(r2)],
-                    branch="main", label="no_conflict"),
-                _ev(30, "bob", "pre_edit", f, symbols=[s2], line_ranges=[list(r2)],
-                    branch="main", label="no_conflict"),
+                _ev(5, "bob", "pre_edit", f, symbols=[s2], line_ranges=[list(r2)], branch="main", label="no_conflict"),
+                _ev(30, "bob", "pre_edit", f, symbols=[s2], line_ranges=[list(r2)], branch="main", label="no_conflict"),
             ],
         )
         add(
@@ -287,35 +286,51 @@ def generate() -> None:
             "same function but on different branches (merge conflict later, not now)",
             [
                 _ev(0, "alice", "post_edit", f, symbols=[s1], line_ranges=[list(r1)], branch="main"),
-                _ev(4, "bob", "pre_edit", f, symbols=[s1], line_ranges=[list(r1)],
-                    branch=f"feature/x{i}", label="no_conflict"),
+                _ev(
+                    4,
+                    "bob",
+                    "pre_edit",
+                    f,
+                    symbols=[s1],
+                    line_ranges=[list(r1)],
+                    branch=f"feature/x{i}",
+                    label="no_conflict",
+                ),
             ],
         )
     for i, (f, s1, r1) in enumerate(
-        [("server/room.py", "Room.check_edit", (456, 470)),
-         ("hivelane/daemon.py", "Daemon.reconnect", (120, 130))]
+        [("server/room.py", "Room.check_edit", (456, 470)), ("hivelane/daemon.py", "Daemon.reconnect", (120, 130))]
     ):
         add(
             f"nearby_lines_{i}",
             "different symbols but adjacent line ranges",
             [
                 _ev(0, "alice", "post_edit", f, symbols=[s1], line_ranges=[list(r1)], branch="main"),
-                _ev(5, "bob", "pre_edit", f, symbols=[f"helper_{i}"],
-                    line_ranges=[[r1[1] + 3, r1[1] + 12]], branch="main", label="conflict"),
+                _ev(
+                    5,
+                    "bob",
+                    "pre_edit",
+                    f,
+                    symbols=[f"helper_{i}"],
+                    line_ranges=[[r1[1] + 3, r1[1] + 12]],
+                    branch="main",
+                    label="conflict",
+                ),
             ],
         )
     for i, (fa, fb) in enumerate(
-        [("server/room.py", "server/main.py"),
-         ("frontend/src/App.tsx", "frontend/src/types.ts"),
-         ("hivelane/daemon.py", "hivelane/protocol.py")]
+        [
+            ("server/room.py", "server/main.py"),
+            ("frontend/src/App.tsx", "frontend/src/types.ts"),
+            ("hivelane/daemon.py", "hivelane/protocol.py"),
+        ]
     ):
         add(
             f"different_files_{i}",
             "different files entirely",
             [
                 _ev(0, "alice", "post_edit", fa, symbols=["x"], line_ranges=[[1, 20]], branch="main"),
-                _ev(3, "bob", "pre_edit", fb, symbols=["y"], line_ranges=[[1, 20]],
-                    branch="main", label="no_conflict"),
+                _ev(3, "bob", "pre_edit", fb, symbols=["y"], line_ranges=[[1, 20]], branch="main", label="no_conflict"),
             ],
         )
     for i, f in enumerate(["server/room.py", "hivelane/daemon.py", "frontend/src/App.tsx"]):
@@ -324,8 +339,16 @@ def generate() -> None:
             "both agents add imports at the top of the file",
             [
                 _ev(0, "alice", "post_edit", f, symbols=["<imports>"], line_ranges=[[1, 12]], branch="main"),
-                _ev(5, "bob", "pre_edit", f, symbols=["<imports>"], line_ranges=[[3, 8]],
-                    branch="main", label="conflict"),
+                _ev(
+                    5,
+                    "bob",
+                    "pre_edit",
+                    f,
+                    symbols=["<imports>"],
+                    line_ranges=[[3, 8]],
+                    branch="main",
+                    label="conflict",
+                ),
             ],
         )
     for i, f in enumerate(["pyproject.toml", "frontend/package.json", ".hivelane.toml"]):
@@ -334,22 +357,22 @@ def generate() -> None:
             "config file edited by both (always risky)",
             [
                 _ev(0, "alice", "post_edit", f, symbols=[], line_ranges=[[10, 12]], branch="main"),
-                _ev(8, "bob", "pre_edit", f, symbols=[], line_ranges=[[40, 42]],
-                    branch="main", label="conflict"),
+                _ev(8, "bob", "pre_edit", f, symbols=[], line_ranges=[[40, 42]], branch="main", label="conflict"),
             ],
         )
     for i, (f, sym) in enumerate(
-        [("server/room.py", "Room.check_edit"),
-         ("server/models.py", "EditDecision"),
-         ("frontend/src/components/Lane.tsx", "Lane")]
+        [
+            ("server/room.py", "Room.check_edit"),
+            ("server/models.py", "EditDecision"),
+            ("frontend/src/components/Lane.tsx", "Lane"),
+        ]
     ):
         add(
             f"plan_only_{i}",
             "alice planned the file but has not edited it yet",
             [
                 _ev(0, "alice", "plan", prompt=f"Rework {sym}", files=[f], symbols=[sym], branch="main"),
-                _ev(10, "bob", "pre_edit", f, symbols=[sym], line_ranges=[[1, 30]],
-                    branch="main", label="conflict"),
+                _ev(10, "bob", "pre_edit", f, symbols=[sym], line_ranges=[[1, 30]], branch="main", label="conflict"),
             ],
         )
     add(
@@ -357,18 +380,41 @@ def generate() -> None:
         "alice declared an intent naming the module",
         [
             _ev(0, "alice", "intent", prompt="refactor the room broadcast flushing", branch="main"),
-            _ev(5, "bob", "pre_edit", "server/room.py", symbols=["Room.broadcast"],
-                line_ranges=[[493, 503]], branch="main", label="conflict"),
+            _ev(
+                5,
+                "bob",
+                "pre_edit",
+                "server/room.py",
+                symbols=["Room.broadcast"],
+                line_ranges=[[493, 503]],
+                branch="main",
+                label="conflict",
+            ),
         ],
     )
     add(
         "stale_touch_0",
         "alice edited long ago (outside the warn window)",
         [
-            _ev(0, "alice", "post_edit", "server/room.py", symbols=["Room.check_edit"],
-                line_ranges=[[456, 492]], branch="main"),
-            _ev(900, "bob", "pre_edit", "server/room.py", symbols=["Room.check_edit"],
-                line_ranges=[[456, 492]], branch="main", label="no_conflict"),
+            _ev(
+                0,
+                "alice",
+                "post_edit",
+                "server/room.py",
+                symbols=["Room.check_edit"],
+                line_ranges=[[456, 492]],
+                branch="main",
+            ),
+            _ev(
+                900,
+                "bob",
+                "pre_edit",
+                "server/room.py",
+                symbols=["Room.check_edit"],
+                line_ranges=[[456, 492]],
+                branch="main",
+                label="no_conflict",
+            ),
         ],
     )
     for path in SESSIONS.glob("*.json"):
@@ -383,7 +429,11 @@ if __name__ == "__main__":
     parser.add_argument("--generate", action="store_true", help="rewrite synthetic sessions")
     parser.add_argument("-v", "--verbose", action="store_true", help="per-check detail")
     parser.add_argument(
-        "--sessions", action="append", type=Path, default=[], metavar="DIR",
+        "--sessions",
+        action="append",
+        type=Path,
+        default=[],
+        metavar="DIR",
         help="also replay DIR/*.json (repeatable), e.g. from `hivelane stats --export`",
     )
     args = parser.parse_args()

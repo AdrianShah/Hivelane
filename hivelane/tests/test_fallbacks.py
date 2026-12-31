@@ -54,9 +54,7 @@ class StubDaemon:
         self.server = HTTPServer(("127.0.0.1", 0), Handler)
         self.port = self.server.server_address[1]
         # A short poll interval: shutdown() otherwise waits up to 0.5 s.
-        threading.Thread(
-            target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
-        ).start()
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
 
     def close(self) -> None:
         self.server.shutdown()
@@ -92,7 +90,9 @@ def rpc(server: mcp_server.McpServer, lines: list[dict[str, Any]]) -> list[dict[
 
 
 def call(server: mcp_server.McpServer, name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
-    reply = rpc(server, [{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args or {}}}])
+    reply = rpc(
+        server, [{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args or {}}}]
+    )
     return reply[0]["result"]
 
 
@@ -101,29 +101,59 @@ def call(server: mcp_server.McpServer, name: str, args: dict[str, Any] | None = 
 
 def test_mcp_handshake(stub: StubDaemon, tmp_path: Path) -> None:
     server = mcp_server.McpServer(mcp_server.DaemonClient(stub.port), agent="codex", cwd=str(tmp_path))
-    replies = rpc(server, [
-        {"jsonrpc": "2.0", "id": 1, "method": "initialize",
-         "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}},
-        {"jsonrpc": "2.0", "method": "notifications/initialized"},
-        {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
-        {"jsonrpc": "2.0", "id": 3, "method": "ping"},
-        {"jsonrpc": "2.0", "id": 4, "method": "nope"},
-    ])
+    replies = rpc(
+        server,
+        [
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-06-18",
+                    "capabilities": {},
+                    "clientInfo": {"name": "t", "version": "1"},
+                },
+            },
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+            {"jsonrpc": "2.0", "id": 3, "method": "ping"},
+            {"jsonrpc": "2.0", "id": 4, "method": "nope"},
+        ],
+    )
     assert [r["id"] for r in replies] == [1, 2, 3, 4]
     init = replies[0]["result"]
     assert init["protocolVersion"] == "2025-06-18"
     assert init["serverInfo"]["name"] == "hivelane" and "tools" in init["capabilities"]
     assert {t["name"] for t in replies[1]["result"]["tools"]} == {
-        "room_status", "join_room",
-        "check_file", "declare_intent", "who_is_here", "report_edit",
-        "task_list", "task_add", "task_claim", "task_show", "task_note", "task_done", "task_release", "why_code",
-        "share_exploration", "explored_here",
-        "kickoff_show", "kickoff_publish", "kickoff_start",
-        "ask_holder", "reply_request", "yield_file", "list_requests",
+        "room_status",
+        "join_room",
+        "check_file",
+        "declare_intent",
+        "who_is_here",
+        "report_edit",
+        "task_list",
+        "task_add",
+        "task_claim",
+        "task_show",
+        "task_note",
+        "task_done",
+        "task_release",
+        "why_code",
+        "share_exploration",
+        "explored_here",
+        "kickoff_show",
+        "kickoff_publish",
+        "kickoff_start",
+        "ask_holder",
+        "reply_request",
+        "yield_file",
+        "list_requests",
     }
     assert replies[2]["result"] == {}
     assert replies[3]["error"]["code"] == -32601
-    unknown = rpc(server, [{"jsonrpc": "2.0", "id": 9, "method": "initialize", "params": {"protocolVersion": "1999-01-01"}}])
+    unknown = rpc(
+        server, [{"jsonrpc": "2.0", "id": 9, "method": "initialize", "params": {"protocolVersion": "1999-01-01"}}]
+    )
     assert unknown[0]["result"]["protocolVersion"] == mcp_server.PROTOCOL_VERSION
 
 
@@ -133,8 +163,11 @@ def test_mcp_tools(stub: StubDaemon, tmp_path: Path) -> None:
     assert stub.events[-1]["kind"] == "pre_edit" and stub.events[-1]["file_path"] == str(tmp_path.resolve() / "a.py")
     assert stub.events[-1]["agent"] == "codex"
 
-    stub.ack = {"decision": "block", "reason": "bob is editing a.py", "others": [
-        {"user_id": "bob", "agent": "cursor", "seconds_ago": 4, "prompt": "fix login"}]}
+    stub.ack = {
+        "decision": "block",
+        "reason": "bob is editing a.py",
+        "others": [{"user_id": "bob", "agent": "cursor", "seconds_ago": 4, "prompt": "fix login"}],
+    }
     text = call(server, "check_file", {"path": "a.py"})["content"][0]["text"]
     assert "BLOCK" in text and "bob" in text and "fix login" in text
     stub.ack = {"decision": "allow", "others": []}
@@ -158,19 +191,35 @@ def test_mcp_tools(stub: StubDaemon, tmp_path: Path) -> None:
 def test_mcp_task_tools(stub: StubDaemon, tmp_path: Path) -> None:
     server = mcp_server.McpServer(mcp_server.DaemonClient(stub.port), agent="codex", cwd=str(tmp_path))
     task = {
-        "task_id": "T4", "title": "Add rate limiting", "files": ["server/api.py"], "depends_on": [],
-        "status": "claimed", "claimer": "ada", "lease_until": 9e9, "created_by": "sam",
-        "created_at": 1.0, "updated_at": 1.0, "notes": [],
+        "task_id": "T4",
+        "title": "Add rate limiting",
+        "files": ["server/api.py"],
+        "depends_on": [],
+        "status": "claimed",
+        "claimer": "ada",
+        "lease_until": 9e9,
+        "created_by": "sam",
+        "created_at": 1.0,
+        "updated_at": 1.0,
+        "notes": [],
     }
     stub.ack = {"ok": True, "task": task}
     text = call(server, "task_claim", {"next": True, "lease_minutes": 45})["content"][0]["text"]
     assert stub.events[-1] == {
-        "cwd": str(tmp_path.resolve()), "op": "claim", "task_id": "", "next": True, "lease_seconds": 2700.0,
+        "cwd": str(tmp_path.resolve()),
+        "op": "claim",
+        "task_id": "",
+        "next": True,
+        "lease_seconds": 2700.0,
     }
     assert "Claimed T4" in text and "Reserved for you: server/api.py" in text
 
     call(server, "task_add", {"title": "Docs", "files": ["README.md"], "after": ["T4"]})
-    assert (stub.events[-1]["op"], stub.events[-1]["files"], stub.events[-1]["depends_on"]) == ("create", ["README.md"], ["T4"])
+    assert (stub.events[-1]["op"], stub.events[-1]["files"], stub.events[-1]["depends_on"]) == (
+        "create",
+        ["README.md"],
+        ["T4"],
+    )
 
     stub.ack = {"ok": True, "tasks": [task]}
     assert "T4" in call(server, "task_list")["content"][0]["text"]
@@ -222,6 +271,7 @@ def test_watch_create_modify_delete(tmp_path: Path) -> None:
     p = tmp_path / "keep.txt"
     p.write_text("one\ntwo\n", newline="")
     import os
+
     os.utime(p, (1, 1))  # force an mtime change even on coarse clocks
     events = w.poll()
     assert len(events) == 1 and events[0]["old_content"] == "one\n" and events[0]["new_content"] == "one\ntwo\n"

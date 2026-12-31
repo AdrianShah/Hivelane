@@ -75,23 +75,25 @@ _MAX_PR_NUMBER = 2**31 - 1
 # Ruleset rules that leave a direct push possible: they limit what a commit
 # may hold or how the branch may move, not the way in. Any type not named
 # here, including ones GitHub adds later, counts as requiring a pull request.
-_PUSHABLE_RULES = frozenset({
-    "creation",
-    "deletion",
-    "non_fast_forward",
-    "required_linear_history",
-    "required_signatures",
-    "commit_message_pattern",
-    "commit_author_email_pattern",
-    "committer_email_pattern",
-    "branch_name_pattern",
-    "tag_name_pattern",
-    "file_path_restriction",
-    "file_extension_restriction",
-    "max_file_path_length",
-    "max_file_size",
-    "copilot_code_review",
-})
+_PUSHABLE_RULES = frozenset(
+    {
+        "creation",
+        "deletion",
+        "non_fast_forward",
+        "required_linear_history",
+        "required_signatures",
+        "commit_message_pattern",
+        "commit_author_email_pattern",
+        "committer_email_pattern",
+        "branch_name_pattern",
+        "tag_name_pattern",
+        "file_path_restriction",
+        "file_extension_restriction",
+        "max_file_path_length",
+        "max_file_size",
+        "copilot_code_review",
+    }
+)
 _RULE_WORDS = {
     "pull_request": "a pull request",
     "required_status_checks": "passing checks",
@@ -106,9 +108,16 @@ _RULE_WORDS = {
 }
 
 _CHECK_PASSED = frozenset({"SUCCESS", "SKIPPED", "NEUTRAL"})
-_CHECK_FAILED = frozenset({
-    "FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE",
-})
+_CHECK_FAILED = frozenset(
+    {
+        "FAILURE",
+        "ERROR",
+        "CANCELLED",
+        "TIMED_OUT",
+        "ACTION_REQUIRED",
+        "STARTUP_FAILURE",
+    }
+)
 _REVIEWS = {
     "APPROVED": "approved",
     "CHANGES_REQUESTED": "changes_requested",
@@ -236,7 +245,8 @@ class _Commands:
             if _may_be_github(host.lower()):
                 raise _Unclear("this repo's origin is not on github.com")
             raise _NotGitHub(
-                "choose", "elsewhere",
+                "choose",
+                "elsewhere",
                 "This repo's origin is not on GitHub, so Hivelane cannot read its rules and the team's setting decides.",
             )
         owner, _, repo = path.partition("/")
@@ -361,9 +371,7 @@ def read_policy(root: Path | str, branch: str = "", run: Optional[Run] = None) -
     return policy
 
 
-def _decide(
-    commands: _Commands, root: Path | str, branch: str, known: dict[str, Any]
-) -> tuple[str, str, str]:
+def _decide(commands: _Commands, root: Path | str, branch: str, known: dict[str, Any]) -> tuple[str, str, str]:
     """(mode, source, reason), or _Unclear."""
     if branch and not _valid_branch(branch):
         raise _Unclear("the shared branch's name is not one Hivelane can look up")
@@ -445,7 +453,7 @@ def _join(words: list[str]) -> str:
 
 
 def effective(policy: LandingPolicy, team: Optional[str]) -> str:
-    """"push" or "pr". The team's setting (`landing` in .hivelane.toml) counts
+    """ "push" or "pr". The team's setting (`landing` in .hivelane.toml) counts
     only where the choice is open."""
     return "push" if policy.mode == "push" or (policy.mode == "choose" and team == "push") else "pr"
 
@@ -456,9 +464,7 @@ _PR_FIELDS = "number,state,mergedAt,baseRefName"
 _PR_DETAILS = "reviewDecision,statusCheckRollup"
 
 
-def pr_state(
-    root: Path | str, number_or_branch: int | str, run: Optional[Run] = None
-) -> Optional[dict[str, Any]]:
+def pr_state(root: Path | str, number_or_branch: int | str, run: Optional[Run] = None) -> Optional[dict[str, Any]]:
     """One pull request of root's GitHub repo, by number or head branch, or
     None when there is none or it cannot be read. Never raises.
 

@@ -48,9 +48,7 @@ def _site(*, hsts: bool) -> TestClient:
     async def own_policy(_request: Any) -> HTMLResponse:
         return HTMLResponse("<p>x</p>", headers={"Content-Security-Policy": "default-src 'none'"})
 
-    site = Starlette(
-        routes=[Route("/", page), Route("/data", data), Route("/own", own_policy)]
-    )
+    site = Starlette(routes=[Route("/", page), Route("/data", data), Route("/own", own_policy)])
     site.add_middleware(SecurityHeadersMiddleware, hsts=hsts)
     return TestClient(site)
 
@@ -118,15 +116,11 @@ def test_csp_and_framing_only_on_html() -> None:
 
 
 def test_a_route_can_keep_its_own_policy() -> None:
-    assert _site(hsts=False).get("/own").headers["content-security-policy"] == (
-        "default-src 'none'"
-    )
+    assert _site(hsts=False).get("/own").headers["content-security-policy"] == ("default-src 'none'")
 
 
 def test_dashboard_csp_allows_what_the_dashboard_needs_and_little_else() -> None:
-    directives = dict(
-        (part.split(" ", 1) + [""])[:2] for part in DASHBOARD_CSP.split("; ")
-    )
+    directives = dict((part.split(" ", 1) + [""])[:2] for part in DASHBOARD_CSP.split("; "))
 
     assert directives["default-src"] == "'self'"
     assert directives["connect-src"] == "'self' ws: wss: https:"
@@ -150,9 +144,7 @@ def test_websockets_are_untouched_by_the_middleware(monkeypatch: pytest.MonkeyPa
 # --- CORS in production -------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "regex", [".*", ".+", "^.*$", "https?://.*", "https://.*", "(.*)", r"[\s\S]*"]
-)
+@pytest.mark.parametrize("regex", [".*", ".+", "^.*$", "https?://.*", "https://.*", "(.*)", r"[\s\S]*"])
 def test_production_refuses_a_wildcard_origin_regex(regex: str) -> None:
     with pytest.raises(config.ConfigError) as excinfo:
         config.load_settings({**PRODUCTION, "CORS_ORIGIN_REGEX": regex})
@@ -168,9 +160,7 @@ def test_production_refuses_a_star_origin() -> None:
 
 
 def test_production_accepts_a_regex_scoped_to_a_domain() -> None:
-    settings = config.load_settings(
-        {**PRODUCTION, "CORS_ORIGIN_REGEX": r"https://[a-z0-9-]+\.example\.com"}
-    )
+    settings = config.load_settings({**PRODUCTION, "CORS_ORIGIN_REGEX": r"https://[a-z0-9-]+\.example\.com"})
 
     assert settings.cors_origin_regex == r"https://[a-z0-9-]+\.example\.com"
 
@@ -199,9 +189,7 @@ def relay(monkeypatch: pytest.MonkeyPatch) -> Iterator[RoomManager]:
 
 
 def _join(socket: Any, name: str) -> None:
-    socket.send_json(
-        {"type": "join", "name": name, "agent": "cursor", "protocol_version": PROTOCOL_VERSION}
-    )
+    socket.send_json({"type": "join", "name": name, "agent": "cursor", "protocol_version": PROTOCOL_VERSION})
 
 
 def _next_event(socket: Any, type_name: str) -> dict:
@@ -228,9 +216,7 @@ def _await_events(socket: Any, *type_names: str) -> dict[str, dict]:
     raise AssertionError(f"never received {missing}")
 
 
-def test_prompts_and_diffs_never_reach_the_log(
-    relay: RoomManager, caplog: pytest.LogCaptureFixture
-) -> None:
+def test_prompts_and_diffs_never_reach_the_log(relay: RoomManager, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG)
     client = TestClient(app)
     room_id = client.post("/rooms").json()["room_id"]
@@ -246,9 +232,7 @@ def test_prompts_and_diffs_never_reach_the_log(
                 "changes": [{"file_path": "a.py", "diff": "+SECRET-DIFF-3"}],
             }
         )
-        sam.send_json(
-            {"type": "plan", "user_id": "sam", "summary": "SECRET-PLAN-4", "files": ["a.py"]}
-        )
+        sam.send_json({"type": "plan", "user_id": "sam", "summary": "SECRET-PLAN-4", "files": ["a.py"]})
         _await_events(sam, "plan_conflicts", "activity_update")
         # Malformed: pydantic's own message would echo the input.
         sam.send_json({"type": "activity", "user_id": "sam", "prompt": "SECRET-BAD-5"})
@@ -269,9 +253,7 @@ def test_prompts_and_diffs_never_reach_the_log(
     assert "Ignoring malformed activity from sam: changes: Field required" in caplog.text
 
 
-def test_intents_are_not_logged_at_info(
-    relay: RoomManager, caplog: pytest.LogCaptureFixture
-) -> None:
+def test_intents_are_not_logged_at_info(relay: RoomManager, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.INFO)
     client = TestClient(app)
     room_id = client.post("/rooms").json()["room_id"]

@@ -25,7 +25,13 @@ def _plan(**brief: Any) -> dict[str, Any]:
 
 
 def _task(key: str, **fields: Any) -> dict[str, Any]:
-    base = {"key": key, "title": f"Do {key}", "body": "Build it so that the tests listed here pass.", "areas": [key], "check": "make test"}
+    base = {
+        "key": key,
+        "title": f"Do {key}",
+        "body": "Build it so that the tests listed here pass.",
+        "areas": [key],
+        "check": "make test",
+    }
     return {**base, **fields}
 
 
@@ -58,8 +64,13 @@ class FakeDesk:
             self.brief = {**body["brief"], "rev": rev + 1, "state": "draft", "author": "ada"}
             ids = {task["key"]: f"T{n}" for n, task in enumerate(body["tasks"], 1)}
             self.tasks = [
-                {**{k: v for k, v in task.items() if k != "key"}, "task_id": ids[task["key"]], "status": "open", "source": "manual",
-                 "depends_on": [ids[dep] for dep in task["depends_on"]]}
+                {
+                    **{k: v for k, v in task.items() if k != "key"},
+                    "task_id": ids[task["key"]],
+                    "status": "open",
+                    "source": "manual",
+                    "depends_on": [ids[dep] for dep in task["depends_on"]],
+                }
                 for task in body["tasks"]
             ]
         elif op in ("start", "resume"):
@@ -92,8 +103,11 @@ def test_the_example_is_a_clean_plan_and_is_the_one_in_the_docs() -> None:
         (lambda p: p["brief"].pop("goal"), 'the brief needs a "goal"'),
         (lambda p: p["brief"].update(contracts={"a": 1}), '"contracts" must be text'),
         (lambda p: p["brief"].update(contracts="é" * 5000), "at most 8192 fit; shorten it by"),
-        (lambda p: p["brief"].update(landing="yolo"), 'leave it out to follow the repo\'s rules'),
-        (lambda p: p["tasks"][1].update(depends=["scaffold"]), 'task "api" has an unknown field "depends"; did you mean "depends_on"?'),
+        (lambda p: p["brief"].update(landing="yolo"), "leave it out to follow the repo's rules"),
+        (
+            lambda p: p["tasks"][1].update(depends=["scaffold"]),
+            'task "api" has an unknown field "depends"; did you mean "depends_on"?',
+        ),
         (lambda p: p["tasks"][1].update(depends_on=["scafold"]), 'did you mean "scaffold"?'),
         (lambda p: p["tasks"][1].update(depends_on=["api"]), 'task "api" depends on itself'),
         (lambda p: p["tasks"][0].update(depends_on=["together"]), "wait for each other: "),
@@ -131,7 +145,10 @@ def test_a_cycle_is_spelled_out() -> None:
 
 
 def test_paths_and_lists_are_tidied() -> None:
-    checked = _tasks(_task("a", areas=["./api", "api/", "api/**", "web\\src", "web/[id]"], files=["./x.py"]), constraints=["one", "two"])
+    checked = _tasks(
+        _task("a", areas=["./api", "api/", "api/**", "web\\src", "web/[id]"], files=["./x.py"]),
+        constraints=["one", "two"],
+    )
     assert checked.errors == []
     assert checked.tasks[0]["areas"] == ["api", "web/src", "web/[id]"]
     assert checked.tasks[0]["files"] == ["x.py"]
@@ -148,7 +165,9 @@ def test_paths_and_lists_are_tidied() -> None:
         ({"areas": ["api"]}, {"areas": ["api"], "depends_on": ["mid"]}, ""),
     ],
 )
-def test_overlap_warns_only_between_tasks_that_can_run_together(one: dict[str, Any], two: dict[str, Any], warned: str) -> None:
+def test_overlap_warns_only_between_tasks_that_can_run_together(
+    one: dict[str, Any], two: dict[str, Any], warned: str
+) -> None:
     checked = _tasks(_task("a", **one), _task("mid", depends_on=["a"]), _task("b", **two))
     overlaps = [w for w in checked.warnings if "both work in" in w]
     assert checked.errors == []
@@ -169,8 +188,15 @@ def test_weak_plans_are_warned_about() -> None:
 
 def test_the_guide_covers_what_a_good_plan_needs() -> None:
     guide = " ".join(kickoff.GUIDE.split())
-    for part in ("untrusted input", "scaffold", "areas", "contracts", "only when people said who does what",
-                 "seen this plan and said yes", "asks its person before that first push"):
+    for part in (
+        "untrusted input",
+        "scaffold",
+        "areas",
+        "contracts",
+        "only when people said who does what",
+        "seen this plan and said yes",
+        "asks its person before that first push",
+    ):
         assert part in guide
 
 
@@ -231,7 +257,9 @@ def test_publish_then_start(desk: FakeDesk, capsys: pytest.CaptureFixture[str]) 
     assert desk.ops().count("start") == 1
 
 
-def test_start_without_a_revision_needs_a_person(desk: FakeDesk, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+def test_start_without_a_revision_needs_a_person(
+    desk: FakeDesk, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     assert cli.main(["kickoff", "publish", "plan.json"]) == 0
     assert cli.main(["kickoff", "start"]) == 1
     assert "Once a person has agreed" in capsys.readouterr().err
@@ -251,13 +279,15 @@ def test_a_plan_is_replaced_only_by_naming_its_revision(desk: FakeDesk, capsys: 
     assert desk.sent[-1][1]["base_rev"] == 1
 
 
-def test_errors_and_dry_runs_share_nothing(desk: FakeDesk, machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:  # noqa: F811
+def test_errors_and_dry_runs_share_nothing(
+    desk: FakeDesk, machine: Machine, capsys: pytest.CaptureFixture[str]
+) -> None:  # noqa: F811
     assert cli.main(["kickoff", "publish", "--dry-run", "plan.json"]) == 0
     assert "nothing was shared" in capsys.readouterr().out
     (machine.repo / "bad.json").write_text('{"brief": {}, "tasks": []}')
     assert cli.main(["kickoff", "publish", "bad.json"]) == 1
     assert 'error: the brief needs a "title"' in capsys.readouterr().err
-    (machine.repo / "bad.json").write_text('```json\n{}')
+    (machine.repo / "bad.json").write_text("```json\n{}")
     assert cli.main(["kickoff", "publish", "bad.json"]) == 1
     assert "not valid JSON (line 1" in capsys.readouterr().err
     assert desk.sent == []
@@ -276,7 +306,9 @@ def test_errors_and_dry_runs_share_nothing(desk: FakeDesk, machine: Machine, cap
         ("", {"ok": False, "reason": "unavailable"}, "", False),
     ],
 )
-def test_the_repo_decides_how_work_lands(wanted: str, policy: dict[str, Any], used: str, warned: bool, tmp_path: Path) -> None:
+def test_the_repo_decides_how_work_lands(
+    wanted: str, policy: dict[str, Any], used: str, warned: bool, tmp_path: Path
+) -> None:
     desk = FakeDesk()
     desk.policy = policy
     checked = kickoff.check(_plan(landing=wanted))
@@ -313,7 +345,11 @@ def test_a_teammates_plan_cannot_drive_the_terminal(desk: FakeDesk, capsys: pyte
 
 
 def test_refusals_say_what_to_do(desk: FakeDesk, capsys: pytest.CaptureFixture[str]) -> None:
-    for reason, says in (("timeout", "before trying again"), ("conflict", "changed the plan"), ("unavailable", "update Hivelane")):
+    for reason, says in (
+        ("timeout", "before trying again"),
+        ("conflict", "changed the plan"),
+        ("unavailable", "update Hivelane"),
+    ):
         desk.answer = {"ok": False, "reason": reason}
         assert cli.main(["kickoff", "publish", "plan.json"]) == 1
         assert says in capsys.readouterr().err
@@ -336,8 +372,25 @@ def test_a_new_repo_without_a_remote_is_pointed_out(tmp_path: Path) -> None:
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     warnings = kickoff_cli.check_plan(_plan(), str(tmp_path)).warnings
     assert len(warnings) == 1 and "no `origin` remote" in warnings[0] and "Do it before publishing" not in warnings[0]
-    subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@e.x", "-c", "commit.gpgsign=false",
-                    "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(tmp_path),
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@e.x",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "x",
+        ],
+        check=True,
+    )
     assert "Do it before publishing" in kickoff_cli.check_plan(_plan(), str(tmp_path)).warnings[0]
     subprocess.run(["git", "-C", str(tmp_path), "remote", "add", "origin", "https://example.com/a/b"], check=True)
     assert kickoff_cli.check_plan(_plan(), str(tmp_path)).warnings == []

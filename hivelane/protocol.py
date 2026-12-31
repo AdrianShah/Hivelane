@@ -358,6 +358,7 @@ class PlanUpdate(BaseModel):
     expires_at: float
     e2e: E2EBlob = ""
 
+
 # --- pending (unpushed) work ---------------------------------------------------
 # Live touches say who is typing now; pending changes say whose work is not
 # merged yet. A daemon reports, per repo, the files its user changed but has
@@ -424,6 +425,7 @@ class PendingUpdate(BaseModel):
     timestamp: float
     online: bool = True
     e2e: E2EBlob = ""
+
 
 # --- merge order advice --------------------------------------------------------
 # From the pending reports it holds, the relay suggests the order in which
@@ -519,6 +521,8 @@ class MergeOrder(BaseModel):
     plans: list[MergePlan] = []
     reason: str = ""
     timestamp: float = Field(default_factory=time.time)
+
+
 # --- shared exploration memory ---------------------------------------------------
 # What members' agents read and searched (hivelane/exploration.py): the paths,
 # each with its directory ("area"), and short summaries an agent published of
@@ -606,7 +610,17 @@ class ExplorationUpdate(BaseModel):
 
 TaskStatus = Literal["open", "claimed", "done", "cancelled"]
 TaskOp = Literal[
-    "create", "claim", "renew", "note", "done", "release", "cancel", "list", "update", "land", "link",
+    "create",
+    "claim",
+    "renew",
+    "note",
+    "done",
+    "release",
+    "cancel",
+    "list",
+    "update",
+    "land",
+    "link",
 ]
 TaskLanding = Literal["", "push", "pr"]
 TaskSource = Literal["manual", "agent_plan"]
@@ -742,6 +756,7 @@ class TaskUpdate(BaseModel):
     type: Literal["task_update"] = "task_update"
     task: Task
 
+
 # --- the brief -------------------------------------------------------------------
 # What the team is building, written once by the agent of whoever explained it
 # and published together with its tasks. One per room. "draft": everyone sees
@@ -830,6 +845,7 @@ class DecisionFeedbackUpdate(BaseModel):
     decision_id: str
     useful_count: int = 0
     noise_count: int = 0
+
 
 # --- outcome ledger (docs/outcomes.md) -------------------------------------------
 # A member's local "collisions prevented" counts for one repo, for the
@@ -1015,6 +1031,7 @@ class RoomPolicyUpdate(BaseModel):
 
     type: Literal["room_policy_update"] = "room_policy_update"
     require_approval: bool
+
 
 class MemberToken(BaseModel):
     """Relay -> a joiner just admitted by approval or by invite link: a

@@ -97,9 +97,7 @@ class Passes:
 
     # --- an owner's go-first ---------------------------------------------------
 
-    def let_through(
-        self, repo_id: str, file_path: str, user_id: str, now: float, block_window: float
-    ) -> None:
+    def let_through(self, repo_id: str, file_path: str, user_id: str, now: float, block_window: float) -> None:
         self._overrides[(repo_id, file_path, user_id)] = _pass_until(now, block_window)
 
     def withdraw(self, repo_id: str, file_path: str, user_id: str) -> None:

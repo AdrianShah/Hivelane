@@ -13,19 +13,7 @@ from hivelane.room_connection import RoomConnection
 from hivelane.edit_content import edit_symbols, write_symbols
 from hivelane.protocol import EditCheckRequest, RoomSettings
 
-PY = (
-    "import os\n"
-    "\n"
-    "LIMIT = 100\n"
-    "\n"
-    "\n"
-    "def alpha(x):\n"
-    "    return x + 1\n"
-    "\n"
-    "\n"
-    "def beta(y):\n"
-    "    return y * 2\n"
-)
+PY = "import os\n\nLIMIT = 100\n\n\ndef alpha(x):\n    return x + 1\n\n\ndef beta(y):\n    return y * 2\n"
 
 
 def test_a_write_names_only_what_it_changes() -> None:
@@ -39,7 +27,10 @@ def test_a_write_names_only_what_it_changes() -> None:
 
 def test_write_hints_reach_the_prediction() -> None:
     payload = {
-        "hook_event_name": "PreToolUse", "session_id": "s", "cwd": "/r", "tool_name": "Write",
+        "hook_event_name": "PreToolUse",
+        "session_id": "s",
+        "cwd": "/r",
+        "tool_name": "Write",
         "tool_input": {"file_path": "/r/a.py", "content": PY.replace("y * 2", "y * 3")},
     }
     event = claude_code.normalize_payload(payload)
@@ -63,7 +54,10 @@ def test_content_versions_are_stable_and_keyed_in_e2e_rooms() -> None:
 
 def test_a_safe_warning_does_not_tell_the_agent_to_stop() -> None:
     ack = {
-        "decision": "warn", "scope": "symbol", "file_path": "a.py", "others": [],
+        "decision": "warn",
+        "scope": "symbol",
+        "file_path": "a.py",
+        "others": [],
         "reason": "sam's cursor is editing alpha in a.py (2s ago), different function, safe to proceed",
     }
     message = base.ack_message(ack, "warn", "a.py")

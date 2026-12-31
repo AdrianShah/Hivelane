@@ -62,7 +62,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     if argv and argv[0] == "--":
         argv = argv[1:]
     if not argv:
-        raise ConfigError("hivelane run: no command given, e.g. `hivelane run aider` or `hivelane run --agent unknown -- mytool`")
+        raise ConfigError(
+            "hivelane run: no command given, e.g. `hivelane run aider` or `hivelane run --agent unknown -- mytool`"
+        )
 
     agent = args.agent or Path(argv[0]).stem.lower()
     root = project_root(args.root)
@@ -98,9 +100,18 @@ def register(sub: Any, port_help: str, root_help: str) -> None:
         "An `-m/--message` argument is posted as the agent's intent first. "
         "Exits with COMMAND's exit code.",
     )
-    run_cmd.add_argument("--agent", default=None, help="agent id reported to the room (default: the command name, e.g. aider; unknown ids read as unknown)")
+    run_cmd.add_argument(
+        "--agent",
+        default=None,
+        help="agent id reported to the room (default: the command name, e.g. aider; unknown ids read as unknown)",
+    )
     run_cmd.add_argument("--interval", type=poll_interval, default=1.0, help="poll interval in seconds (default 1)")
     run_cmd.add_argument("--root", default=None, metavar="PATH", help=root_help)
     run_cmd.add_argument("--port", type=int, default=None, help=port_help)
-    run_cmd.add_argument("cmd", nargs=argparse.REMAINDER, metavar="COMMAND [ARGS...]", help="command to run, e.g. aider -m 'fix the login bug'")
+    run_cmd.add_argument(
+        "cmd",
+        nargs=argparse.REMAINDER,
+        metavar="COMMAND [ARGS...]",
+        help="command to run, e.g. aider -m 'fix the login bug'",
+    )
     run_cmd.set_defaults(func=cmd_run)

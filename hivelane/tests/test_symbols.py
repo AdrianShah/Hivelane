@@ -144,13 +144,13 @@ HEURISTIC_CASES = {
         {1: IMPORTS, 5: "A.m", 9: "f"},
     ),
     "cmd/main.go": (
-        "package main\n\nimport (\n\t\"fmt\"\n)\n\ntype Room struct {\n\tx int\n}\n\nfunc (r *Room) Check(a int) int {\n"
+        'package main\n\nimport (\n\t"fmt"\n)\n\ntype Room struct {\n\tx int\n}\n\nfunc (r *Room) Check(a int) int {\n'
         "\treturn a\n}\n\nfunc main() {\n\tfmt.Println(1)\n}\n",
         {4: IMPORTS, 8: "Room", 12: "Room.Check", 16: "main"},
     ),
     "src/lib.rs": (
         "use std::io;\n\nstruct Room { x: i32 }\n\nimpl Room {\n    fn check(&self) -> i32 {\n        self.x\n"
-        "    }\n}\n\nfn main() {\n    println!(\"hi\");\n}\n",
+        '    }\n}\n\nfn main() {\n    println!("hi");\n}\n',
         {1: IMPORTS, 7: "Room.check", 12: "main"},
     ),
     "src/Room.java": (
@@ -272,7 +272,7 @@ def test_heuristic_conformance(path: str) -> None:
     defs, Go receivers/generics/grouped types, TS interface members and
     generic arrows, block comments and regex literals."""
     source, expected = CONFORMANCE[path]
-    assert defs_of(symbols._heuristic_outline(source, LANGS[path[path.rfind("."):]])) == expected
+    assert defs_of(symbols._heuristic_outline(source, LANGS[path[path.rfind(".") :]])) == expected
 
 
 @pytest.mark.parametrize("path", sorted(CONFORMANCE))
@@ -282,7 +282,7 @@ def test_tree_sitter_conformance_when_installed(path: str) -> None:
 
     source, expected = CONFORMANCE[path]
     try:
-        parser = get_parser(LANGS[path[path.rfind("."):]])
+        parser = get_parser(LANGS[path[path.rfind(".") :]])
     except Exception:  # noqa: BLE001 - grammar download unavailable
         pytest.skip("no grammar (offline?)")
     assert defs_of(symbols._ts_outline(parser, source)) == expected

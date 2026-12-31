@@ -27,9 +27,7 @@ def captured_daemon(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 
 
 @pytest.mark.parametrize("verb", ["daemon"])
-def test_root_is_passed_to_the_daemon(
-    verb: str, tmp_path: Path, captured_daemon: list[dict[str, Any]]
-) -> None:
+def test_root_is_passed_to_the_daemon(verb: str, tmp_path: Path, captured_daemon: list[dict[str, Any]]) -> None:
     assert cli.main([verb, "TEAM42", "--name", "Ada", "--root", str(tmp_path)]) == 0
     assert captured_daemon[-1]["root"] == str(tmp_path)
     assert captured_daemon[-1]["room"] == "TEAM42"

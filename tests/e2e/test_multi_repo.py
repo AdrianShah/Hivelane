@@ -19,9 +19,7 @@ from .conftest import free_port, wait_until
 if TYPE_CHECKING:
     from .conftest import Cluster, DaemonClient
 
-pytestmark = pytest.mark.skipif(
-    shutil.which("git") is None, reason="needs git: path keys hang off the repo root"
-)
+pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git: path keys hang off the repo root")
 
 
 def _repo(path: Path, room: str, relay: str) -> Path:
@@ -77,10 +75,7 @@ def test_one_daemon_coordinates_two_repos_in_their_own_rooms(
 
     def adopted() -> bool:
         first, second = _entry(adrian, one), _entry(adrian, two)
-        return bool(
-            first and second and first["connected"] and second["connected"]
-            and "sam" in first["peers"]
-        )
+        return bool(first and second and first["connected"] and second["connected"] and "sam" in first["peers"])
 
     wait_until(adopted, what="adrian's daemon to join both rooms")
     assert (_entry(adrian, one)["room"], _entry(adrian, two)["room"]) == (room_one, room_two)

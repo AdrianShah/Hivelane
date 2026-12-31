@@ -112,8 +112,7 @@ def _format_repo(repo: dict[str, Any]) -> list[str]:
     agent = repo.get("agent")
     agent_text = agent if agent and agent != "unknown" else "no agent seen yet"
     lines.append(
-        f"      room {repo.get('room', '?')} on {repo.get('relay', '?')} as "
-        f"{repo.get('name', '?')} ({agent_text})"
+        f"      room {repo.get('room', '?')} on {repo.get('relay', '?')} as {repo.get('name', '?')} ({agent_text})"
     )
     details = [state, peers_text(repo.get("peers"))]
     queued = repo.get("queued_events")
@@ -175,7 +174,9 @@ def _format_repo(repo: dict[str, Any]) -> list[str]:
                 f"{thread.get('text') or '(no text)'}: `hivelane reply {tid} '...'` or `hivelane yield {tid}`"
             )
         else:
-            lines.append(f"      {mark('info')} waiting for {thread.get('to_user', '?')} to answer your request {tid} about {where}")
+            lines.append(
+                f"      {mark('info')} waiting for {thread.get('to_user', '?')} to answer your request {tid} about {where}"
+            )
     return lines
 
 
@@ -199,12 +200,12 @@ def _format_ghost_merge(ghost: dict[str, Any]) -> list[str]:
         kind = {"textual": "conflicts in", "branch": "pushed branch conflicts in", "check": "check fails merged:"}.get(
             str(finding.get("kind")), "conflicts in"
         )
-        lines.append(
-            f"      {mark('warn')} {finding.get('peer', '?')}: {kind} {files} ({finding.get('detail', '')})"
-        )
+        lines.append(f"      {mark('warn')} {finding.get('peer', '?')}: {kind} {files} ({finding.get('detail', '')})")
     unverified = ghost.get("unverified") or []
     if unverified:
-        lines.append(f"      {mark('info')} {len(unverified)} teammate file(s) could not be rebuilt (edits made outside an agent hook)")
+        lines.append(
+            f"      {mark('info')} {len(unverified)} teammate file(s) could not be rebuilt (edits made outside an agent hook)"
+        )
     return lines
 
 
@@ -241,6 +242,7 @@ def _repo_for_cwd(repos: list[dict[str, Any]], cwd: Path) -> Optional[dict[str, 
 def format_status_line(status: Any, cwd: Path, *, color: bool) -> str:
     """One line: mark, state dot, room, how many agents are in it, and how
     many of our edits are held (waiting in a file's line)."""
+
     def dot(state: str) -> str:
         glyph, code = LINE_DOT[state]
         return f"\x1b[{code}m{glyph}\x1b[0m" if color else glyph

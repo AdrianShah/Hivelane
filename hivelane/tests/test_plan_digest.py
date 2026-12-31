@@ -4,7 +4,14 @@ import pytest
 
 from hivelane import plan_digest
 
-TASK = {"title": "Add login", "body": "Use sessions", "files": ["api/auth.py"], "areas": ["api"], "check": "pytest", "landing": "pr",}
+TASK = {
+    "title": "Add login",
+    "body": "Use sessions",
+    "files": ["api/auth.py"],
+    "areas": ["api"],
+    "check": "pytest",
+    "landing": "pr",
+}
 
 
 @pytest.mark.parametrize("field", plan_digest.TASK_FIELDS)

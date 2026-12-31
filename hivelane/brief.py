@@ -47,8 +47,12 @@ if TYPE_CHECKING:
 OPS = ("get", "publish", "start", "pause", "resume", "clear")
 TEXT_FIELDS = ("title", "goal", "stack", "constraints", "out_of_scope", "contracts")
 LABELS = {
-    "title": "Title", "goal": "Goal", "stack": "Stack", "constraints": "Constraints",
-    "out_of_scope": "Out of scope", "contracts": "Contracts",
+    "title": "Title",
+    "goal": "Goal",
+    "stack": "Stack",
+    "constraints": "Constraints",
+    "out_of_scope": "Out of scope",
+    "contracts": "Contracts",
 }
 
 # The relay's limits (server/sanitize.py). It trims what is over; refusing here
@@ -125,23 +129,35 @@ def _repo_token(conn: "RoomConnection", repo_id: str) -> str:
 def _task_blob(key: crypto.RoomKey, **fields: Any) -> str:
     """A "task" envelope, the same shape `hivelane task` seals."""
     empty: dict[str, Any] = {
-        "v": 1, "title": "", "body": "", "text": "", "files": [], "areas": [], "check": "", "branch": "", "commit": "",
+        "v": 1,
+        "title": "",
+        "body": "",
+        "text": "",
+        "files": [],
+        "areas": [],
+        "check": "",
+        "branch": "",
+        "commit": "",
     }
     return key.seal("task", {**empty, **fields})
 
 
 def _seal_plan_task(conn: "RoomConnection", key: crypto.RoomKey, task: PlanTask, keys: Mapping[str, str]) -> PlanTask:
-    return task.model_copy(update={
-        "key": keys[task.key],
-        # Anything else is a task id (_plan refused every unknown key).
-        "depends_on": [keys.get(name, name) for name in task.depends_on],
-        "title": "", "body": "", "check": "",
-        "files": [_token(conn, f) for f in task.files],
-        "areas": [_token(conn, a) for a in task.areas],
-        "e2e": _task_blob(
-            key, title=task.title, body=task.body, files=list(task.files), areas=list(task.areas), check=task.check
-        ),
-    })
+    return task.model_copy(
+        update={
+            "key": keys[task.key],
+            # Anything else is a task id (_plan refused every unknown key).
+            "depends_on": [keys.get(name, name) for name in task.depends_on],
+            "title": "",
+            "body": "",
+            "check": "",
+            "files": [_token(conn, f) for f in task.files],
+            "areas": [_token(conn, a) for a in task.areas],
+            "e2e": _task_blob(
+                key, title=task.title, body=task.body, files=list(task.files), areas=list(task.areas), check=task.check
+            ),
+        }
+    )
 
 
 def _seal_task(conn: "RoomConnection", key: crypto.RoomKey, task: Task) -> Task:
@@ -151,17 +167,22 @@ def _seal_task(conn: "RoomConnection", key: crypto.RoomKey, task: Task) -> Task:
         where = {"branch": task.branch, "commit": task.commit} if note.kind == "done" else {}
         where = {name: value for name, value in where.items() if value and not crypto.is_hashed(value)}
         notes.append(note.model_copy(update={"text": "", "e2e": _task_blob(key, text=note.text, **where)}))
-    return task.model_copy(update={
-        "repo_id": _repo_token(conn, task.repo_id),
-        "title": "", "body": "", "check": "", "notes": notes,
-        "files": [_token(conn, f) for f in task.files],
-        "areas": [_token(conn, a) for a in task.areas],
-        "branch": _token(conn, task.branch),
-        "commit": _token(conn, task.commit),
-        "e2e": _task_blob(
-            key, title=task.title, body=task.body, files=list(task.files), areas=list(task.areas), check=task.check
-        ),
-    })
+    return task.model_copy(
+        update={
+            "repo_id": _repo_token(conn, task.repo_id),
+            "title": "",
+            "body": "",
+            "check": "",
+            "notes": notes,
+            "files": [_token(conn, f) for f in task.files],
+            "areas": [_token(conn, a) for a in task.areas],
+            "branch": _token(conn, task.branch),
+            "commit": _token(conn, task.commit),
+            "e2e": _task_blob(
+                key, title=task.title, body=task.body, files=list(task.files), areas=list(task.areas), check=task.check
+            ),
+        }
+    )
 
 
 def seal_request(conn: "RoomConnection", key: crypto.RoomKey, message: BriefRequest) -> BriefRequest:
@@ -169,11 +190,13 @@ def seal_request(conn: "RoomConnection", key: crypto.RoomKey, message: BriefRequ
     update: dict[str, Any] = {"repo_id": _repo_token(conn, message.repo_id)}
     if message.brief is not None:
         words = {name: getattr(message.brief, name) for name in TEXT_FIELDS}
-        update["brief"] = message.brief.model_copy(update={
-            **dict.fromkeys(TEXT_FIELDS, ""),
-            "repo_id": _repo_token(conn, message.brief.repo_id),
-            "e2e": key.seal("brief", {"v": 1, **words}),
-        })
+        update["brief"] = message.brief.model_copy(
+            update={
+                **dict.fromkeys(TEXT_FIELDS, ""),
+                "repo_id": _repo_token(conn, message.brief.repo_id),
+                "e2e": key.seal("brief", {"v": 1, **words}),
+            }
+        )
     keys = {task.key: f"k{number}" for number, task in enumerate(message.tasks, 1)}
     update["tasks"] = [_seal_plan_task(conn, key, task, keys) for task in message.tasks]
     update["snapshot"] = [_seal_task(conn, key, task) for task in message.snapshot]
@@ -221,13 +244,19 @@ def write_copy(conn: "RoomConnection", brief: Brief, tasks: list[Task], own: lis
     """Replace the room's copy, owner-only and at once. False: not kept."""
     path = copy_path(conn.server, conn.room)
     for version in _trimmed(tasks):
-        text = json.dumps({
-            "v": 1, "relay": conn.server, "room": config.canonical_room(conn.room),
-            # Read back by _offer: text from an encrypted room never goes out in the clear.
-            "e2e": conn.e2e_required or conn.e2e_key is not None,
-            "confirmed_at": now, "own": own[-MAX_OWN:],
-            "brief": brief.model_dump(), "tasks": [t.model_dump() for t in version],
-        })
+        text = json.dumps(
+            {
+                "v": 1,
+                "relay": conn.server,
+                "room": config.canonical_room(conn.room),
+                # Read back by _offer: text from an encrypted room never goes out in the clear.
+                "e2e": conn.e2e_required or conn.e2e_key is not None,
+                "confirmed_at": now,
+                "own": own[-MAX_OWN:],
+                "brief": brief.model_dump(),
+                "tasks": [t.model_dump() for t in version],
+            }
+        )
         if len(text) <= MAX_COPY_BYTES:
             auth.write_private(path, text)
             _prune(path.parent, now)
@@ -455,8 +484,12 @@ class BriefDesk:
             if started.get("ok"):
                 answer = started
             else:
-                answer = {**answer, "ok": False, "reason": started.get("reason") or "",
-                          "detail": "the brief was published as a draft but could not be started"}
+                answer = {
+                    **answer,
+                    "ok": False,
+                    "reason": started.get("reason") or "",
+                    "detail": "the brief was published as a draft but could not be started",
+                }
         return {**self._public(conn, answer, reveal), **dropped}
 
     def _adopt(self, conn: "RoomConnection", op: str, answer: dict[str, Any]) -> None:
@@ -472,7 +505,9 @@ class BriefDesk:
         path = copy_path(conn.server, conn.room)
         self._own[path] = [*self._own[path], _own_key(brief.model_dump())][-MAX_OWN:]
 
-    def _plan(self, body: dict[str, Any], cwd: str, binding: "RepoBinding") -> tuple[Brief, list[PlanTask], dict[str, Any]]:
+    def _plan(
+        self, body: dict[str, Any], cwd: str, binding: "RepoBinding"
+    ) -> tuple[Brief, list[PlanTask], dict[str, Any]]:
         """The brief and tasks to send: redacted, cleaned, paths as the room
         keys them. _Refused rather than cut when something does not fit."""
         given = body.get("brief")
@@ -502,8 +537,12 @@ class BriefDesk:
             return [v.strip() for v in value if v.strip()]
 
         words = {
-            name: text(given.get(name), f"the brief's {name}", MAX_TITLE_BYTES if name == "title" else MAX_BRIEF_BYTES,
-                       line=name == "title")
+            name: text(
+                given.get(name),
+                f"the brief's {name}",
+                MAX_TITLE_BYTES if name == "title" else MAX_BRIEF_BYTES,
+                line=name == "title",
+            )
             for name in TEXT_FIELDS
         }
         if not (words["title"] or words["goal"]):
@@ -538,13 +577,18 @@ class BriefDesk:
             if not title:
                 raise _Refused(f"{what} needs a title")
             try:
-                tasks.append(PlanTask(
-                    key=key, title=title,
-                    body=text(item.get("body"), f"{what}'s body", MAX_BODY_BYTES),
-                    check=text(item.get("check"), f"{what}'s check", MAX_CHECK_BYTES, line=True),
-                    files=list(dict.fromkeys(files)), areas=list(dict.fromkeys(areas)), depends_on=depends,
-                    suggested_for=_line(item.get("suggested_for"), 256),
-                ))
+                tasks.append(
+                    PlanTask(
+                        key=key,
+                        title=title,
+                        body=text(item.get("body"), f"{what}'s body", MAX_BODY_BYTES),
+                        check=text(item.get("check"), f"{what}'s check", MAX_CHECK_BYTES, line=True),
+                        files=list(dict.fromkeys(files)),
+                        areas=list(dict.fromkeys(areas)),
+                        depends_on=depends,
+                        suggested_for=_line(item.get("suggested_for"), 256),
+                    )
+                )
             except ValidationError as exc:
                 raise _Refused(f"{what}: {exc.errors()[0].get('msg', 'not valid')}") from None
         landing = given.get("landing") or ""
@@ -670,7 +714,8 @@ class BriefDesk:
         # Nobody holds a claim in a room that forgot it.
         tasks = [
             t.model_copy(update={"status": "open", "claimer": None, "lease_until": None, "claim_tag": ""})
-            if t.status == "claimed" else t
+            if t.status == "claimed"
+            else t
             for t in copy["tasks"]
         ]
         answer: dict[str, Any] = {}
@@ -755,7 +800,7 @@ def _has_origin(root: Optional[Path]) -> bool:
 
 
 def _directory(raw: str) -> str:
-    """"api/", "api/*" and "api/**" all mean the directory api."""
+    """ "api/", "api/*" and "api/**" all mean the directory api."""
     text = raw.strip().replace("\\", "/")
     while text.endswith(("/", "/*", "/**")):
         text = text.rpartition("/")[0]

@@ -435,14 +435,8 @@ def start_background(port: int, *, wait: float = 8.0) -> int:
         if exit_code is not None or time.monotonic() >= deadline:
             break
         time.sleep(POLL_INTERVAL)
-    why = (
-        f"exited with status {exit_code}"
-        if exit_code is not None
-        else f"did not answer within {wait:.0f}s"
-    )
-    raise ServiceError(
-        f"the daemon on {LOOPBACK}:{port} {why}. Log: {log_path()}\n{log_tail()}"
-    )
+    why = f"exited with status {exit_code}" if exit_code is not None else f"did not answer within {wait:.0f}s"
+    raise ServiceError(f"the daemon on {LOOPBACK}:{port} {why}. Log: {log_path()}\n{log_tail()}")
 
 
 def stop(port: int, timeout: float = 5.0) -> bool:
@@ -487,9 +481,7 @@ def stop(port: int, timeout: float = 5.0) -> bool:
 # --- repos ---------------------------------------------------------------------------
 
 
-def registration(
-    root: Path, config: HivelaneConfig, *, via_repo_lookup: bool = False
-) -> dict[str, Any]:
+def registration(root: Path, config: HivelaneConfig, *, via_repo_lookup: bool = False) -> dict[str, Any]:
     """POST /repos body for root under config. Team settings are sent only
     when a project file supplied them, so a repo without one never overrides
     the windows its room already uses (except e2e = True when enabled)."""
@@ -521,9 +513,7 @@ def registration(
     }
 
 
-def connect_repo(
-    port: int, root: Path, config: HivelaneConfig, *, via_repo_lookup: bool = False
-) -> dict:
+def connect_repo(port: int, root: Path, config: HivelaneConfig, *, via_repo_lookup: bool = False) -> dict:
     """Register root with the running daemon (replacing any earlier
     registration) and return its /status entry."""
     if not config.room:
@@ -606,9 +596,7 @@ def _log_to_file() -> None:
 
     path = log_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    handler = RotatingFileHandler(
-        path, maxBytes=LOG_MAX_BYTES, backupCount=LOG_BACKUPS, encoding="utf-8"
-    )
+    handler = RotatingFileHandler(path, maxBytes=LOG_MAX_BYTES, backupCount=LOG_BACKUPS, encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
     root = logging.getLogger()
     root.addHandler(handler)
@@ -658,8 +646,7 @@ def serve(port: int, *, log_file: bool = False) -> int:
         # failed exit) and systemd (Restart=on-failure) would otherwise
         # restart us every few seconds, forever, to fail the same way.
         print(
-            f"hivelane: port {port} is in use by another program; not serving "
-            "(set HIVELANE_PORT to use another port)",
+            f"hivelane: port {port} is in use by another program; not serving (set HIVELANE_PORT to use another port)",
             file=sys.stderr,
         )
         return 0
@@ -693,10 +680,7 @@ def systemd_unit_path() -> Path:
 
 def windows_startup_path() -> Path:
     appdata = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
-    return (
-        Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
-        / WINDOWS_STARTUP_SCRIPT
-    )
+    return Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / WINDOWS_STARTUP_SCRIPT
 
 
 def _home_override() -> dict[str, str]:

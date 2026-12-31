@@ -69,9 +69,7 @@ def make_room(*names: str) -> tuple[Room, dict[str, FakeSocket]]:
 
 
 def touch(room: Room, user: str, at: float, path: str = FILE) -> None:
-    room.record_activity(
-        ActivityMessage(user_id=user, timestamp=at, changes=[FileChange(file_path=path, diff="@@")])
-    )
+    room.record_activity(ActivityMessage(user_id=user, timestamp=at, changes=[FileChange(file_path=path, diff="@@")]))
 
 
 def check(room: Room, user: str, at: float, path: str = FILE):
@@ -227,9 +225,7 @@ def _next(socket: Any, type_name: str, **match: Any) -> dict:
 
 
 def _join(socket: Any, name: str) -> None:
-    socket.send_json(
-        {"type": "join", "name": name, "agent": "claude-code", "protocol_version": PROTOCOL_VERSION}
-    )
+    socket.send_json({"type": "join", "name": name, "agent": "claude-code", "protocol_version": PROTOCOL_VERSION})
     _next(socket, "user_joined", user_id=name)
 
 

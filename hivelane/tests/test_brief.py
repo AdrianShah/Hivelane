@@ -96,15 +96,24 @@ class BriefRelay(StubRelay):
             return "conflict"
         self.last_rev += 1
         self.brief = {
-            **data["brief"], "rev": self.last_rev, "author": name, "state": "draft", "repo_id": data["repo_id"],
+            **data["brief"],
+            "rev": self.last_rev,
+            "author": name,
+            "state": "draft",
+            "repo_id": data["repo_id"],
         }
         ids = {task["key"]: f"T{n}" for n, task in enumerate(data["tasks"], 1)}
         self.tasks = [
             {
                 **{field: task[field] for field in ("title", "body", "files", "areas", "check", "e2e")},
-                "task_id": ids[task["key"]], "repo_id": data["repo_id"],
+                "task_id": ids[task["key"]],
+                "repo_id": data["repo_id"],
                 "depends_on": [ids.get(dep, dep) for dep in task["depends_on"]],
-                "created_by": name, "created_at": 1.0, "updated_at": 1.0, "status": "open", "draft": True,
+                "created_by": name,
+                "created_at": 1.0,
+                "updated_at": 1.0,
+                "status": "open",
+                "draft": True,
             }
             for task in data["tasks"]
         ]
@@ -140,8 +149,12 @@ class BriefRelay(StubRelay):
         if json.dumps(self.brief) != before:
             await self.tell()
         return {
-            "type": "brief_reply", "request_id": data["request_id"], "ok": not reason, "reason": reason,
-            "brief": self.brief, "tasks": [] if reason else self.tasks,
+            "type": "brief_reply",
+            "request_id": data["request_id"],
+            "ok": not reason,
+            "reason": reason,
+            "brief": self.brief,
+            "tasks": [] if reason else self.tasks,
         }
 
 
@@ -155,7 +168,9 @@ def quick(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def plan(cwd: Path, **more: Any) -> dict[str, Any]:
     return {
-        "cwd": str(cwd), "op": "publish", "brief": dict(WORDS),
+        "cwd": str(cwd),
+        "op": "publish",
+        "brief": dict(WORDS),
         "tasks": [
             {"key": "scaffold", "title": "Set up the project", "areas": ["api/"], "files": ["package.json"]},
             {"key": "routes", "title": "Write the routes", "body": "see contracts", "depends_on": ["scaffold"]},
@@ -234,10 +249,16 @@ def test_text_is_redacted_and_ignored_or_outside_paths_are_dropped(tmp_path: Pat
             daemon, _ = await started(relay, root, ignore=["private/**", ".env"])
             body = plan(root)
             body["brief"]["constraints"] = f"key {secret}\x1b[2J done"
-            body["tasks"] = [{
-                "key": "a", "title": "A", "body": f"use {secret}", "check": f"KEY={secret} make",
-                "files": [".env", "ok.py", "/etc/passwd"], "areas": ["private", "src/**", "../up", "**", "./web//ui/"],
-            }]
+            body["tasks"] = [
+                {
+                    "key": "a",
+                    "title": "A",
+                    "body": f"use {secret}",
+                    "check": f"KEY={secret} make",
+                    "files": [".env", "ok.py", "/etc/passwd"],
+                    "areas": ["private", "src/**", "../up", "**", "./web//ui/"],
+                }
+            ]
             try:
                 answer = await daemon.briefs.op(body)
             finally:
@@ -326,13 +347,20 @@ def without_blobs(value: Any) -> Any:
 @needs_crypto
 def test_a_sealed_plan_shows_the_relay_nothing_and_a_teammate_everything() -> None:
     conn, key = e2e_conn()
-    payload = conn._encode(BriefRequest(
-        request_id="r", op="publish", repo_id="id", brief=Brief(**WORDS, landing="pr"),
-        tasks=[
-            PlanTask(key="billing", title="Billing", body="secretly", files=["pay.py"], areas=["money"], check="make pay"),
-            PlanTask(key="ui", title="Screens", depends_on=["billing", "T7"]),
-        ],
-    ))
+    payload = conn._encode(
+        BriefRequest(
+            request_id="r",
+            op="publish",
+            repo_id="id",
+            brief=Brief(**WORDS, landing="pr"),
+            tasks=[
+                PlanTask(
+                    key="billing", title="Billing", body="secretly", files=["pay.py"], areas=["money"], check="make pay"
+                ),
+                PlanTask(key="ui", title="Screens", depends_on=["billing", "T7"]),
+            ],
+        )
+    )
     assert payload is not None
     sent = json.loads(payload)
     readable = json.dumps(without_blobs(sent))
@@ -351,12 +379,24 @@ def test_a_sealed_plan_shows_the_relay_nothing_and_a_teammate_everything() -> No
     assert opened is not None
     assert {name: getattr(opened, name) for name in WORDS} == WORDS and opened.e2e == ""
     sealed = sent["tasks"][0]
-    task = teammate.cipher.open_task(Task(
-        task_id="T1", created_by="ada", created_at=1, updated_at=1, repo_id=sent["repo_id"],
-        files=sealed["files"], areas=sealed["areas"], e2e=sealed["e2e"],
-    ))
+    task = teammate.cipher.open_task(
+        Task(
+            task_id="T1",
+            created_by="ada",
+            created_at=1,
+            updated_at=1,
+            repo_id=sent["repo_id"],
+            files=sealed["files"],
+            areas=sealed["areas"],
+            e2e=sealed["e2e"],
+        )
+    )
     assert (task.title, task.body, task.files, task.areas, task.check) == (
-        "Billing", "secretly", ["pay.py"], ["money"], "make pay"
+        "Billing",
+        "secretly",
+        ["pay.py"],
+        ["money"],
+        "make pay",
     )
 
 
@@ -377,13 +417,27 @@ def test_a_restored_snapshot_is_sealed_down_to_its_notes() -> None:
     conn, key = e2e_conn()
     unknown = key.hash("never opened")
     task = Task(
-        task_id="T1", created_by="sam", created_at=1, updated_at=1, repo_id="id", title="Billing",
-        files=["pay.py", unknown], status="done", branch="feature-pay", commit="abc123",
+        task_id="T1",
+        created_by="sam",
+        created_at=1,
+        updated_at=1,
+        repo_id="id",
+        title="Billing",
+        files=["pay.py", unknown],
+        status="done",
+        branch="feature-pay",
+        commit="abc123",
         notes=[TaskNote(user_id="sam", timestamp=1, kind="done", text="it works")],
     )
-    payload = conn._encode(BriefRequest(
-        request_id="r", op="restore", repo_id="id", brief=Brief(rev=2, goal="classified"), snapshot=[task],
-    ))
+    payload = conn._encode(
+        BriefRequest(
+            request_id="r",
+            op="restore",
+            repo_id="id",
+            brief=Brief(rev=2, goal="classified"),
+            snapshot=[task],
+        )
+    )
     assert payload is not None
     readable = json.dumps(without_blobs(json.loads(payload)))
     for word in ("Billing", "pay", "abc123", "it works", "classified"):
@@ -391,7 +445,12 @@ def test_a_restored_snapshot_is_sealed_down_to_its_notes() -> None:
     sent = Task.model_validate(json.loads(payload)["snapshot"][0])
     assert sent.files[1] == unknown
     back = e2e_conn("sam")[0].cipher.open_task(sent)
-    assert (back.title, back.branch, back.commit, back.notes[0].text) == ("Billing", "feature-pay", "abc123", "it works")
+    assert (back.title, back.branch, back.commit, back.notes[0].text) == (
+        "Billing",
+        "feature-pay",
+        "abc123",
+        "it works",
+    )
 
 
 def test_an_encrypted_room_without_its_key_sends_nothing() -> None:
@@ -408,11 +467,16 @@ def test_live_changes_are_heard_inside_a_feed_batch(encrypted: bool) -> None:
         conn, words = RoomConnection("ROOM", "ada"), dict(WORDS)
 
     def feed(brief: dict[str, Any] | None) -> None:
-        conn._dispatch_frame({"type": "hivelane_feed", "events": [
-            {"type": "user_joined", "user_id": "zoe"},
-            {"type": "brief_update", "brief": brief},
-            {"type": "user_joined", "user_id": "sam"},
-        ]})
+        conn._dispatch_frame(
+            {
+                "type": "hivelane_feed",
+                "events": [
+                    {"type": "user_joined", "user_id": "zoe"},
+                    {"type": "brief_update", "brief": brief},
+                    {"type": "user_joined", "user_id": "sam"},
+                ],
+            }
+        )
 
     for rev, state in ((1, "draft"), (1, "live"), (1, "paused"), (2, "draft")):
         feed({**words, "rev": rev, "state": state, "author": "sam"})
@@ -455,7 +519,8 @@ def test_a_plan_lost_by_the_relay_comes_back_once(tmp_path: Path) -> None:
                 await other.aclose()
             assert relay.brief is not None and (relay.brief["state"], relay.brief["rev"]) == ("live", 1)
             assert [(t["title"], t["status"], t["claimer"]) for t in relay.tasks] == [
-                ("Set up the project", "open", None), ("Write the routes", "open", None),
+                ("Set up the project", "open", None),
+                ("Write the routes", "open", None),
             ]
             assert relay.tasks[1]["depends_on"] == ["T1"]
 
@@ -520,7 +585,9 @@ def test_what_is_offered_after_a_longer_absence(tmp_path: Path) -> None:
     asyncio.run(scenario())
 
 
-def test_an_encrypted_rooms_copy_is_never_offered_in_the_clear(tmp_path: Path, capfd: pytest.CaptureFixture[str]) -> None:
+def test_an_encrypted_rooms_copy_is_never_offered_in_the_clear(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
     async def scenario() -> None:
         root = make_repo(tmp_path / "app")
         async with BriefRelay() as relay:

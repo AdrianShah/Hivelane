@@ -127,7 +127,7 @@ def clean_line(text: Any, limit: int) -> str:
         return ""
     chars = []
     for ch in text[: limit * 4]:
-        if ch in "`\"":
+        if ch in '`"':
             ch = "'"
         elif not ch.isprintable():
             ch = " "
@@ -190,7 +190,9 @@ class PeerExploration:
             return
         now = self._wall() if now is None else now
         relay_now = data.get("timestamp")
-        relay_now = float(relay_now) if isinstance(relay_now, (int, float)) and not isinstance(relay_now, bool) else None
+        relay_now = (
+            float(relay_now) if isinstance(relay_now, (int, float)) and not isinstance(relay_now, bool) else None
+        )
         repo_id = str(data.get("repo_id") or "")
 
         def local_time(at: Any) -> float:
@@ -239,8 +241,7 @@ class PeerExploration:
         stats = data.get("stats")
         if isinstance(stats, dict):
             record.stats = {
-                k: int(v) for k, v in stats.items()
-                if isinstance(v, int) and not isinstance(v, bool) and v >= 0
+                k: int(v) for k, v in stats.items() if isinstance(v, int) and not isinstance(v, bool) and v >= 0
             }
         while len(self.records) > MAX_PEER_RECORDS:
             self.records.popitem(last=False)
@@ -420,11 +421,15 @@ class Exploration:
             if not search:
                 self._remember_local(session, repo_id, rel, wall)
             if mode in ("summaries", "paths"):
-                self._queue(conn, repo_id, mode, rel, area_of(rel) if not search else rel, "search" if search else "read")
+                self._queue(
+                    conn, repo_id, mode, rel, area_of(rel) if not search else rel, "search" if search else "read"
+                )
             if stats_dirty:
                 self._mark_stats(conn, repo_id, mode)
         area = rels[0] if search else area_of(rels[0])
-        return self._note(state, session, agent, repo_id, root, area, conn, peers, own, stats, stats_key, now, wall, mode, note_chars)
+        return self._note(
+            state, session, agent, repo_id, root, area, conn, peers, own, stats, stats_key, now, wall, mode, note_chars
+        )
 
     def note_edit(self, session: SessionKey, repo_id: str, rel: str) -> None:
         """An edit counts as working in its area (see the measurement)."""
@@ -458,8 +463,14 @@ class Exploration:
                     del self._local_areas[(old_repo, area_of(old_rel))]
 
     def _read_by_other(
-        self, session: SessionKey, repo_id: str, rel: str, conn: Any, peers: Optional[PeerExploration],
-        own: set[str], wall: float,
+        self,
+        session: SessionKey,
+        repo_id: str,
+        rel: str,
+        conn: Any,
+        peers: Optional[PeerExploration],
+        own: set[str],
+        wall: float,
     ) -> bool:
         cutoff = wall - READ_TTL_SECONDS
         for other, at in (self._local.get((repo_id, rel)) or {}).items():
@@ -479,8 +490,15 @@ class Exploration:
     # --- notes ------------------------------------------------------------------
 
     def _candidates(
-        self, session: SessionKey, repo_id: str, root: Optional[Path], area: str, conn: Any,
-        peers: Optional[PeerExploration], own: set[str], wall: float,
+        self,
+        session: SessionKey,
+        repo_id: str,
+        root: Optional[Path],
+        area: str,
+        conn: Any,
+        peers: Optional[PeerExploration],
+        own: set[str],
+        wall: float,
     ) -> list[Peer]:
         cutoff = wall - READ_TTL_SECONDS
         found: dict[str, Peer] = {}
@@ -499,7 +517,9 @@ class Exploration:
             local = self._local_summaries.get((repo_id, above))
             if local is not None and local[0] != session and local[3] >= cutoff:
                 label = f"another {local[0][0]} agent on this machine"
-                peer = found.setdefault(label, Peer(label=label, agent=local[0][0], files=[], count=0, last_at=local[3]))
+                peer = found.setdefault(
+                    label, Peer(label=label, agent=local[0][0], files=[], count=0, last_at=local[3])
+                )
                 if peer.summary is None:
                     peer.summary = (above, local[1], local[3])
         if peers is None:
@@ -531,15 +551,32 @@ class Exploration:
                 continue
             label = f"{user_id}'s agent"
             found[label] = Peer(
-                label=label, agent=record.agent, files=files, count=len(files), last_at=last or (summary[2] if summary else 0.0),
+                label=label,
+                agent=record.agent,
+                files=files,
+                count=len(files),
+                last_at=last or (summary[2] if summary else 0.0),
                 summary=summary,
             )
         return list(found.values())
 
     def _note(
-        self, state: SessionState, session: SessionKey, agent: str, repo_id: str, root: Optional[Path], area: str,
-        conn: Any, peers: Optional[PeerExploration], own: set[str], stats: Stats, stats_key: tuple[int, str],
-        now: float, wall: float, mode: str, note_chars: int,
+        self,
+        state: SessionState,
+        session: SessionKey,
+        agent: str,
+        repo_id: str,
+        root: Optional[Path],
+        area: str,
+        conn: Any,
+        peers: Optional[PeerExploration],
+        own: set[str],
+        stats: Stats,
+        stats_key: tuple[int, str],
+        now: float,
+        wall: float,
+        mode: str,
+        note_chars: int,
     ) -> str:
         if note_chars <= 0:
             return ""
@@ -574,8 +611,13 @@ class Exploration:
         if named:
             self._windows.append(
                 NoteWindow(
-                    session=session, repo_id=repo_id, area=area, root=root, files=named,
-                    already_read={f for f in named if (repo_id, f) in state.reads}, opened=now,
+                    session=session,
+                    repo_id=repo_id,
+                    area=area,
+                    root=root,
+                    files=named,
+                    already_read={f for f in named if (repo_id, f) in state.reads},
+                    opened=now,
                     stats_key=stats_key,
                 )
             )
@@ -602,7 +644,8 @@ class Exploration:
         if stats is None or state is None:
             return
         after = {
-            rel for (repo, rel), at in state.reads.items()
+            rel
+            for (repo, rel), at in state.reads.items()
             if repo == window.repo_id and at > window.opened and area_of(rel) == window.area
         }
         edited = state.edits.get((window.repo_id, window.area), -1e9) > window.opened
@@ -643,7 +686,15 @@ class Exploration:
     # --- summaries ---------------------------------------------------------------
 
     def share_summary(
-        self, *, session: SessionKey, repo_id: str, area: str, text: str, files: list[str], conn: Any, mode: str,
+        self,
+        *,
+        session: SessionKey,
+        repo_id: str,
+        area: str,
+        text: str,
+        files: list[str],
+        conn: Any,
+        mode: str,
     ) -> dict[str, Any]:
         """Publish an agent's summary of an area it explored."""
         if mode == "off":
@@ -662,7 +713,7 @@ class Exploration:
         shared = mode == "summaries"
         if shared:
             out = self._outgoing_for(conn, repo_id, mode)
-            out.summaries = [s for s in out.summaries if s["area"] != area][-(MAX_QUEUED_SUMMARIES - 1):]
+            out.summaries = [s for s in out.summaries if s["area"] != area][-(MAX_QUEUED_SUMMARIES - 1) :]
             out.summaries.append({"area": area, "text": text, "files": files})
             self._schedule(soon=True)
         return {"ok": True, "area": area, "text": text, "files": files, "shared": shared, "mode": mode}
@@ -685,7 +736,9 @@ class Exploration:
             areas: dict[str, int] = {}
             for _, (path_area, kind, _) in record.paths.items():
                 if kind == "read":
-                    shown = clean_line(conn.reveal(path_area) if hasattr(conn, "reveal") else path_area, SHOWN_AREA_CHARS)
+                    shown = clean_line(
+                        conn.reveal(path_area) if hasattr(conn, "reveal") else path_area, SHOWN_AREA_CHARS
+                    )
                     areas[shown] = areas.get(shown, 0) + 1
             summaries = []
             for item in record.summaries.values():
@@ -693,11 +746,15 @@ class Exploration:
                 area = clean_line(conn.reveal(item.area) if hasattr(conn, "reveal") else item.area, SHOWN_AREA_CHARS)
                 if text:
                     summaries.append({"area": area, "text": text, "ago": ago(wall - item.at)})
-            out.append({
-                "user_id": clean_line(user_id, SHOWN_AREA_CHARS), "agent": clean_line(record.agent, SHOWN_AREA_CHARS),
-                "areas": areas, "summaries": summaries,
-                "ago": ago(wall - record.updated),
-            })
+            out.append(
+                {
+                    "user_id": clean_line(user_id, SHOWN_AREA_CHARS),
+                    "agent": clean_line(record.agent, SHOWN_AREA_CHARS),
+                    "areas": areas,
+                    "summaries": summaries,
+                    "ago": ago(wall - record.updated),
+                }
+            )
         return out
 
     # --- sending -------------------------------------------------------------------
@@ -874,7 +931,10 @@ def _summary_text(conn: Any, item: PeerSummary) -> str:
 
 
 def build_report(
-    conn: Any, repo_id: str, batch: list[tuple[str, tuple[str, str]]], summaries: list[dict[str, Any]],
+    conn: Any,
+    repo_id: str,
+    batch: list[tuple[str, tuple[str, str]]],
+    summaries: list[dict[str, Any]],
     stats: ExplorationStats,
 ) -> ExplorationReport:
     """The `exploration` message, hashed and sealed in an e2e room."""
@@ -887,16 +947,27 @@ def build_report(
     wire_summaries: list[ExplorationSummary] = []
     for summary in summaries:
         if key is None:
-            wire_summaries.append(ExplorationSummary(area=summary["area"], text=summary["text"], files=summary["files"]))
+            wire_summaries.append(
+                ExplorationSummary(area=summary["area"], text=summary["text"], files=summary["files"])
+            )
             continue
-        blob = key.seal("exploration", {"v": 1, "area": summary["area"], "text": summary["text"], "files": summary["files"]})
+        blob = key.seal(
+            "exploration", {"v": 1, "area": summary["area"], "text": summary["text"], "files": summary["files"]}
+        )
         wire_summaries.append(
             ExplorationSummary(
-                area=_hash(conn, summary["area"]), text="", files=[_hash(conn, f) for f in summary["files"]], e2e=blob,
+                area=_hash(conn, summary["area"]),
+                text="",
+                files=[_hash(conn, f) for f in summary["files"]],
+                e2e=blob,
             )
         )
     return ExplorationReport(
-        user_id=getattr(conn, "name", ""), repo_id=wire_repo, paths=paths, summaries=wire_summaries, stats=stats,
+        user_id=getattr(conn, "name", ""),
+        repo_id=wire_repo,
+        paths=paths,
+        summaries=wire_summaries,
+        stats=stats,
     )
 
 

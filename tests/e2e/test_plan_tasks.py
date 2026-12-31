@@ -48,10 +48,16 @@ def _caught_up(client: DaemonClient) -> None:
 
 
 def _plan(client: DaemonClient, repo: Path, session: str, *steps: tuple[str, str]) -> None:
-    client.post({
-        "kind": "plan", "agent": "claude-code", "session_id": session, "cwd": str(repo), "tool": "TodoWrite",
-        "steps": [{"content": content, "status": status} for content, status in steps],
-    })
+    client.post(
+        {
+            "kind": "plan",
+            "agent": "claude-code",
+            "session_id": session,
+            "cwd": str(repo),
+            "tool": "TodoWrite",
+            "steps": [{"content": content, "status": status} for content, status in steps],
+        }
+    )
     _caught_up(client)
 
 
@@ -71,14 +77,22 @@ def test_a_restarted_daemon_goes_on_with_the_tasks_it_made(cluster: Cluster, rep
     # A second chat with the very same steps.
     _plan(adrian, repo, "chat-2", *first)
     limits = repo / "server" / "limits.py"
-    adrian.post({
-        "kind": "post_edit", "agent": "claude-code", "session_id": "chat-1", "cwd": str(repo),
-        "file_path": str(limits), "new_content": limits.read_text(encoding="utf-8"),
-    })
+    adrian.post(
+        {
+            "kind": "post_edit",
+            "agent": "claude-code",
+            "session_id": "chat-1",
+            "cwd": str(repo),
+            "file_path": str(limits),
+            "new_content": limits.read_text(encoding="utf-8"),
+        }
+    )
     _caught_up(adrian)
     before = _tasks(adrian, repo)
     assert [(title, status) for _, title, status in before] == [
-        ("Read the code", "done"), ("Add the limiter", "claimed"), ("Write tests", "claimed"),
+        ("Read the code", "done"),
+        ("Add the limiter", "claimed"),
+        ("Write tests", "claimed"),
     ] * 2
 
     cluster.stop_daemons()
@@ -96,12 +110,19 @@ def test_a_restarted_daemon_goes_on_with_the_tasks_it_made(cluster: Cluster, rep
     _plan(adrian, repo, "chat-2", *first)
     assert _tasks(adrian, repo) == before
     _plan(
-        adrian, repo, "chat-1",
-        ("Read the code", "completed"), ("Add the limiter", "in_progress"), ("Write more tests", "pending"),
+        adrian,
+        repo,
+        "chat-1",
+        ("Read the code", "completed"),
+        ("Add the limiter", "in_progress"),
+        ("Write more tests", "pending"),
         ("Update docs", "pending"),
     )
     assert _tasks(adrian, repo) == [
-        *before[:2], ("T3", "Write more tests", "claimed"), *before[3:], ("T7", "Update docs", "claimed"),
+        *before[:2],
+        ("T3", "Write more tests", "claimed"),
+        *before[3:],
+        ("T7", "Update docs", "claimed"),
     ]
     listed = adrian.call("/tasks", {"cwd": str(repo), "op": "list"})["tasks"]
     assert next(t for t in listed if t["task_id"] == "T2")["files"] == ["server/limits.py"]
@@ -125,5 +146,7 @@ def test_a_relay_that_lost_the_room_gets_the_open_tasks_once(cluster: Cluster, r
     _plan(adrian, repo, "chat-1", *steps)
     _plan(adrian, repo, "chat-1", *steps)
     assert _tasks(adrian, repo) == [
-        ("T1", "Sam's", "open"), ("T2", "Add the limiter", "claimed"), ("T3", "Write tests", "claimed"),
+        ("T1", "Sam's", "open"),
+        ("T2", "Add the limiter", "claimed"),
+        ("T3", "Write tests", "claimed"),
     ]

@@ -17,9 +17,15 @@ def server_for(stub: StubDaemon, tmp_path: Path) -> mcp_server.McpServer:
 
 def thread(**fields: object) -> dict[str, object]:
     base = {
-        "thread_id": "abcd1234ef567890", "file_path": "net/client.py", "symbols": ["connect"],
-        "from_user": "ada", "to_user": "sam", "state": "open", "text": "timeout please",
-        "expires_at": time.time() + 300, "incoming": False,
+        "thread_id": "abcd1234ef567890",
+        "file_path": "net/client.py",
+        "symbols": ["connect"],
+        "from_user": "ada",
+        "to_user": "sam",
+        "state": "open",
+        "text": "timeout please",
+        "expires_at": time.time() + 300,
+        "incoming": False,
     }
     base.update(fields)
     return base
@@ -28,7 +34,9 @@ def thread(**fields: object) -> dict[str, object]:
 def test_ask_holder_posts_the_request(stub: StubDaemon, tmp_path: Path) -> None:  # noqa: F811
     server = server_for(stub, tmp_path)
     stub.ack = {"ok": True, "thread": thread()}
-    text = call(server, "ask_holder", {"path": "net/client.py", "text": "timeout please", "symbols": ["connect"], "to": "sam"})
+    text = call(
+        server, "ask_holder", {"path": "net/client.py", "text": "timeout please", "symbols": ["connect"], "to": "sam"}
+    )
     assert not text.get("isError") and "Asked sam" in text["content"][0]["text"]
     body = stub.events[-1]
     assert body["op"] == "ask" and body["file_path"] == str(tmp_path.resolve() / "net/client.py")
@@ -78,8 +86,17 @@ def test_the_mcp_server_offers_no_way_to_approve_deny_or_trust(stub: StubDaemon,
     # An agent asking for an approval tool by name gets nothing.
     from hivelane.tests.test_fallbacks import rpc
 
-    [reply] = rpc(server, [{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                            "params": {"name": "approve_request", "arguments": {"request_id": "x"}}}])
+    [reply] = rpc(
+        server,
+        [
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "approve_request", "arguments": {"request_id": "x"}},
+            }
+        ],
+    )
     assert reply["error"]["code"] == -32602
 
 
@@ -87,4 +104,7 @@ def test_held_messages_show_only_as_a_count(stub: StubDaemon, tmp_path: Path) ->
     server = server_for(stub, tmp_path)
     stub.ack = {"ok": True, "threads": [{"thread_id": "abcd", "incoming": True, "state": "open", "held": "message"}]}
     text = call(server, "list_requests")["content"][0]["text"]
-    assert text == "1 message from teammates awaits your user's approval; ask your user to review them (hivelane requests)."
+    assert (
+        text
+        == "1 message from teammates awaits your user's approval; ask your user to review them (hivelane requests)."
+    )

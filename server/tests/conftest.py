@@ -24,19 +24,13 @@ TEST_BROADCAST_FLUSH_SECONDS = 0.02
 
 
 @pytest.fixture(autouse=True)
-def _fast_feed_debounce(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _fast_feed_debounce(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     if request.node.get_closest_marker("real_feed_debounce") is None:
-        monkeypatch.setattr(
-            delivery, "BROADCAST_FLUSH_SECONDS", TEST_BROADCAST_FLUSH_SECONDS
-        )
+        monkeypatch.setattr(delivery, "BROADCAST_FLUSH_SECONDS", TEST_BROADCAST_FLUSH_SECONDS)
 
 
 @pytest.fixture(autouse=True)
-def _code_only_rooms_unless_marked(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _code_only_rooms_unless_marked(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     """Most of the suite exercises what a room does once people are in, and
     joins with the room code alone. A relay's default (HIVELANE_INVITE_LINKS
     on) holds such joins for an owner's approval, so the suite creates rooms

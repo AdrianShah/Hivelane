@@ -280,11 +280,9 @@ def prove_daemon(port: int, token: Optional[str], deadline: float, timeout: floa
     daemon from before the proof existed) gets nothing: the hook fails open
     with OFFLINE_UNVERIFIED instead of sending the token, prompt and file."""
     nonce = os.urandom(16).hex()
-    request = (
-        f"GET /health?nonce={nonce} HTTP/1.1\r\n"
-        f"Host: {LOOPBACK}:{port}\r\n"
-        f"Connection: close\r\n\r\n"
-    ).encode("ascii")
+    request = (f"GET /health?nonce={nonce} HTTP/1.1\r\nHost: {LOOPBACK}:{port}\r\nConnection: close\r\n\r\n").encode(
+        "ascii"
+    )
     try:
         reply = _parse_response(_exchange(port, request, deadline, timeout))
     except BadResponse as exc:
@@ -806,4 +804,3 @@ def run_agent(agent_id: str, port: int, hold: float = 0.0) -> int:
                     sys.stdout.write(text)
             except BaseException:  # noqa: BLE001
                 pass
-

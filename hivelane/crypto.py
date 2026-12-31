@@ -98,8 +98,7 @@ def _aesgcm(key: bytes) -> Any:
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     except ImportError:
         raise E2EUnavailable(
-            "this room is end-to-end encrypted, which needs the `cryptography` package: "
-            + INSTALL_HINT
+            "this room is end-to-end encrypted, which needs the `cryptography` package: " + INSTALL_HINT
         ) from None
     return AESGCM(key)
 
@@ -209,11 +208,7 @@ def passphrase_problem(passphrase: str) -> Optional[str]:
 
 
 def is_hashed(value: str) -> bool:
-    return (
-        isinstance(value, str)
-        and len(value) == len(HASH_PREFIX) + HASH_HEX_CHARS
-        and value.startswith(HASH_PREFIX)
-    )
+    return isinstance(value, str) and len(value) == len(HASH_PREFIX) + HASH_HEX_CHARS and value.startswith(HASH_PREFIX)
 
 
 PAD_MIN = 256
@@ -304,10 +299,8 @@ class RoomKey:
             raise DecryptError("not a blob")
         blob = blob.strip()
         if not blob.startswith(BLOB_PREFIX):
-            raise DecryptError(
-                "made with an older room key version (every member must run a current hivelane)"
-            )
-        body = blob[len(BLOB_PREFIX):]
+            raise DecryptError("made with an older room key version (every member must run a current hivelane)")
+        body = blob[len(BLOB_PREFIX) :]
         try:
             raw = b64url_decode(body)
         except (ValueError, TypeError) as exc:
@@ -357,9 +350,7 @@ def _salt(prefix: str, room: str) -> bytes:
 def stretch(passphrase: str, room: str) -> bytes:
     """The PBKDF2 step (exposed for the test vectors)."""
     pw = _utf8(normalize_passphrase(passphrase))
-    return hashlib.pbkdf2_hmac(
-        "sha256", pw, _salt(SALT_PREFIX, normalize_room(room)), PBKDF2_ITERATIONS, KEY_BYTES
-    )
+    return hashlib.pbkdf2_hmac("sha256", pw, _salt(SALT_PREFIX, normalize_room(room)), PBKDF2_ITERATIONS, KEY_BYTES)
 
 
 @lru_cache(maxsize=64)

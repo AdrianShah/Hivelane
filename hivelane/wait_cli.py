@@ -76,6 +76,12 @@ def register(sub: Any, port_help: str) -> None:
         "directory, or relative to the repo root.",
     )
     wait.add_argument("file", metavar="FILE", help="the file to wait for, e.g. server/room.py")
-    wait.add_argument("--timeout", type=float, default=WAIT_TIMEOUT, metavar="S", help=f"give up after S seconds (default {WAIT_TIMEOUT:g})")
+    wait.add_argument(
+        "--timeout",
+        type=float,
+        default=WAIT_TIMEOUT,
+        metavar="S",
+        help=f"give up after S seconds (default {WAIT_TIMEOUT:g})",
+    )
     wait.add_argument("--port", type=int, default=None, help=port_help)
     wait.set_defaults(func=cmd_wait)

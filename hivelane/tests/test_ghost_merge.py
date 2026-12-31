@@ -105,7 +105,9 @@ def test_a_chain_of_diffs_applies_in_order_and_finds_moved_hunks() -> None:
 
 def test_cut_or_mismatched_diffs_do_not_apply() -> None:
     diff = unified_diff("a", APP, APP.replace("line 9\n", "nine\n"))
-    assert gm.parse_hunks(diff[: len(diff) // 2 + 30]) is None or gm.apply_diffs(APP, [diff[: len(diff) // 2 + 30]]) != APP
+    assert (
+        gm.parse_hunks(diff[: len(diff) // 2 + 30]) is None or gm.apply_diffs(APP, [diff[: len(diff) // 2 + 30]]) != APP
+    )
     assert gm.parse_hunks("") is None
     assert gm.apply_diffs("something else\n", [diff]) is None
 
@@ -115,9 +117,17 @@ def test_cut_or_mismatched_diffs_do_not_apply() -> None:
 
 def test_settings_are_off_by_default_and_validated(tmp_path: Path) -> None:
     assert gm.load_settings(tmp_path) == (gm.GhostSettings(), None)
-    settings = gm.parse_settings({"enabled": True, "check": "mypy 'src dir'", "timeout_seconds": 5, "link": ["node_modules/"]})
+    settings = gm.parse_settings(
+        {"enabled": True, "check": "mypy 'src dir'", "timeout_seconds": 5, "link": ["node_modules/"]}
+    )
     assert settings.check == ("mypy", "src dir") and settings.link == ("node_modules",)
-    for bad in ({"enabled": "yes"}, {"timeout_seconds": 0}, {"timeout_seconds": 10_000}, {"link": ["../x"]}, {"check": 3}):
+    for bad in (
+        {"enabled": "yes"},
+        {"timeout_seconds": 0},
+        {"timeout_seconds": 10_000},
+        {"link": ["../x"]},
+        {"check": 3},
+    ):
         with pytest.raises(ConfigFileError):
             gm.parse_settings(bad)
     (tmp_path / ".hivelane.toml").write_text("[ghost_merge]\nmax_files = -1\n")
@@ -357,7 +367,11 @@ def test_run_check_strips_secrets_from_the_environment(tmp_path: Path, monkeypat
     monkeypatch.setenv("HIVELANE_ROOM_KEY_TEAM", "s3cret")
     monkeypatch.setenv("PLAIN_SETTING", "fine")
     result = gm.run_check(
-        (sys.executable, "-c", "import os; print(os.environ.get('HIVELANE_ROOM_KEY_TEAM'), os.environ.get('PLAIN_SETTING'))"),
+        (
+            sys.executable,
+            "-c",
+            "import os; print(os.environ.get('HIVELANE_ROOM_KEY_TEAM'), os.environ.get('PLAIN_SETTING'))",
+        ),
         tmp_path,
         30,
     )
@@ -392,8 +406,12 @@ def test_daemon_records_peer_activity_and_notes_the_next_edit_check(repo: tuple[
         assert await daemon.ghost_merge_round(force=True) == 1
         ack = await daemon.handle_event(
             NormalizedEvent(
-                agent="claude-code", kind="pre_edit", session_id="s", cwd=str(clone),
-                file_path=str(clone / "app.txt"), old_content=APP,
+                agent="claude-code",
+                kind="pre_edit",
+                session_id="s",
+                cwd=str(clone),
+                file_path=str(clone / "app.txt"),
+                old_content=APP,
             )
         )
         status = daemon.status()["repos"][0]
@@ -431,10 +449,23 @@ def test_e2e_activity_opens_with_the_real_branch_and_commit() -> None:
     conn = RoomConnection("TEAM42", "adrian", e2e_key=key)
     blob = key.seal(
         "activity",
-        {"v": 1, "prompt": None, "branch": "ada/x", "base_commit": "abc1234", "changes": [{"file_path": "a.py", "diff": "d", "symbols": []}]},
+        {
+            "v": 1,
+            "prompt": None,
+            "branch": "ada/x",
+            "base_commit": "abc1234",
+            "changes": [{"file_path": "a.py", "diff": "d", "symbols": []}],
+        },
     )
     opened = conn.cipher.open_feed_event(
-        {"type": "activity_update", "user_id": "ada", "branch": key.hash("ada/x"), "base_commit": key.hash("abc1234"), "changes": [], "e2e": blob}
+        {
+            "type": "activity_update",
+            "user_id": "ada",
+            "branch": key.hash("ada/x"),
+            "base_commit": key.hash("abc1234"),
+            "changes": [],
+            "e2e": blob,
+        }
     )
     assert opened["branch"] == "ada/x" and opened["base_commit"] == "abc1234"
     assert opened["changes"][0]["file_path"] == "a.py"
