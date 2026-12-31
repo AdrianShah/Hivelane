@@ -1,87 +1,58 @@
-import { explorationTotals } from './dashboard/exploration';
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import E2EBanner from './components/E2EBanner';
 import FilterBar from './components/FilterBar';
 import HeatMapView from './components/HeatMapView';
-import JoinRequestsBanner from './components/JoinRequestsBanner';
-import Lane from './components/Lane';
 import MobileNav from './components/MobileNav';
 import NotificationsSettings from './components/NotificationsSettings';
 import { ShareCardDialog } from './components/PreventedCounter';
 import ReplayView from './components/ReplayView';
 import ShortcutHelp from './components/ShortcutHelp';
 import Sidebar, { type AppView } from './components/Sidebar';
-import TasksView, { type NewTask } from './components/TasksView';
+import TasksView from './components/TasksView';
 import TimelineView from './components/TimelineView';
 import { copyText as copyToClipboard } from './clipboard';
-import { isCommandMenuKey } from './dashboard/commands';
-import { fileMatches, isFiltering, matchesLane } from './dashboard/filters';
-import { deriveLane } from './dashboard/laneFacts';
-import { conflictKey, pendingFiles, pendingTruncated } from './dashboard/laneReducer';
-import { laneState } from './dashboard/laneState';
-import { personColor } from './dashboard/people';
-import { lastDecisionFor } from './dashboard/sessionLog';
-import { areasIgnored, claimedBy, laneProgress, taskRefusal } from './dashboard/taskReducer';
 import { createAccessState, reduceAccess } from './dashboard/accessReducer';
-import { createRoomState, reduceRoom } from './dashboard/roomReducer';
 import { readClock } from './dashboard/clock';
-import { mainNames } from './dashboard/identity';
+import { explorationTotals } from './dashboard/exploration';
+import { isFiltering } from './dashboard/filters';
+import { conflictKey } from './dashboard/laneReducer';
+import { sumLedgers } from './dashboard/ledger';
 import type { RelayConnection } from './dashboard/relayConnection';
 import { RelayPaths } from './dashboard/relayPaths';
-import { TaskReplies, addTaskRequest, cancelTaskRequest } from './dashboard/taskRequests';
+import { createRoomState, reduceRoom } from './dashboard/roomReducer';
 import { useAwayRecap } from './dashboard/useAwayRecap';
-import { useHotspots } from './dashboard/useHotspots';
-import { useRelayConnection } from './dashboard/useRelayConnection';
-import { useMyName } from './dashboard/useMyName';
+import { useCommandMenu } from './dashboard/useCommandMenu';
 import { useDashboardState, viewFromParam } from './dashboard/useDashboardState';
+import { useHotspots } from './dashboard/useHotspots';
+import { useLaneViews } from './dashboard/useLaneViews';
+import { useMyName } from './dashboard/useMyName';
+import { usePlanControl } from './dashboard/usePlanControl';
+import { useRelayConnection } from './dashboard/useRelayConnection';
+import { useRoomCommands } from './dashboard/useRoomCommands';
+import { useRoundTrip } from './dashboard/useRoundTrip';
+import { useTaskRequests } from './dashboard/useTaskRequests';
 import { useThemePref } from './dashboard/useTheme';
 import { readViewParam } from './dashboard/useUrlState';
-import { usePlanControl } from './dashboard/usePlanControl';
-import type { Vote } from './detection';
 import { forgetRoomKey, rememberRoomKey, takeRoomKey } from './e2e';
-import { normalizeRoomCode, relayHttpOrigin, roomLink, roomPath, roomWsUrl, shareLink } from './relayUrl';
+import { normalizeRoomCode, roomLink, roomPath, roomWsUrl, shareLink } from './relayUrl';
 import { createRoom, ownerToken, takeInviteSecret } from './roomAccess';
-import { sumLedgers } from './dashboard/ledger';
 import { serverNowSeconds } from './serverClock';
-import { dashboardTag, dashboardTaskKey } from './taskKey';
-import type {
-  DecisionFeedback,
-  HoldRelease,
-  InviteRotate,
-  JoinDecision,
-  MemberRevoke,
-  Nudge,
-  QueueOrder,
-  RoomPolicy,
-  Task,
-  TaskReply,
-  TaskRequest,
-} from './types';
 import DashboardView from './v3/DashboardView';
 import Header from './v3/Header';
-import {
-  CONN_LABEL,
-  type HeldEdit,
-  type LaneView,
-  type V3Actions,
-  type V3Model,
-} from './v3/model';
+import InviteView from './v3/InviteView';
+import LanesView from './v3/LanesView';
+import { CONN_LABEL, type V3Actions, type V3Model } from './v3/model';
 import { buildCommands } from './v3/menuCommands';
 import { CommandMenu, InviteContent, InviteSheet, Toasts } from './v3/Overlays';
-import { PlanControls, PlanStrip } from './v3/PlanControls';
-import { useToasts } from './v3/useToasts';
+import { PlanControls } from './v3/PlanControls';
 import PlanView from './v3/PlanView';
-import SetupGuide from './v3/SetupGuide';
-import { AnalyticsView, ConflictsView, HistoryView, PageHead, SettingsView } from './v3/Views';
+import RoomBanners from './v3/RoomBanners';
+import { useToasts } from './v3/useToasts';
+import { AnalyticsView, ConflictsView, HistoryView, SettingsView } from './v3/Views';
 
 const CONFLICT_PRUNE_INTERVAL_MS = 5_000;
 /** How often derived "x ago" labels and lane statuses refresh with no traffic. */
 const CLOCK_TICK_MS = 5_000;
-/** Relay round trip (GET /readyz) for the Relay number and the sidebar footer. */
-const RTT_INTERVAL_MS = 15_000;
-const RTT_SAMPLES = 24;
-const DEFAULT_PING = 'Check the Hivelane dashboard: a teammate needs a word about your edit.';
 
 export default function App() {
   const navigate = useNavigate();
@@ -91,7 +62,7 @@ export default function App() {
 
   // What the relay says the room contains (dashboard/roomReducer.ts).
   const [room, updateRoom] = useReducer(reduceRoom, undefined, createRoomState);
-  const { users, conflicts, tasks, brief, roomSettings, feedback, myVotes } = room;
+  const { users, conflicts, tasks, brief, roomSettings, requireApproval, feedback, myVotes } = room;
   // Refreshes time-derived labels when no frames arrive. Deliberately coarse:
   // a 1 s tick here re-rendered the whole dashboard every second.
   const [, setClockMs] = useState(() => Date.now());
@@ -114,35 +85,17 @@ export default function App() {
   // Whether the relay let this dashboard in, and as what (dashboard/accessReducer.ts).
   // The first render takes the share link's #invite= secret from the address
   // bar (and strips it), so the first join already carries it.
-  const [{ status, isOwner, tabInvite, access, accessNotice, joinRequests, e2eState }, updateAccess] = useReducer(
-    reduceAccess,
-    roomId,
-    (id) => createAccessState({ isOwner: ownerToken(id) != null, tabInvite: takeInviteSecret(id) }),
+  const [admission, updateAccess] = useReducer(reduceAccess, roomId, (id) =>
+    createAccessState({ isOwner: ownerToken(id) != null, tabInvite: takeInviteSecret(id) }),
   );
+  const { status, isOwner, access, accessNotice, joinRequests } = admission;
   // Bumped by "Ask again" to reconnect after a refusal.
   const [joinAttempt, setJoinAttempt] = useState(0);
-  // v3: relay round trip, overlays.
-  const [rttMs, setRttMs] = useState<number | null>(null);
-  const [rttHistory, setRttHistory] = useState<number[]>([]);
-  const [commandOpen, setCommandOpen] = useState(false);
+  const { rttMs, rttHistory } = useRoundTrip(wsUrl);
+  const [commandOpen, setCommandOpen] = useCommandMenu();
   const [inviteOpen, setInviteOpen] = useState(false);
-  // How the relay names the files shown here, and the tasks this dashboard
-  // adds: task_reply waiters and this browser's tag.
+  // How the relay names the files shown here.
   const [paths] = useState(() => new RelayPaths());
-  const [taskReplies] = useState(() => new TaskReplies());
-  const onTaskReply = useCallback((reply: TaskReply) => taskReplies.answer(reply), [taskReplies]);
-  const [myTaskTag, setMyTaskTag] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    dashboardTag(dashboardTaskKey())
-      .then((tag) => {
-        if (live) setMyTaskTag(tag);
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, []);
   const [, setThemePref] = useThemePref();
   // Session log, URL filters, prevented-collision stats, overlays, shortcuts.
   const nowSeconds = serverNowSeconds();
@@ -160,20 +113,9 @@ export default function App() {
   const { recap, pickRecap, dismissRecap } = useAwayRecap({ roomId, ...historyAccess });
   const { hotspots, pickHotspots } = useHotspots({ ...historyAccess, log: dash.log, recapHistory: recap.history });
 
-  const liveSocket = (): WebSocket | null => {
+  const openSocket = (): WebSocket | null => {
     const ws = wsRef.current;
-    if (!ws || ws.readyState !== WebSocket.OPEN) {
-      showToast('Not connected, try again');
-      return null;
-    }
-    return ws;
-  };
-
-  const sendAccessFrame = (frame: JoinDecision | RoomPolicy | InviteRotate | MemberRevoke): boolean => {
-    const ws = liveSocket();
-    if (!ws) return false;
-    ws.send(JSON.stringify(frame));
-    return true;
+    return ws && ws.readyState === WebSocket.OPEN ? ws : null;
   };
 
   // Pause (anyone here), start and resume (owners) for the team's plan.
@@ -182,142 +124,31 @@ export default function App() {
     isOwner,
     connected: status === 'connected',
     send: (frame) => {
-      const ws = wsRef.current;
-      if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+      const ws = openSocket();
+      if (!ws) return false;
       ws.send(JSON.stringify(frame));
       return true;
     },
   });
 
-  /** Owner resolve actions (hold_release, queue_order, nudge). */
-  const sendOwnerFrame = (frame: HoldRelease | QueueOrder | Nudge, done: string): boolean => {
-    if (!isOwner) {
-      showToast('Only the room owner can do that');
-      return false;
-    }
-    if (status !== 'connected') {
-      showToast('Not connected, try again');
-      return false;
-    }
-    const ws = liveSocket();
-    if (!ws) return false;
-    ws.send(JSON.stringify(frame));
-    showToast(done);
-    return true;
-  };
-
-  const decideJoin = (requestId: string, approve: boolean) => {
-    if (!sendAccessFrame({ type: 'join_decision', request_id: requestId, approve })) return;
-    // The relay confirms with join_resolved; drop it here at once anyway.
-    updateAccess({ type: 'join_resolved', requestId });
-  };
-
-  const setApprovalPolicy = (value: boolean) => {
-    if (sendAccessFrame({ type: 'room_policy', require_approval: value })) {
-      showToast(
-        value
-          ? 'Joining now needs your approval, invite link or not'
-          : access?.invite_required
-            ? 'People with the invite link come straight in again'
-            : 'Anyone with the code can join',
-      );
-    }
-  };
-
-  /** Send one task frame and wait for its task_reply (null: none came). */
-  const sendTaskFrame = (frame: TaskRequest): Promise<TaskReply | null> => {
-    const ws = liveSocket();
-    if (!ws || status !== 'connected') return Promise.resolve(null);
-    const reply = taskReplies.wait(frame.request_id);
-    ws.send(JSON.stringify(frame));
-    return reply;
-  };
-
-  // Why the Add task form is off, if it is.
-  const addTaskBlocked =
-    status !== 'connected'
-      ? 'Connect to the room to add tasks.'
-      : roomSettings?.e2e && !e2eKey
-        ? 'This room is end-to-end encrypted: open it with the room key to add tasks.'
-        : null;
-
-  const addTask = async (task: NewTask): Promise<boolean> => {
-    const repoIds = [...paths.repoIds(), ...Object.values(tasks).map((t) => t.repo_id ?? '')];
-    const frame = addTaskRequest(task, repoIds, dashboardTaskKey());
-    if (roomSettings?.e2e) {
-      const decoder = connectionRef.current?.decoder;
-      if (!decoder?.hasKey) {
-        showToast('Open the room with its key to add tasks');
-        return false;
-      }
-      try {
-        const sealed = await decoder.sealTask(task);
-        Object.assign(frame, { title: '', body: '', files: sealed.files, e2e: sealed.e2e });
-        if (sealed.areas.length) frame.areas = sealed.areas;
-      } catch {
-        showToast('Could not encrypt the task');
-        return false;
-      }
-    }
-    const reply = await sendTaskFrame(frame);
-    if (!reply) {
-      showToast('No answer from the relay, task not added');
-      return false;
-    }
-    if (!reply.ok) {
-      showToast(taskRefusal(reply.reason));
-      return false;
-    }
-    if (reply.task?.dashboard_tag) setMyTaskTag(reply.task.dashboard_tag);
-    const added = `Added ${reply.task?.task_id ?? 'the task'}`;
-    // Nobody should believe a directory is reserved when it is not.
-    const ignored = areasIgnored(task.areas, reply.task);
-    showToast(ignored ? `${added}, but this relay does not support areas, so none are reserved` : added);
-    return true;
-  };
-
-  const cancelTask = async (taskId: string) => {
-    const reply = await sendTaskFrame(cancelTaskRequest(taskId, dashboardTaskKey()));
-    if (!reply) showToast('No answer from the relay');
-    else showToast(reply.ok ? `Cancelled ${taskId}` : taskRefusal(reply.reason));
-  };
-
-  const rotateInvite = () => {
-    if (sendAccessFrame({ type: 'invite_rotate' })) {
-      showToast('New invite link made; links sent before now only ask to join');
-    }
-  };
-
-  const revokeMember = (memberId: string) => {
-    if (sendAccessFrame({ type: 'member_revoke', member_id: memberId })) {
-      showToast('Removed: they need a fresh link or your approval to come back');
-    }
-  };
+  const commands = useRoomCommands({ admission, room, paths, openSocket, updateRoom, updateAccess, showToast });
+  const { sendVote } = commands;
+  const taskRequests = useTaskRequests({
+    connected: status === 'connected',
+    e2e: roomSettings?.e2e ?? false,
+    hasKey: !!e2eKey,
+    tasks,
+    paths,
+    openSocket,
+    decoder: () => connectionRef.current?.decoder,
+    showToast,
+  });
 
   // The link to send teammates: with the room's invite secret (owners get
   // it from the relay; a tab opened from a share link holds it too) whoever
   // opens it comes straight in. Without one, the room link only asks.
-  const inviteForLink = access?.invite_secret ?? tabInvite;
+  const inviteForLink = access?.invite_secret ?? admission.tabInvite;
   const shareUrl = inviteForLink ? shareLink(roomId, { invite: inviteForLink }) : roomLink(roomId);
-
-  const sendVoteNow = (decisionId: string, vote: Vote) => {
-    if (myVotes[decisionId]) return;
-    const ws = wsRef.current;
-    if (!ws || ws.readyState !== WebSocket.OPEN || status !== 'connected') {
-      // While a dashboard awaits approval the relay drops its frames: say so.
-      showToast(status === 'pending' ? 'Waiting for approval, vote not sent' : 'Not connected, vote not sent');
-      return;
-    }
-    const frame: DecisionFeedback = { type: 'decision_feedback', decision_id: decisionId, useful: vote === 'useful' };
-    ws.send(JSON.stringify(frame));
-    updateRoom({ type: 'vote', decisionId, vote });
-  };
-  // A stable identity for memoized lanes and timeline rows; calls the latest closure.
-  const sendVoteRef = useRef(sendVoteNow);
-  useEffect(() => {
-    sendVoteRef.current = sendVoteNow;
-  });
-  const sendVote = useCallback((decisionId: string, vote: Vote) => sendVoteRef.current(decisionId, vote), []);
 
   const highlightTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(highlightTimer.current), []);
@@ -336,13 +167,6 @@ export default function App() {
     const fromUrl = viewFromParam(dash.viewParam) as AppView | null;
     if (fromUrl) setView(fromUrl);
   }
-
-  const displayUserIds = useMemo(() => Object.keys(users), [users]);
-  // Offline lanes stay on the board but are not "agents" in any count.
-  const onlineUserIds = useMemo(
-    () => displayUserIds.filter((id) => users[id].offlineSince == null),
-    [displayUserIds, users],
-  );
 
   useEffect(() => {
     // /r/abcd-2345 and friends settle on one canonical link, so the address
@@ -363,42 +187,6 @@ export default function App() {
     return () => clearInterval(id);
   }, []);
 
-  // Relay round trip: time GET /readyz (cheap, unauthenticated, no room code).
-  useEffect(() => {
-    let cancelled = false;
-    const sample = async () => {
-      const started = performance.now();
-      try {
-        const response = await fetch(`${relayHttpOrigin()}/readyz`, { cache: 'no-store' });
-        if (!response.ok) throw new Error(String(response.status));
-        await response.text();
-        if (cancelled) return;
-        const ms = performance.now() - started;
-        setRttMs(ms);
-        setRttHistory((prev) => [...prev, ms].slice(-RTT_SAMPLES));
-      } catch {
-        if (!cancelled) setRttMs(null);
-      }
-    };
-    void sample();
-    const id = window.setInterval(() => void sample(), RTT_INTERVAL_MS);
-    return () => {
-      cancelled = true;
-      window.clearInterval(id);
-    };
-  }, [wsUrl]);
-
-  // ⌘K / Ctrl+K opens the command menu from anywhere.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (!isCommandMenuKey(event)) return;
-      event.preventDefault();
-      setCommandOpen((open) => !open);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-
   useRelayConnection({
     connectionRef,
     joinAttempt,
@@ -411,7 +199,7 @@ export default function App() {
     updateAccess,
     recordFeedEvent: dash.recordEvent,
     onPlanReply,
-    onTaskReply,
+    onTaskReply: taskRequests.onReply,
     showToast,
   });
 
@@ -443,107 +231,10 @@ export default function App() {
     highlightTimer.current = window.setTimeout(() => setHighlightFile(null), 8000);
   };
 
-  const conflictedUsers = useMemo(() => {
-    const ids = new Set<string>();
-    for (const c of conflicts) for (const u of c.users) ids.add(u);
-    return ids;
-  }, [conflicts]);
-
-  const totalDiffs = useMemo(() => Object.values(users).reduce((sum, u) => sum + u.changes.length, 0), [users]);
-
-  // Per-lane status and history from the session log, then filters (shared
-  // with the timeline and heat map, kept in the URL). Recomputed when the log,
-  // the lanes or the coarse clock move. laneNow stands for "now".
+  // laneNow stands for "now" in what is derived per lane.
   const laneNow = Math.floor(nowSeconds / (CLOCK_TICK_MS / 1000)) * (CLOCK_TICK_MS / 1000);
-  // Tasks each member holds, for the claimed-task line on its lane card.
-  const tasksByClaimer = useMemo(() => {
-    const out: Record<string, Task[]> = {};
-    for (const task of Object.values(tasks)) {
-      if (task.status === 'claimed' && task.claimer && !out[task.claimer]) {
-        out[task.claimer] = claimedBy(tasks, task.claimer);
-      }
-    }
-    return out;
-  }, [tasks]);
-  // Who a dashboard's task can be suggested for: each person's main name
-  // (agent lanes are "<person>-<agent>").
-  const taskPeople = useMemo(() => mainNames(Object.keys(users)), [users]);
-  const laneDerived = useMemo(
-    () => Object.fromEntries(displayUserIds.map((id) => [id, deriveLane(dash.log, id, users[id], laneNow)])),
-    [dash.log, users, displayUserIds, laneNow],
-  );
-  const visibleLaneIds = useMemo(
-    () => displayUserIds.filter((id) => matchesLane(laneDerived[id].facts, dash.filters)),
-    [displayUserIds, laneDerived, dash.filters],
-  );
-  const fileFilterText = dash.filters.file;
-  const laneFileFilter = useMemo(
-    () => (fileFilterText.trim() ? (path: string) => fileMatches(fileFilterText, path) : undefined),
-    [fileFilterText],
-  );
-
-  // v3 lane views and the edits Hivelane is holding.
-  const { lanes, held } = useMemo(() => {
-    const touchTimes = new Map<string, number[]>();
-    const lastFile = new Map<string, string>();
-    for (const touch of dash.log.touches) {
-      const list = touchTimes.get(touch.user_id) ?? [];
-      list.push(touch.timestamp);
-      touchTimes.set(touch.user_id, list);
-      lastFile.set(touch.user_id, touch.file_path);
-    }
-    const heldOut: HeldEdit[] = [];
-    const out: LaneView[] = displayUserIds.map((id) => {
-      const entry = users[id];
-      const derived = laneDerived[id];
-      const decision = lastDecisionFor(dash.log, id) ?? entry.decisions[0] ?? null;
-      const state = laneState({
-        status: derived.status,
-        lastDecision: decision,
-        releasedAt: room.releasedAt[id] ?? null,
-        queuedAt: room.queuedAt[id] ?? null,
-        inConflict: conflictedUsers.has(id),
-        nowSeconds: laneNow,
-      });
-      if ((state === 'blocked' || state === 'waiting') && decision?.decision === 'block' && decision.decision_id) {
-        heldOut.push({
-          decision_id: decision.decision_id,
-          user_id: id,
-          file_path: decision.file_path,
-          others: decision.others,
-          timestamp: decision.timestamp,
-          queue_position: decision.queue_position ?? 0,
-          reason: decision.reason,
-        });
-      }
-      return {
-        id,
-        agent: entry.agent,
-        state,
-        color: personColor(id),
-        intent: entry.intent,
-        caption: entry.caption,
-        prompt: entry.prompt,
-        changes: entry.changes,
-        decisions: entry.decisions,
-        plan: entry.plan,
-        pendingFiles: pendingFiles(entry),
-        pendingTruncated: pendingTruncated(entry),
-        branch: entry.branch,
-        parent: entry.parent,
-        subagentType: entry.subagentType,
-        worktree: entry.worktree,
-        offlineSince: entry.offlineSince,
-        derived,
-        editTimes: touchTimes.get(id) ?? [],
-        currentFile: lastFile.get(id) ?? entry.changes[0]?.file_path ?? null,
-        inConflict: conflictedUsers.has(id),
-        claimedTasks: tasksByClaimer[id] ?? [],
-        planProgress: laneProgress(tasks, id),
-      };
-    });
-    return { lanes: out, held: heldOut.sort((a, b) => b.timestamp - a.timestamp) };
-  }, [dash.log, displayUserIds, users, laneDerived, room.releasedAt, room.queuedAt, conflictedUsers, laneNow, tasksByClaimer, tasks]);
+  const views = useLaneViews({ room, log: dash.log, filters: dash.filters, laneNow });
+  const { lanes, held } = views;
 
   const actions: V3Actions = {
     navigate: navigateTo,
@@ -558,28 +249,9 @@ export default function App() {
     openCommand: () => setCommandOpen(true),
     openShortcuts: () => dash.setHelpOpen(true),
     openShare: () => dash.setShareOpen(true),
-    releaseHold: (h) => {
-      const sent = sendOwnerFrame(
-        { type: 'hold_release', decision_id: h.decision_id },
-        `Released ${h.user_id}'s hold on ${h.file_path}`,
-      );
-      if (sent) updateRoom({ type: 'released', userId: h.user_id, clock: readClock() });
-      return sent;
-    },
-    goFirst: (filePath, userId) => {
-      const relayPath = paths.relayPath(filePath);
-      return sendOwnerFrame(
-        { type: 'queue_order', file_path: relayPath, repo_id: paths.repoOf(relayPath), first_user_id: userId },
-        `${userId} goes first on ${filePath}`,
-      );
-    },
-    // Ping text is not end-to-end encrypted, so an e2e room sends none (it
-    // can name a file); the agent's daemon words the notice itself.
-    ping: (userId, text) =>
-      sendOwnerFrame(
-        { type: 'nudge', to_user_id: userId, text: roomSettings?.e2e ? '' : (text ?? DEFAULT_PING) },
-        `Pinged ${userId}`,
-      ),
+    releaseHold: commands.releaseHold,
+    goFirst: commands.goFirst,
+    ping: commands.ping,
     dismissConflict: (alert) => {
       updateRoom({ type: 'dismiss_conflict', key: conflictKey(alert) });
       showToast('Alert hidden on this dashboard');
@@ -605,12 +277,12 @@ export default function App() {
     isOwner,
     me,
     settings: roomSettings,
-    requireApproval: room.requireApproval,
+    requireApproval,
     shareUrl,
     access,
     accessNotice,
     lanes,
-    onlineIds: onlineUserIds,
+    onlineIds: views.onlineUserIds,
     conflicts,
     conflictHistory: room.conflictHistory,
     held,
@@ -623,7 +295,7 @@ export default function App() {
     feedback,
     votes: myVotes,
     activity: room.activity,
-    totalDiffs,
+    totalDiffs: views.totalDiffs,
     nowSeconds,
     laneNow,
     tasks,
@@ -655,136 +327,21 @@ export default function App() {
       searchRef={dash.searchRef}
       resultLabel={
         view === 'agents' && isFiltering(dash.filters)
-          ? `${visibleLaneIds.length} of ${displayUserIds.length} lanes match`
+          ? `${views.visibleLaneIds.length} of ${views.displayUserIds.length} lanes match`
           : undefined
       }
     />
   );
 
-  const banners = (
-    <>
-      {roomSettings?.e2e || e2eState !== 'off' ? (
-        <E2EBanner
-          state={e2eState}
-          hasKey={e2eKey != null}
-          onKey={(key) => {
-            rememberRoomKey(roomId, key);
-            setE2EKey(key);
-          }}
-          onForget={() => {
-            forgetRoomKey(roomId);
-            setE2EKey(null);
-          }}
-        />
-      ) : null}
-      {isOwner ? <JoinRequestsBanner requests={joinRequests} onDecide={decideJoin} /> : null}
-      {status === 'pending' || status === 'refused' || status === 'room_missing' ? (
-        <section className="v3-section" role="status" aria-live="polite" style={{ borderBottom: '1px solid var(--v3-hairline)' }}>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="m-0 text-[13.5px] flex items-center gap-2.5">
-              <span className={`v3-dot ${status === 'pending' ? 'is-wait is-pulse' : 'is-block'}`} aria-hidden="true" />
-              {status === 'pending'
-                ? (accessNotice ?? "This room requires an owner's approval. Waiting for an owner to let this dashboard in…")
-                : status === 'refused'
-                  ? `This dashboard was not let into room ${roomId}: ${accessNotice ?? 'an owner did not approve it'}.`
-                  : `Room ${roomId} is gone on the relay (expired or redeployed). Create a new room, then run hivelane up --room <new code> in each repo.`}
-            </p>
-            {status === 'refused' ? (
-              <button type="button" className="v3-btn v3-btn--primary v3-btn--sm" onClick={actions.retryJoin}>
-                Ask again
-              </button>
-            ) : status === 'room_missing' ? (
-              <button type="button" className="v3-btn v3-btn--primary v3-btn--sm" onClick={actions.newRoom} disabled={creatingRoom}>
-                {creatingRoom ? 'Creating…' : 'New room'}
-              </button>
-            ) : null}
-          </div>
-        </section>
-      ) : null}
-      <PlanStrip control={plan} view={view} />
-    </>
-  );
-
-  const feedView = (
-    <div className="v3-grid v3-grid--single">
-      <div className="v3-main">
-        <PageHead
-          title={
-            lanes.length
-              ? `${onlineUserIds.length} of ${lanes.length} ${lanes.length === 1 ? 'lane' : 'lanes'} live.`
-              : 'No lanes yet.'
-          }
-          sub="One lane per agent: status, current intent, plan checklist and latest diffs, live."
-        />
-        {lanes.length ? (
-          <section className="v3-section">
-            {filterBar}
-            {visibleLaneIds.length === 0 ? (
-              <div className="v3-empty">
-                <p className="v3-title">No lanes match these filters</p>
-                <p className="v3-label">Clear a filter or widen the search to see everyone again.</p>
-              </div>
-            ) : (
-              <div className="lane-grid">
-                {visibleLaneIds.map((id, index) => (
-                  <Lane
-                    key={id}
-                    userId={id}
-                    state={users[id]}
-                    inConflict={conflictedUsers.has(id)}
-                    highlightFile={highlightFile}
-                    index={index}
-                    offlineSince={users[id].offlineSince}
-                    plan={users[id].plan}
-                    branch={users[id].branch}
-                    feedback={feedback}
-                    votes={myVotes}
-                    onVote={sendVote}
-                    status={laneDerived[id].status}
-                    recentEdits={laneDerived[id].recentEdits}
-                    editedPlanFiles={laneDerived[id].editedPlanFiles}
-                    lastActivity={laneDerived[id].lastActivity}
-                    nowSeconds={laneNow}
-                    fileFilter={laneFileFilter}
-                    claimedTasks={tasksByClaimer[id]}
-                  />
-                ))}
-              </div>
-            )}
-          </section>
-        ) : (
-          <SetupGuide
-            roomId={roomId}
-            connected={status === 'connected'}
-            anyAgent={false}
-            e2e={roomSettings?.e2e ?? false}
-            actions={actions}
-            shareUrl={shareUrl}
-          />
-        )}
-      </div>
-    </div>
-  );
-
-  const invitePage = (
-    <div className="v3-grid v3-grid--single">
-      <div className="v3-main">
-        <PageHead
-          title="Bring your team into this room."
-          sub="Each teammate joins once from their repo; their agent then shows up as a lane."
-        />
-        <section className="v3-section" style={{ maxWidth: 720 }}>
-          <InviteContent
-            roomId={roomId}
-            settings={roomSettings}
-            requireApproval={room.requireApproval}
-            shareUrl={shareUrl}
-            hasInvite={inviteForLink != null}
-            onCopy={copyText}
-          />
-        </section>
-      </div>
-    </div>
+  const inviteContent = (
+    <InviteContent
+      roomId={roomId}
+      settings={roomSettings}
+      requireApproval={requireApproval}
+      shareUrl={shareUrl}
+      hasInvite={inviteForLink != null}
+      onCopy={copyText}
+    />
   );
 
   let page: React.ReactNode;
@@ -793,7 +350,7 @@ export default function App() {
       page = <DashboardView model={model} />;
       break;
     case 'agents':
-      page = feedView;
+      page = <LanesView model={model} users={users} views={views} filterBar={filterBar} />;
       break;
     case 'plan':
       page = (
@@ -812,11 +369,11 @@ export default function App() {
         <TasksView
           tasks={tasks}
           nowSeconds={laneNow}
-          people={taskPeople}
-          myTag={myTaskTag}
-          addBlocked={addTaskBlocked}
-          onAdd={addTask}
-          onCancel={(id) => void cancelTask(id)}
+          people={views.taskPeople}
+          myTag={taskRequests.myTag}
+          addBlocked={taskRequests.addBlocked}
+          onAdd={taskRequests.addTask}
+          onCancel={(id) => void taskRequests.cancelTask(id)}
         />
       );
       break;
@@ -881,16 +438,16 @@ export default function App() {
         <SettingsView
           model={model}
           joinRequests={joinRequests}
-          onSetRequireApproval={setApprovalPolicy}
-          onDecide={decideJoin}
-          onRotateInvite={rotateInvite}
-          onRevokeMember={revokeMember}
+          onSetRequireApproval={commands.setApprovalPolicy}
+          onDecide={commands.decideJoin}
+          onRotateInvite={commands.rotateInvite}
+          onRevokeMember={commands.revokeMember}
         />
       );
       break;
     case 'invite':
     case 'docs':
-      page = invitePage;
+      page = <InviteView>{inviteContent}</InviteView>;
       break;
   }
 
@@ -909,7 +466,21 @@ export default function App() {
           nowSeconds={nowSeconds}
         />
         <main className="v3-sheet custom-scrollbar" id="main" key={view}>
-          {banners}
+          <RoomBanners
+            model={model}
+            admission={admission}
+            hasKey={e2eKey != null}
+            onKey={(key) => {
+              rememberRoomKey(roomId, key);
+              setE2EKey(key);
+            }}
+            onForgetKey={() => {
+              forgetRoomKey(roomId);
+              setE2EKey(null);
+            }}
+            onDecideJoin={commands.decideJoin}
+            creatingRoom={creatingRoom}
+          />
           {page}
         </main>
       </div>
@@ -917,14 +488,7 @@ export default function App() {
       <MobileNav view={view} onNavigate={navigateTo} conflictCount={conflicts.length + held.length} />
       <CommandMenu open={commandOpen} getCommands={getCommands} onClose={() => setCommandOpen(false)} />
       <InviteSheet open={inviteOpen} onClose={() => setInviteOpen(false)}>
-        <InviteContent
-          roomId={roomId}
-          settings={roomSettings}
-          requireApproval={room.requireApproval}
-          shareUrl={shareUrl}
-          hasInvite={inviteForLink != null}
-          onCopy={copyText}
-        />
+        {inviteContent}
       </InviteSheet>
       <ShareCardDialog open={dash.shareOpen} stats={dash.stats} onClose={() => dash.setShareOpen(false)} onNotice={showToast} />
       <ShortcutHelp open={dash.helpOpen} onClose={() => dash.setHelpOpen(false)} />
