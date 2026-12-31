@@ -386,7 +386,7 @@ class _SingleDaemon:
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         handle = open(self.path, "a+b")  # noqa: SIM115 - held until release
         try:
-            if os.name == "nt":
+            if sys.platform == "win32":
                 import msvcrt
 
                 handle.seek(0)
@@ -838,12 +838,15 @@ class GithubMirror:
             if not isinstance(rows, list):
                 raise GhError(0, "GitHub's list of issues could not be read")
             for row in rows:
-                if not isinstance(row, dict) or "pull_request" in row or not isinstance(row.get("number"), int):
+                if not isinstance(row, dict) or "pull_request" in row:
+                    continue
+                number = row.get("number")
+                if not isinstance(number, int):
                     continue
                 key = github_text.marked_key(row.get("body"))
                 if key:
                     # The oldest wins, so everyone picks the same one.
-                    index[key] = min(index.get(key, row["number"]), row["number"])
+                    index[key] = min(index.get(key, number), number)
             if len(rows) < PAGE_SIZE:
                 job.index, job.index_since = index, oldest
                 return
