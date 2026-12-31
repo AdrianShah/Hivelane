@@ -34,7 +34,7 @@ export type Speed = (typeof SPEEDS)[number];
 export const LANE_DECISIONS = MAX_LANE_DECISIONS;
 /** Recent decisions listed under the lanes. */
 export const RECENT_DECISIONS = 50;
-/** A conflict alert stays "active" this long (App.tsx CONFLICT_TTL_SECONDS). */
+/** A conflict alert stays "active" this long (dashboard/liveLanes.ts CONFLICT_TTL_SECONDS). */
 export const CONFLICT_TTL_SECONDS = 120;
 
 export interface ReplayLane {
@@ -279,7 +279,7 @@ const listeners = new Set<ChunkListener>();
 // Decryption is async; one chain keeps chunks delivered in arrival order.
 let chain: Promise<void> = Promise.resolve();
 
-/** App.tsx: hand every history_chunk here with its E2EDecoder's decode. */
+/** relayConnection.ts: hand every history_chunk here with its E2EDecoder's decode. */
 export function publishHistoryChunk(
   chunk: HistoryChunk,
   decode: (event: FeedEvent) => Promise<FeedEvent>,

@@ -1,7 +1,7 @@
 /**
  * The dashboard's memory of this session, built only from relay frames the
  * spectator socket already receives (activity, intents, plans, decisions,
- * conflicts). App.tsx's lane state keeps "what is true now"; this log keeps
+ * conflicts). roomReducer.ts keeps "what is true now"; this log keeps
  * "what happened", which the heat map, collision timeline, lane history and
  * prevented-collision counter are views over. Nothing here talks to the relay.
  *
@@ -28,7 +28,7 @@ export const MAX_TIMELINE = 500;
 /**
  * Repeats of one conflict (same file, same people) within this many seconds
  * of its last sighting fold into one entry. Matches the relay's
- * CONFLICT_WINDOW_SECONDS (server/room.py) and App.tsx's CONFLICT_TTL_SECONDS.
+ * CONFLICT_WINDOW_SECONDS (server/room.py) and liveLanes.ts's CONFLICT_TTL_SECONDS.
  */
 export const CONFLICT_MERGE_SECONDS = 120;
 
