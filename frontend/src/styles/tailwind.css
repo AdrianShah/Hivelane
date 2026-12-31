@@ -37,7 +37,6 @@
   --shadow-card: var(--elev-card);
   --shadow-card-hover: var(--elev-card-hover);
   --shadow-conflict: var(--elev-conflict);
-  --shadow-fab: var(--fab-shadow);
 }
 
 @theme {
