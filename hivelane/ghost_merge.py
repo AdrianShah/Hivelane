@@ -702,7 +702,6 @@ def run_check(argv: tuple[str, ...], cwd: Path, timeout: float) -> CheckRun:
     group is killed when it runs over. Output (stdout and stderr together)
     goes to a file, its tail kept."""
     started = time.monotonic()
-    posix = os.name == "posix"
     with tempfile.TemporaryFile() as sink:
         try:
             proc = subprocess.Popen(
@@ -712,14 +711,14 @@ def run_check(argv: tuple[str, ...], cwd: Path, timeout: float) -> CheckRun:
                 stdout=sink,
                 stderr=subprocess.STDOUT,
                 env=_check_env(),
-                start_new_session=posix,
+                start_new_session=sys.platform != "win32",
                 creationflags=(
                     getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
                 ),
             )
         except (OSError, ValueError) as exc:
             return CheckRun(None, f"could not start {argv[0]}: {exc}", 0.0)
-        if posix:
+        if sys.platform != "win32":
             try:
                 os.setpriority(os.PRIO_PROCESS, proc.pid, 10)
             except (OSError, AttributeError):
@@ -730,8 +729,8 @@ def run_check(argv: tuple[str, ...], cwd: Path, timeout: float) -> CheckRun:
             code: Optional[int] = proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             code = None
-            _kill(proc, posix)
-        if posix:
+            _kill(proc)
+        if sys.platform != "win32":
             # Anything it left behind in its group goes too.
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
@@ -745,9 +744,9 @@ def run_check(argv: tuple[str, ...], cwd: Path, timeout: float) -> CheckRun:
     return CheckRun(code, output, time.monotonic() - started)
 
 
-def _kill(proc: subprocess.Popen[bytes], posix: bool) -> None:
+def _kill(proc: subprocess.Popen[bytes]) -> None:
     try:
-        if posix:
+        if sys.platform != "win32":
             os.killpg(proc.pid, signal.SIGKILL)
         else:
             proc.kill()
