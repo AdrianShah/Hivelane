@@ -54,8 +54,7 @@ def test_a_successful_send_counts_as_contact() -> None:
     async def scenario() -> tuple[list[str], float | None]:
         daemon = _daemon()
         socket = Socket()
-        daemon._outbox.put_nowait('{"type":"intent"}')
-        daemon._outbox_ready.set()
+        daemon.outbox.put('{"type":"intent"}')
         drain = asyncio.create_task(daemon._drain(socket))
         # Wait for the send itself (and the contact it records), not a delay.
         deadline = asyncio.get_running_loop().time() + 5.0

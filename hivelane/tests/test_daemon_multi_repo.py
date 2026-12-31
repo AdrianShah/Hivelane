@@ -393,7 +393,7 @@ def test_single_room_mode_does_not_adopt_repos(tmp_path: Path, monkeypatch: pyte
     async def scenario() -> list[dict[str, Any]]:
         daemon = Daemon("MAIN", "ada")
         await daemon.handle_event(event("intent", repo, prompt="go"))
-        return [json.loads(daemon._outbox.get_nowait()) for _ in range(daemon._outbox.qsize())]
+        return [json.loads(daemon.outbox.bulk.get_nowait()) for _ in range(daemon.outbox.bulk.qsize())]
 
     assert [m["type"] for m in asyncio.run(scenario())] == ["intent"]
 

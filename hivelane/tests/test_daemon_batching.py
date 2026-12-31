@@ -27,7 +27,7 @@ async def flushed(daemon: Daemon) -> None:
 def drain(daemon: Daemon) -> list[dict]:
     """Priority first, matching the order the real drain sends in."""
     messages: list[dict] = []
-    for queue in (daemon._priority_outbox, daemon._outbox):
+    for queue in (daemon.outbox.urgent, daemon.outbox.bulk):
         while not queue.empty():
             messages.append(json.loads(queue.get_nowait()))
     return messages

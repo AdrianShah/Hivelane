@@ -66,7 +66,7 @@ def _fake_repo(path: Path) -> Path:
 
 def _drain(daemon: Daemon) -> list[dict]:
     messages: list[dict] = []
-    for queue in (daemon._priority_outbox, daemon._outbox):
+    for queue in (daemon.outbox.urgent, daemon.outbox.bulk):
         while not queue.empty():
             messages.append(json.loads(queue.get_nowait()))
     return messages

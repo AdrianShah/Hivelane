@@ -20,7 +20,8 @@ from hivelane import daemon as daemon_module
 from hivelane import room_connection
 from hivelane import repos
 from hivelane.daemon import Daemon
-from hivelane.room_connection import MAX_FRAME_BYTES, MAX_TEXT_BYTES, SEND_SPACING, RoomConnection
+from hivelane.outbox import SEND_SPACING
+from hivelane.room_connection import MAX_FRAME_BYTES, MAX_TEXT_BYTES, RoomConnection
 from hivelane.edit_content import MAX_DIFF_BYTES, truncate_utf8
 from hivelane.events import NormalizedEvent
 from hivelane.protocol import ActivityMessage, EditCheckRequest, FileChange, PlanConflicts
@@ -43,7 +44,7 @@ def _conn() -> RoomConnection:
 
 def _drain_all(conn: RoomConnection) -> list[dict[str, Any]]:
     out = []
-    for queue in (conn._priority_outbox, conn._outbox):
+    for queue in (conn.outbox.urgent, conn.outbox.bulk):
         while not queue.empty():
             out.append(json.loads(queue.get_nowait()))
     return out
@@ -123,7 +124,7 @@ def test_a_huge_prompt_is_capped_and_activity_frames_fit(tmp_path: Path) -> None
             )
         daemon.flush_batch()
         frames = []
-        for queue in (daemon._priority_outbox, daemon._outbox):
+        for queue in (daemon.outbox.urgent, daemon.outbox.bulk):
             while not queue.empty():
                 raw = queue.get_nowait()
                 assert len(raw.encode()) <= MAX_FRAME_BYTES
@@ -195,12 +196,12 @@ def test_poison_frames_are_logged_and_skipped(capsys: pytest.CaptureFixture[str]
 def test_activity_sends_are_spaced_but_edit_checks_are_not() -> None:
     async def scenario() -> tuple[str, str, float]:
         conn = _conn()
-        conn._last_sent["activity"] = time.monotonic()
+        conn.outbox._last_sent["activity"] = time.monotonic()
         conn._send(ActivityMessage(user_id="ada", changes=[FileChange(file_path="a.py", diff="")]))
         conn._send(EditCheckRequest(request_id="r1", file_path="b.py"))
-        first = json.loads(await conn._next_payload())["type"]
+        first = json.loads(await conn.outbox.next_payload())["type"]
         started = time.monotonic()
-        second = json.loads(await asyncio.wait_for(conn._next_payload(), timeout=2.0))["type"]
+        second = json.loads(await asyncio.wait_for(conn.outbox.next_payload(), timeout=2.0))["type"]
         return first, second, time.monotonic() - started
 
     first, second, waited = asyncio.run(scenario())
@@ -213,8 +214,8 @@ def test_an_abandoned_edit_check_is_not_sent_late() -> None:
         conn = _conn()
         conn._send(EditCheckRequest(request_id="old", file_path="a.py"))
         conn._send(EditCheckRequest(request_id="new", file_path="a.py"))
-        conn._abandon("old")
-        return json.loads(await conn._next_payload())["request_id"]
+        conn.outbox.abandon("old")
+        return json.loads(await conn.outbox.next_payload())["request_id"]
 
     assert asyncio.run(scenario()) == "new"
 

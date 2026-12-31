@@ -40,8 +40,8 @@ def _live(conn: RoomConnection) -> RoomConnection:
 
 def _sent(conn: RoomConnection) -> list[dict]:
     out = []
-    while not conn._outbox.empty():
-        out.append(json.loads(conn._outbox.get_nowait()))
+    while not conn.outbox.bulk.empty():
+        out.append(json.loads(conn.outbox.bulk.get_nowait()))
     return out
 
 

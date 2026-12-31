@@ -27,7 +27,7 @@ def test_edit_check_overtakes_a_backlog_of_activity() -> None:
         for n in range(50):
             daemon._send(_activity(n))
         daemon._send(EditCheckRequest(request_id="r1", file_path="server/room.py"))
-        return json.loads(await daemon._next_payload())
+        return json.loads(await daemon.outbox.next_payload())
 
     assert asyncio.run(scenario())["type"] == "edit_check"
 
@@ -36,13 +36,13 @@ def test_inflight_payload_is_resent_after_a_drop() -> None:
     async def scenario() -> tuple[str, str, bool]:
         daemon = _daemon()
         daemon._send(_activity(1))
-        payload = await daemon._next_payload()
-        daemon._inflight = payload  # send began, connection died mid-flight
-        again = await daemon._next_payload()
-        daemon._inflight = None
+        payload = await daemon.outbox.next_payload()
+        daemon.outbox.inflight = payload  # send began, connection died mid-flight
+        again = await daemon.outbox.next_payload()
+        daemon.outbox.inflight = None
         drained = False
         try:
-            await asyncio.wait_for(daemon._next_payload(), timeout=0.05)
+            await asyncio.wait_for(daemon.outbox.next_payload(), timeout=0.05)
         except asyncio.TimeoutError:
             drained = True
         return payload, again, drained
@@ -61,6 +61,6 @@ def test_next_payload_wakes_on_a_later_send() -> None:
             daemon._send(_activity(7))
 
         asyncio.create_task(send_soon())
-        return json.loads(await asyncio.wait_for(daemon._next_payload(), timeout=1.0))
+        return json.loads(await asyncio.wait_for(daemon.outbox.next_payload(), timeout=1.0))
 
     assert asyncio.run(scenario())["type"] == "activity"

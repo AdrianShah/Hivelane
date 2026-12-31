@@ -14,7 +14,6 @@ from __future__ import annotations
 import asyncio
 import functools
 import json
-import os
 import random
 import sys
 import time
@@ -47,6 +46,7 @@ from hivelane.events import EventAck, NormalizedEvent
 from hivelane.ignore import IgnoreRules
 from hivelane.names import relay_user_id
 from hivelane.negotiate import NegotiationInbox
+from hivelane.outbox import Outbox
 from hivelane.outcome_book import OutcomeBook
 from hivelane.protocol import (
     AGENT_KINDS,
@@ -123,11 +123,6 @@ MAX_FRAME_BYTES = 400 * 1024
 MAX_TEXT_BYTES = 4 * 1024
 # Files per activity message (the relay keeps 50).
 MAX_FILES_PER_MESSAGE = 50
-# The relay drops a member's activity, intent or plan sent less than 0.5 s
-# after the previous one of the same kind (server/main.py
-# ACTIVITY_MIN_INTERVAL_SECONDS); sends of those kinds are spaced by this.
-PACED_KINDS = ("activity", "intent", "plan", "pending_changes", "exploration")
-SEND_SPACING = 0.6
 # A connection only counts as stable (and the reconnect backoff resets) after
 # being admitted for this long; a relay that accepts then drops is backed off.
 STABLE_SECONDS = 30.0
@@ -146,21 +141,6 @@ APPROVAL_QUEUE_FULL_PREFIX = "too many join requests are waiting"
 MEMBER_REVOKED = "an owner removed you from this room"
 APPROVAL_RETRY_SECONDS = 60.0
 APPROVAL_ATTEMPTS = 6
-# Ordinary (non-priority) messages kept for the relay while it is unreachable,
-# per room connection; the oldest is dropped beyond it. HIVELANE_OUTBOX_LIMIT
-# overrides it, 0 meaning unlimited (a long outage then grows memory).
-DEFAULT_OUTBOX_LIMIT = 500
-
-
-def _outbox_limit(raw: Optional[str]) -> int:
-    try:
-        value = int((raw or "").strip())
-    except ValueError:
-        return DEFAULT_OUTBOX_LIMIT
-    return value if value >= 0 else DEFAULT_OUTBOX_LIMIT
-
-
-OUTBOX_LIMIT = _outbox_limit(os.environ.get("HIVELANE_OUTBOX_LIMIT"))
 # Symbol extraction on content larger than this runs in a worker thread.
 INLINE_SYMBOLS_BYTES = 40_000
 # A join request the owner has not answered is forgotten after this long (the
@@ -338,26 +318,14 @@ class RoomConnection:
         self._closed = False
         self._task: Optional[asyncio.Task[None]] = None
         self._socket: Any = None
-        # edit_check sits on the agent's blocking hook and gives up after
-        # edit_check_timeout, so it must not queue behind a backlog of activity.
-        self._priority_outbox: asyncio.Queue[str] = asyncio.Queue()
-        self._outbox: asyncio.Queue[str] = asyncio.Queue()
-        self._outbox_ready = asyncio.Event()
-        # Held across a send so a connection drop mid-send re-sends rather than
-        # silently losing the payload.
-        self._inflight: Optional[str] = None
+        self.outbox = Outbox()
         self._pending: dict[str, asyncio.Future[EditCheckResponse]] = {}
         # request_id -> the repo-relative path asked about (the reply names it
         # by hash in an e2e room).
         self._pending_paths: dict[str, str] = {}
-        # edit_checks whose hook gave up (timed out, link dropped): not sent
-        # if still queued (a late one has side effects on the relay's queues).
-        self._abandoned: OrderedDict[str, None] = OrderedDict()
         self._peers: set[str] = set()
         self._old_content: OrderedDict[tuple[str, str], str] = OrderedDict()
         self._old_content_chars = 0
-        # Kind -> monotonic time of its last send, for SEND_SPACING.
-        self._last_sent: dict[str, float] = {}
 
         # (repo_id, path key) -> latest change. Keyed by repo as well so one
         # flush can split into one activity message per repo.
@@ -497,14 +465,7 @@ class RoomConnection:
 
     @property
     def queued_events(self) -> int:
-        return self._outbox.qsize() + self._priority_outbox.qsize() + len(self._batch)
-
-    def _has_backlog(self) -> bool:
-        return (
-            self._inflight is not None
-            or not self._outbox.empty()
-            or not self._priority_outbox.empty()
-        )
+        return self.outbox.queued + len(self._batch)
 
     # --- event handling ------------------------------------------------------
 
@@ -716,7 +677,7 @@ class RoomConnection:
         except (asyncio.TimeoutError, RelayGone):
             self._pending.pop(request_id, None)
             self._pending_paths.pop(request_id, None)
-            self._abandon(request_id)
+            self.outbox.abandon(request_id)
             return EventAck(file_path=rel)
         key = (repo_id, rel)
         area = areas.deciding_area(response.reason, rel) if response.scope == "task" else ""
@@ -1235,16 +1196,11 @@ class RoomConnection:
         # A plan ack, like an edit_check, has an agent hook waiting on it; an
         # owner's decision has a teammate waiting at the door; a file_request
         # has `hivelane wait` (and so an agent) waiting on it.
-        if isinstance(
+        urgent = isinstance(
             message,
             (EditCheckRequest, PlanMessage, FileRequest, JoinDecision, RoomPolicy, TaskRequest, NegotiateRequest, BriefRequest),
-        ):
-            self._priority_outbox.put_nowait(payload)
-        else:
-            if OUTBOX_LIMIT > 0 and self._outbox.qsize() >= OUTBOX_LIMIT:
-                self._outbox.get_nowait()
-            self._outbox.put_nowait(payload)
-        self._outbox_ready.set()
+        )
+        self.outbox.put(payload, urgent=urgent)
         return True
 
     def _encode(self, message: Any) -> Optional[str]:
@@ -1529,7 +1485,7 @@ class RoomConnection:
         """Answer every hook still waiting on the relay with "allow" now
         rather than at its timeout: the link they were asked over is gone."""
         for request_id, future in list(self._pending.items()):
-            self._abandon(request_id)
+            self.outbox.abandon(request_id)
             if not future.done():
                 future.set_exception(RelayGone())
         self._pending.clear()
@@ -1649,75 +1605,12 @@ class RoomConnection:
             self.brief_desk.joined(self)
         print(f"hivelane: connected to room {self.room} as {self.name}")
 
-    def _not_before(self, payload: str) -> float:
-        """Monotonic time payload may go out: the relay silently drops an
-        activity, intent or plan sent within 0.5 s of the previous one of its
-        kind, so those are spaced SEND_SPACING apart (a reconnect's backlog
-        then arrives whole instead of mostly dropped)."""
-        kind = _payload_kind(payload)
-        if kind not in PACED_KINDS:
-            return 0.0
-        last = self._last_sent.get(kind)
-        return 0.0 if last is None else last + SEND_SPACING
-
-    def _is_stale(self, payload: str) -> bool:
-        """An edit_check whose hook already gave up: sending it late would
-        still queue us behind (or claim) a file teammates wait for."""
-        if _payload_kind(payload) != "edit_check":
-            return False
-        try:
-            request_id = json.loads(payload).get("request_id")
-        except (ValueError, AttributeError):
-            return False
-        return isinstance(request_id, str) and request_id in self._abandoned
-
-    def _abandon(self, request_id: str) -> None:
-        self._abandoned[request_id] = None
-        while len(self._abandoned) > QUEUE_MEMORY:
-            self._abandoned.popitem(last=False)
-
-    async def _next_payload(self) -> str:
-        """Next payload to send: any retained in-flight one, then priority, then bulk.
-
-        A queue whose head is not due yet (SEND_SPACING) is skipped until it
-        is, keeping each queue's order. The ready event is cleared before the
-        queues are polled so a put landing during the poll either shows up in
-        the poll or leaves the event set.
-        """
-        while True:
-            if self._inflight is not None:
-                return self._inflight
-            self._outbox_ready.clear()
-            now = time.monotonic()
-            wake: Optional[float] = None
-            for queue in (self._priority_outbox, self._outbox):
-                while not queue.empty():
-                    head = _peek(queue)
-                    if head is not None and self._is_stale(head):
-                        queue.get_nowait()
-                        continue
-                    due = self._not_before(head) if head is not None else 0.0
-                    if due > now:
-                        wake = due if wake is None else min(wake, due)
-                        break
-                    return queue.get_nowait()
-            if wake is None:
-                await self._outbox_ready.wait()
-            else:
-                try:
-                    await asyncio.wait_for(self._outbox_ready.wait(), timeout=wake - now)
-                except asyncio.TimeoutError:
-                    pass
-
     async def _drain(self, socket: Any) -> None:
         while True:
-            payload = await self._next_payload()
-            self._inflight = payload
+            payload = await self.outbox.next_payload()
+            self.outbox.inflight = payload
             await socket.send(payload)
-            self._inflight = None
-            kind = _payload_kind(payload)
-            if kind in PACED_KINDS:
-                self._last_sent[kind] = time.monotonic()
+            self.outbox.sent(payload)
             self.last_relay_contact = time.time()
 
     async def close(self, grace: float = SHUTDOWN_GRACE) -> None:
@@ -1741,7 +1634,7 @@ class RoomConnection:
             task.cancel()
         else:
             deadline = time.monotonic() + min(grace, FLUSH_GRACE)
-            while self._socket is not None and self._has_backlog() and time.monotonic() < deadline:
+            while self._socket is not None and self.outbox.has_backlog() and time.monotonic() < deadline:
                 await asyncio.sleep(0.02)
             socket = self._socket
             if socket is not None:
@@ -2148,29 +2041,6 @@ class RoomConnection:
 _NOT_ADMISSION = frozenset(
     {"join_pending", "room_rejected", "name_rejected", "version_rejected", "rate_limited"}
 )
-
-
-def _payload_kind(payload: str) -> str:
-    """The "type" of a frame we serialised (pydantic writes it first)."""
-    prefix = '{"type":"'
-    if payload.startswith(prefix):
-        end = payload.find('"', len(prefix))
-        if end > 0:
-            return payload[len(prefix) : end]
-    try:
-        kind = json.loads(payload).get("type")
-    except (ValueError, AttributeError):
-        return ""
-    return kind if isinstance(kind, str) else ""
-
-
-def _peek(queue: asyncio.Queue[str]) -> Optional[str]:
-    """The next item of queue without taking it (None if it cannot tell)."""
-    items = getattr(queue, "_queue", None)
-    try:
-        return items[0] if items else None
-    except (TypeError, IndexError, KeyError):
-        return None
 
 
 def _chunk_changes(changes: list[FileChange], budget: int) -> list[list[FileChange]]:
