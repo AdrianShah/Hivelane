@@ -1060,6 +1060,7 @@ class Daemon:
         conn.ghost_sink = self.ghost.record
         conn.outcomes = self.outcomes
         conn.brief_desk = self.briefs
+        conn.plan_tasks = self.plan_tasks
         task = conn.start()
         if self._default is None or conn is not self._default.connection:
             task.add_done_callback(lambda _t: self._report_fatal(conn))

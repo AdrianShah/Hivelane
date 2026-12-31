@@ -1,6 +1,7 @@
 """An agent's plan as room tasks, across restarts: a real relay, and daemons
 that are really stopped and started again. The next daemon, knowing only what
-is on disk, goes on with the tasks the last one made."""
+is on disk, goes on with the tasks the last one made. A plan sent while there is
+no relay becomes tasks when there is one."""
 
 from __future__ import annotations
 
@@ -14,7 +15,10 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hivelane import crypto
+from hivelane.daemon import Daemon
 from server import main as relay_main
+
+from .conftest import Relay, free_port, wait_until
 
 if TYPE_CHECKING:
     from .conftest import Cluster, DaemonClient
@@ -149,4 +153,28 @@ def test_a_relay_that_lost_the_room_gets_the_open_tasks_once(cluster: Cluster, r
         ("T1", "Sam's", "open"),
         ("T2", "Add the limiter", "claimed"),
         ("T3", "Write tests", "claimed"),
+    ]
+
+
+@pytest.mark.parametrize("encrypted", [False, True])
+def test_a_plan_sent_while_the_relay_is_down_arrives_when_it_is_up(
+    cluster: Cluster, repo: Path, encrypted: bool
+) -> None:
+    room = cluster.create_room()
+    cluster.relay.stop()
+    cluster.relay = Relay()  # not started yet
+    spec = _options(encrypted)
+    daemon = Daemon(room, "adrian", server=cluster.relay.ws_url, port=free_port(), **spec)
+    (adrian,) = cluster.run_daemons([daemon])
+    _plan(adrian, repo, "chat-1", ("Read the code", "completed"), ("Add the limiter", "in_progress"))
+    board = relay_main.room_manager.get(room).tasks
+    assert board.all() == []
+
+    # The agent says nothing more.
+    cluster.relay.start()
+    wait_until(lambda: len(board.all()) == 2, what="the plan's tasks")
+    _caught_up(adrian)
+    assert [(title, status) for _, title, status in _tasks(adrian, repo)] == [
+        ("Read the code", "done"),
+        ("Add the limiter", "claimed"),
     ]

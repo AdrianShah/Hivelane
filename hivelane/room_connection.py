@@ -385,6 +385,9 @@ class RoomConnection:
         # Keeps the room's copy of it; set by the Daemon on the connections it
         # starts, not on lanes (one copy per room is enough).
         self.brief_desk: Any = None  # a BriefDesk
+        # Told when we join: agents' plans may have waited for it. Set by the
+        # Daemon too, on the connections plans are sent on.
+        self.plan_tasks: Any = None  # a PlanTasks
         self._brief_waiters: dict[str, asyncio.Future[BriefReply]] = {}
 
     @property
@@ -1504,6 +1507,8 @@ class RoomConnection:
         self.brief = None
         if self.brief_desk is not None:
             self.brief_desk.joined(self)
+        if self.plan_tasks is not None:
+            self.plan_tasks.joined(self)
         print(f"hivelane: connected to room {self.room} as {self.name}")
 
     async def _drain(self, socket: Any) -> None:

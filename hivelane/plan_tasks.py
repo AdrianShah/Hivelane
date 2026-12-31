@@ -22,7 +22,8 @@ step reworded in place keeps its task).
 Nothing here runs on the hook's path: submit() and note_edit() only record
 what the agent wants and wake a worker task, which talks to the relay
 (RoomConnection.task_request, sealed in e2e rooms like every task request)
-at its own pace.
+at its own pace. What finds no relay is sent when the connection is back
+(joined()).
 
 Which task belongs to which step outlives the daemon: PlanMemory
 (hivelane/plan_memory.py) keeps the task ids on disk, and the next daemon
@@ -72,6 +73,8 @@ LINK_WAIT_SECONDS = 60.0
 LINK_POLL_SECONDS = 0.25
 # On shutdown, how long the request in flight may take to come back.
 CLOSE_GRACE_SECONDS = 2.0
+# Answers that mean the relay may not have heard the request at all.
+NO_LINK = ("offline", "not_sent")
 
 OPEN = ("pending", "in_progress")
 PlanKey = tuple[str, str, str]
@@ -117,6 +120,8 @@ class Plan:
     identity: PlanIdentity
     steps: list[Step] = field(default_factory=list)
     dirty: bool = False
+    # Something could not be sent for want of a relay: joined() tries again.
+    unsent: bool = False
     worker: Optional[asyncio.Task[None]] = None
     # The relay connection (its connected_since) the task ids were checked on.
     link: Optional[float] = None
@@ -291,6 +296,14 @@ class PlanTasks:
         step.files.append(rel)
         self._wake(plan)
 
+    def joined(self, conn: TaskSender) -> None:
+        """The relay admitted conn (again): send what waited for that. Only
+        that: a plan that missed nothing may be of an agent long gone, whose
+        tasks a relay that restarted should not get again."""
+        for plan in list(self._plans.values()):
+            if plan.conn is conn and plan.unsent:
+                self._wake(plan)
+
     # --- for tests and status ----------------------------------------------------
 
     def plan(self, conn: TaskSender, key: PlanKey) -> Optional[Plan]:
@@ -351,6 +364,7 @@ class PlanTasks:
             link = plan.conn.connected_since
             if link is None:
                 if self._closing or waited >= LINK_WAIT_SECONDS:
+                    plan.unsent = True
                     return False
                 await asyncio.sleep(LINK_POLL_SECONDS)
                 waited += LINK_POLL_SECONDS
@@ -385,7 +399,7 @@ class PlanTasks:
 
     async def _run(self, plan: Plan) -> None:
         while plan.dirty:
-            plan.dirty = False
+            plan.dirty = plan.unsent = False
             if not await self._round(plan):
                 break
         await self._remember(plan)
@@ -397,7 +411,7 @@ class PlanTasks:
                 return False
             try:
                 if not await self._verify(plan):
-                    return False  # no relay to ask: the plan's next change tries again
+                    return False  # no relay to ask: joined() or the plan's next change tries again
                 await self._sync(plan, step)
             except Exception:  # noqa: BLE001 - one bad step must not stop the plan
                 log.exception("plan step sync failed")
@@ -406,7 +420,9 @@ class PlanTasks:
         return True
 
     async def _request(self, plan: Plan, op: str, **fields: Any) -> dict[str, Any]:
-        return await plan.conn.task_request(op, plan.repo_id, **fields)
+        reply = await plan.conn.task_request(op, plan.repo_id, **fields)
+        plan.unsent = plan.unsent or reply.get("reason") in NO_LINK
+        return reply
 
     async def _sync(self, plan: Plan, step: Step) -> None:
         active = step.status == "in_progress"
