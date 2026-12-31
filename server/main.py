@@ -164,7 +164,8 @@ app.add_middleware(
     allow_origins=list(config.CORS_ORIGINS),
     allow_origin_regex=config.CORS_ORIGIN_REGEX,
     allow_credentials=False,
-    # DELETE and the owner-token header: the dashboard's webhook panel.
+    # DELETE: the dashboard's webhook panel. The owner-token header: that
+    # panel, and checking which of "your rooms" are still alive.
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", webhooks.OWNER_TOKEN_HEADER],
 )

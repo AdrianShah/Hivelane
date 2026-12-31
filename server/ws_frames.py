@@ -29,8 +29,9 @@ WS_CLOSE_ROOM_NOT_FOUND = 4404
 WS_CLOSE_VERSION_TOO_OLD = 4426
 # Private-use close code: too many connection attempts from this IP.
 WS_CLOSE_RATE_LIMITED = 4429
-# Private-use close code: an approval-required room did not let this joiner in
-# (an owner declined, nobody answered in time, or too many were waiting).
+# Private-use close code: a join that needed an owner's approval did not get it
+# (declined, nobody answered in time, or too many were waiting), or an owner
+# revoked the remembered member this socket was connected as.
 WS_CLOSE_JOIN_REFUSED = 4403
 # Private-use close code: no valid join in time (or too many invalid ones).
 WS_CLOSE_HANDSHAKE_TIMEOUT = 4408

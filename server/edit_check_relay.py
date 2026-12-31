@@ -114,8 +114,13 @@ async def handle_edit_check(
 ) -> None:
     """Answer "may I edit this file?" on the agent's blocking hook.
 
-    Deliberately not rate-limited (an agent may probe many files at once) and
-    deliberately free of Gemini calls, the reply must go out immediately.
+    The hook is blocked until the reply arrives, so it is worked out from the
+    room's state alone, with no model and no network call; queue notices and
+    the dashboards' edit_decision follow it.
+
+    Not throttled here. The serve loop (ws_sessions.serve_member) spends the
+    member's own budget (room.allow_edit_check) first, and past it answers
+    "warn" with answer_throttled_edit_check instead of calling this.
     """
     started = time.perf_counter()
     try:
@@ -304,7 +309,8 @@ async def handle_file_request(room: Room, user_id: str, raw: dict) -> None:
 
 
 async def handle_decision_feedback(room: Room, voter: str, raw: dict) -> None:
-    """Count a dashboard's useful/noise vote on a warn or block decision."""
+    """Count one useful/noise vote on a warn or block decision, from a
+    dashboard or a member."""
     try:
         message = DecisionFeedback.model_validate(raw)
     except ValidationError as exc:

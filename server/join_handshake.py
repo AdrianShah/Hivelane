@@ -254,7 +254,7 @@ async def _remember_joiner(
 async def await_approval(
     socket: WebSocket, room: Room, name: str, agent: AgentKind, *, ip: str = ""
 ) -> str:
-    """Hold a joiner until an owner of an approval-required room answers.
+    """Hold a joiner that needs approval until an owner answers.
 
     Returns the request id once approved; the caller confirms admission to
     the joiner with admit_joiner once nothing else stands in the way. Raises
@@ -331,8 +331,8 @@ async def handshake(room_manager: RoomManager, socket: WebSocket, room: Room) ->
     Re-prompts on the same socket when a name is rejected, up to
     MAX_HANDSHAKE_ATTEMPTS joins within HANDSHAKE_TIMEOUT_SECONDS (the clock
     restarts after an approval wait, which has its own timeout). A join
-    carrying the room's owner token is an owner. In an approval-required room
-    every other joiner (spectators too) waits in await_approval first. An
+    carrying the room's owner token is an owner. Any other joiner, spectators
+    too, waits in await_approval first when _needs_approval says so. An
     approval covers only the name the owner saw: it survives a later "Name
     taken" or "Room full" when the joiner retries under that name, but a
     join under another name (or as a spectator) queues it again.
@@ -384,8 +384,9 @@ async def handshake(room_manager: RoomManager, socket: WebSocket, room: Room) ->
         needs_approval = _needs_approval(
             room, join, trusted=is_owner or grant is not None, by_invite=by_invite
         )
-        # Who gets a member token (or is bound to the one they presented):
-        # everyone admitted other than an owner, in a room with an owner.
+        # Who gets a member token (or is bound to the one they presented), in
+        # a room with an owner: whoever came by invite link, by approval or
+        # with a token. Not an owner, nor a join the code alone let in.
         remember = not is_owner and room.has_owner and (
             grant is not None or by_invite or needs_approval
         )

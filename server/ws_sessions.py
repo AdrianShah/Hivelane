@@ -135,8 +135,9 @@ except ImportError:  # Render runs with rootDir=server as a flat module tree
 
 log = logging.getLogger("relay")
 
-# Keep empty rooms around so a shared Vercel link / daemon reconnect still
-# works after a brief disconnect (Render free-tier blips, laptop sleep, etc.).
+# How long an empty room keeps its state and its code, so a share link or a
+# daemon's reconnect still works after everyone dropped at once (a laptop
+# asleep, a network blip).
 EMPTY_ROOM_GRACE_SECONDS = 30 * 60
 
 # Inbound frames per minute from one dashboard socket. Spectators have their
@@ -161,7 +162,7 @@ def _over_quota(room: Room) -> bool:
 
 async def serve_connection(room_manager: RoomManager, socket: WebSocket, room_id: str) -> None:
     # Checked before any room lookup: even an 8-character code is ~40 bits
-    # (legacy 6-character ones ~30), and it stays valid for a week, so
+    # (legacy 6-character ones ~30), and it can stay valid for a week, so
     # unlimited connection attempts would make codes brute-forceable.
     allowance = await check_ws_attempt_async(socket)
     if not allowance.allowed:
@@ -203,8 +204,8 @@ async def serve_connection(room_manager: RoomManager, socket: WebSocket, room_id
         await _reject_unknown_room(socket)
         return
 
-    # From here until it is a member or spectator (or gone), this connection
-    # keeps the room from being evicted under it.
+    # Until it is gone, joined or not, this connection keeps the room from
+    # being evicted under it.
     room.connecting += 1
     try:
         await socket.accept()
@@ -324,8 +325,9 @@ async def apply_member_settings(
 async def serve_spectator(
     room_manager: RoomManager, socket: WebSocket, room: Room, room_id: str, admission: Admission
 ) -> None:
-    """A dashboard: catch-up, then votes, its own tasks (create, cancel) and
-    (for owners) access decisions."""
+    """A dashboard: catch it up, then answer what it asks (history, merge
+    order), take its votes, its own tasks (create, cancel) and the brief, and,
+    from an owner, who gets in and who goes first."""
     # Added and snapshotted with no await in between; feeds that arrive while
     # the catch-up is being sent are held and sent after it (finish_catch_up).
     room.add_spectator(socket)
@@ -356,9 +358,8 @@ async def serve_spectator(
         catch_up.append(room.access_update())
         catch_up.extend(room.pending_requests())
     try:
-        # Catch up: the windows in force, the join policy, current lanes, and
-        # each user's most recent activity snapshot. Settings go first: they
-        # frame everything the dashboard renders after them.
+        # Settings go first: they frame everything the dashboard renders
+        # after them.
         for frame in catch_up:
             await room.send(socket, frame)
         await room.finish_catch_up(socket)

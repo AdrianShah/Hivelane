@@ -151,8 +151,8 @@ def _activity_update(message: ActivityMessage, caption: Optional[str]) -> Activi
 async def _publish_activity(room: Room, message: ActivityMessage) -> None:
     """Caption an accepted activity and broadcast it as activity_update.
 
-    The caption is the deterministic placeholder, built from the message
-    alone: nothing a member sends leaves the relay for a third party."""
+    The caption is one deterministic line built from the message alone, with
+    no model and no network call."""
     update = _activity_update(message, placeholder_caption(message))
     room.remember_update(update)
     await room.broadcast(update)
