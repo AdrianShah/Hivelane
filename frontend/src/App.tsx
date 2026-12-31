@@ -1,12 +1,5 @@
 import { explorationTotals } from './dashboard/exploration';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import {
-  decodeMergeOrder,
-  isOurAnswer,
-  mergeOrderRequest,
-  MERGE_ORDER_DEBOUNCE_MS,
-  MERGE_ORDER_RETRY_MS,
-} from './dashboard/mergeOrder.ts';
 import { useNavigate, useParams } from 'react-router-dom';
 import E2EBanner from './components/E2EBanner';
 import FilterBar from './components/FilterBar';
@@ -21,7 +14,6 @@ import ShortcutHelp from './components/ShortcutHelp';
 import Sidebar, { type AppView } from './components/Sidebar';
 import TasksView, { type NewTask } from './components/TasksView';
 import TimelineView from './components/TimelineView';
-import { closeAction } from './closeCodes';
 import { copyText as copyToClipboard } from './clipboard';
 import { isCommandMenuKey } from './dashboard/commands';
 import { fileMatches, isFiltering, matchesLane } from './dashboard/filters';
@@ -35,37 +27,26 @@ import { createAccessState, reduceAccess } from './dashboard/accessReducer';
 import { createRoomState, reduceRoom } from './dashboard/roomReducer';
 import { readClock } from './dashboard/clock';
 import { mainNames } from './dashboard/identity';
+import type { RelayConnection } from './dashboard/relayConnection';
+import { RelayPaths } from './dashboard/relayPaths';
+import { TaskReplies, addTaskRequest, cancelTaskRequest } from './dashboard/taskRequests';
 import { useAwayRecap } from './dashboard/useAwayRecap';
 import { useHotspots } from './dashboard/useHotspots';
+import { useRelayConnection } from './dashboard/useRelayConnection';
 import { useMyName } from './dashboard/useMyName';
 import { useDashboardState, viewFromParam } from './dashboard/useDashboardState';
 import { useThemePref } from './dashboard/useTheme';
 import { readViewParam } from './dashboard/useUrlState';
 import { usePlanControl } from './dashboard/usePlanControl';
 import type { Vote } from './detection';
-import { E2EDecoder, forgetRoomKey, rememberRoomKey, takeRoomKey } from './e2e';
-import { notifyFeedEvent } from './notifications';
+import { forgetRoomKey, rememberRoomKey, takeRoomKey } from './e2e';
 import { normalizeRoomCode, relayHttpOrigin, roomLink, roomPath, roomWsUrl, shareLink } from './relayUrl';
-import { publishHistoryChunk } from './replay';
-import {
-  MEMBER_REVOKED_REASON,
-  createRoom,
-  forgetInviteSecret,
-  forgetMemberToken,
-  inviteSecret,
-  isApprovalRefusal,
-  ownerToken,
-  rememberMemberToken,
-  spectatorJoin,
-  takeInviteSecret,
-} from './roomAccess';
-import { hasSafeKeys } from './safeKey';
+import { createRoom, ownerToken, takeInviteSecret } from './roomAccess';
 import { sumLedgers } from './dashboard/ledger';
-import { observeServerTimestamp, serverNowSeconds } from './serverClock';
+import { serverNowSeconds } from './serverClock';
 import { dashboardTag, dashboardTaskKey } from './taskKey';
 import type {
   DecisionFeedback,
-  FeedEvent,
   HoldRelease,
   InviteRotate,
   JoinDecision,
@@ -73,7 +54,6 @@ import type {
   Nudge,
   QueueOrder,
   RoomPolicy,
-  ServerMessage,
   Task,
   TaskReply,
   TaskRequest,
@@ -96,26 +76,12 @@ import SetupGuide from './v3/SetupGuide';
 import { AnalyticsView, ConflictsView, HistoryView, PageHead, SettingsView } from './v3/Views';
 
 const CONFLICT_PRUNE_INTERVAL_MS = 5_000;
-const RECONNECT_BASE_MS = 1_000;
-const RECONNECT_MAX_MS = 30_000;
 /** How often derived "x ago" labels and lane statuses refresh with no traffic. */
 const CLOCK_TICK_MS = 5_000;
-// How long a task the dashboard sent waits for the relay's task_reply.
-const TASK_REPLY_TIMEOUT_MS = 8_000;
-/** With no non-roster frame after it, the catch-up roster ends this long after room_settings. */
-const ROSTER_SETTLE_MS = 2_000;
 /** Relay round trip (GET /readyz) for the Relay number and the sidebar footer. */
 const RTT_INTERVAL_MS = 15_000;
 const RTT_SAMPLES = 24;
-/** Paths remembered for e2e raw-path and repo lookups. */
-const MAX_PATHS = 500;
 const DEFAULT_PING = 'Check the Hivelane dashboard: a teammate needs a word about your edit.';
-
-function remember<K, V>(map: Map<K, V>, key: K, value: V): void {
-  map.delete(key);
-  map.set(key, value);
-  if (map.size > MAX_PATHS) map.delete(map.keys().next().value as K);
-}
 
 export default function App() {
   const navigate = useNavigate();
@@ -126,7 +92,6 @@ export default function App() {
   // What the relay says the room contains (dashboard/roomReducer.ts).
   const [room, updateRoom] = useReducer(reduceRoom, undefined, createRoomState);
   const { users, conflicts, tasks, brief, roomSettings, feedback, myVotes } = room;
-  const askMergeOrder = useRef<(delayMs?: number) => void>(() => {});
   // Refreshes time-derived labels when no frames arrive. Deliberately coarse:
   // a 1 s tick here re-rendered the whole dashboard every second.
   const [, setClockMs] = useState(() => Date.now());
@@ -137,6 +102,9 @@ export default function App() {
   const [highlightFile, setHighlightFile] = useState<string | null>(null);
   const [creatingRoom, setCreatingRoom] = useState(false);
   const [toasts, showToast, dismissToast] = useToasts();
+  // The live connection (dashboard/relayConnection.ts), and its socket for the
+  // hooks below that send on it.
+  const connectionRef = useRef<RelayConnection | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   // End-to-end encrypted rooms: the passphrase (from #k= or pasted; never
   // sent to the relay). Read during the first render (main.tsx remounts App
@@ -158,14 +126,11 @@ export default function App() {
   const [rttHistory, setRttHistory] = useState<number[]>([]);
   const [commandOpen, setCommandOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
-  // Displayed path -> the relay's (a hash in e2e rooms), and relay path ->
-  // repo_id: a go-first must name the file exactly as the relay keys it.
-  const rawPaths = useRef(new Map<string, string>());
-  const repoOf = useRef(new Map<string, string>());
-  // Tasks this dashboard adds: the live connection's decoder (seals them in
-  // an e2e room), task_reply waiters by request_id, and this browser's tag.
-  const e2eRef = useRef<E2EDecoder | null>(null);
-  const taskWaiters = useRef(new Map<string, (reply: TaskReply | null) => void>());
+  // How the relay names the files shown here, and the tasks this dashboard
+  // adds: task_reply waiters and this browser's tag.
+  const [paths] = useState(() => new RelayPaths());
+  const [taskReplies] = useState(() => new TaskReplies());
+  const onTaskReply = useCallback((reply: TaskReply) => taskReplies.answer(reply), [taskReplies]);
   const [myTaskTag, setMyTaskTag] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
@@ -186,8 +151,6 @@ export default function App() {
     feedback,
     nowSeconds,
   });
-  // useReducer's dispatch: stable, so the connection effect never reconnects for it.
-  const recordFeedEvent = dash.recordEvent;
   const [me, setMe] = useMyName(roomId);
   const historyAccess = {
     connected: status === 'connected',
@@ -265,17 +228,9 @@ export default function App() {
   const sendTaskFrame = (frame: TaskRequest): Promise<TaskReply | null> => {
     const ws = liveSocket();
     if (!ws || status !== 'connected') return Promise.resolve(null);
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        taskWaiters.current.delete(frame.request_id);
-        resolve(null);
-      }, TASK_REPLY_TIMEOUT_MS);
-      taskWaiters.current.set(frame.request_id, (reply) => {
-        clearTimeout(timer);
-        resolve(reply);
-      });
-      ws.send(JSON.stringify(frame));
-    });
+    const reply = taskReplies.wait(frame.request_id);
+    ws.send(JSON.stringify(frame));
+    return reply;
   };
 
   // Why the Add task form is off, if it is.
@@ -287,27 +242,10 @@ export default function App() {
         : null;
 
   const addTask = async (task: NewTask): Promise<boolean> => {
-    // A dashboard's task belongs to the room's repo, or to every repo when
-    // the room has several (or none seen yet).
-    const repos = new Set(
-      [...repoOf.current.values(), ...Object.values(tasks).map((t) => t.repo_id ?? '')].filter(Boolean),
-    );
-    const frame: TaskRequest = {
-      type: 'task',
-      request_id: `dash-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-      op: 'create',
-      title: task.title,
-      body: task.body,
-      files: task.files,
-      ...(task.areas.length ? { areas: task.areas } : {}),
-      depends_on: task.dependsOn,
-      repo_id: repos.size === 1 ? [...repos][0] : '',
-      suggested_for: task.suggestedFor,
-      as_name: task.asName,
-      dashboard_key: dashboardTaskKey(),
-    };
+    const repoIds = [...paths.repoIds(), ...Object.values(tasks).map((t) => t.repo_id ?? '')];
+    const frame = addTaskRequest(task, repoIds, dashboardTaskKey());
     if (roomSettings?.e2e) {
-      const decoder = e2eRef.current;
+      const decoder = connectionRef.current?.decoder;
       if (!decoder?.hasKey) {
         showToast('Open the room with its key to add tasks');
         return false;
@@ -339,13 +277,7 @@ export default function App() {
   };
 
   const cancelTask = async (taskId: string) => {
-    const reply = await sendTaskFrame({
-      type: 'task',
-      request_id: `dash-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-      op: 'cancel',
-      task_id: taskId,
-      dashboard_key: dashboardTaskKey(),
-    });
+    const reply = await sendTaskFrame(cancelTaskRequest(taskId, dashboardTaskKey()));
     if (!reply) showToast('No answer from the relay');
     else showToast(reply.ok ? `Cancelled ${taskId}` : taskRefusal(reply.reason));
   };
@@ -467,333 +399,21 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  useEffect(() => {
-    // State starts empty for this connection: App mounts once per room
-    // (RoomRoute keys it by code), and the cleanup below clears everything
-    // before a reconnect (new key, "Ask again") opens the next one.
-
-    let cancelled = false;
-    let roomMissing = false;
-    // Approval-required rooms: held at the door, and then refused (no retry:
-    // reconnecting would just queue another request for the owners).
-    let awaitingApproval = false;
-    let refused = false;
-    const paths = rawPaths.current;
-    const repos = repoOf.current;
-    // A new key reconnects: the relay's catch-up is then decrypted with it.
-    const e2e = new E2EDecoder(e2eKey, roomId, (state) => {
-      if (!cancelled) updateAccess({ type: 'e2e', state });
-    });
-    e2eRef.current = e2e;
-    // Merge order advice: asked once caught up, again (debounced) after each
-    // pending_update, and when the panel's Refresh is pressed.
-    let mergeOrderTimer: ReturnType<typeof setTimeout> | undefined;
-    const requestMergeOrder = (delayMs = MERGE_ORDER_DEBOUNCE_MS) => {
-      if (mergeOrderTimer) clearTimeout(mergeOrderTimer);
-      mergeOrderTimer = setTimeout(() => {
-        mergeOrderTimer = undefined;
-        const ws = wsRef.current;
-        if (!cancelled && ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(mergeOrderRequest()));
-      }, delayMs);
-    };
-    askMergeOrder.current = requestMergeOrder;
-    // Decryption is async; one chain keeps frames applied in arrival order.
-    let e2eChain: Promise<void> = Promise.resolve();
-    let retryTimer: ReturnType<typeof setTimeout> | undefined;
-    let attempt = 0;
-    // The relay rate-limits connection attempts. A flat retry sits at that
-    // budget forever and locks the dashboard out of its own room, so back off
-    // and let the server's retry_after win when it sends one.
-    let retryAfterMs = 0;
-    // Roster reconciliation: the catch-up re-announces every current member
-    // (user_joined) right after room_settings and room_policy_update. A lane
-    // still shown online but not re-announced left while this socket was
-    // down, and no user_left will ever come for it.
-    let rosterPhase: 'waiting' | 'collecting' | 'done' = 'waiting';
-    let announced = new Set<string>();
-    let rosterTimer: ReturnType<typeof setTimeout> | undefined;
-    const finishRoster = () => {
-      if (rosterPhase !== 'collecting') return;
-      rosterPhase = 'done';
-      if (rosterTimer) clearTimeout(rosterTimer);
-      updateRoom({ type: 'roster', present: announced, clock: readClock() });
-    };
-
-    const nextDelay = () => {
-      if (retryAfterMs > 0) {
-        const wait = retryAfterMs;
-        retryAfterMs = 0;
-        return wait;
-      }
-      const capped = Math.min(RECONNECT_BASE_MS * 2 ** attempt, RECONNECT_MAX_MS);
-      // Jitter keeps several dashboards from retrying in lockstep.
-      return capped * (0.5 + Math.random() * 0.5);
-    };
-
-    /** Remember how the relay names a path (and its repo) before e2e decoding. */
-    const notePaths = (raw: FeedEvent, decoded: FeedEvent) => {
-      const pairs: [string, string, string][] = [];
-      const repo = (raw as { repo_id?: string }).repo_id ?? '';
-      if ('file_path' in raw && 'file_path' in decoded) {
-        pairs.push([String(decoded.file_path), String(raw.file_path), repo]);
-      }
-      if (raw.type === 'activity_update' && decoded.type === 'activity_update') {
-        raw.changes.forEach((change, i) => {
-          const shown = decoded.changes[i]?.file_path;
-          if (shown) pairs.push([shown, change.file_path, repo]);
-        });
-      }
-      for (const [shown, relay, repoId] of pairs) {
-        remember(rawPaths.current, shown, relay);
-        if (repoId || !repoOf.current.has(relay)) remember(repoOf.current, relay, repoId);
-      }
-    };
-
-    const connect = () => {
-      if (cancelled || roomMissing || refused) return;
-
-      updateAccess({ type: 'connecting' });
-      rosterPhase = 'waiting';
-      announced = new Set<string>();
-      if (rosterTimer) clearTimeout(rosterTimer);
-      const ws = new WebSocket(wsUrl);
-      wsRef.current = ws;
-      ws.onopen = () => {
-        if (cancelled) {
-          ws.close();
-          return;
-        }
-        // Not "connected" yet: the relay accepts a socket before it may
-        // reject it (rate limit, approval). The backoff resets and the status
-        // turns live on the first catch-up frame (room_settings).
-        awaitingApproval = false;
-        ws.send(JSON.stringify(spectatorJoin(roomId)));
-      };
-
-      ws.onmessage = (event) => {
-        let msg: ServerMessage;
-        try {
-          msg = JSON.parse(event.data as string) as ServerMessage;
-        } catch {
-          // Length only: the frame is untrusted and may be huge or carry control characters.
-          console.warn('Invalid WS message', `(${String(event.data).length} chars)`);
-          return;
-        }
-
-        const applyDecoded = (item: FeedEvent) => {
-          e2eChain = e2eChain
-            .then(() => e2e.decode(item))
-            .then((decoded) => {
-              if (cancelled) return;
-              notePaths(item, decoded);
-              applyFeedEvent(decoded);
-            })
-            .catch((err: unknown) => console.warn('e2e: could not read a frame', err));
-        };
-
-        const applyFeedEvent = (item: FeedEvent) => {
-          if (!hasSafeKeys(item as { user_id?: unknown; decision_id?: unknown })) return;
-          const live = rosterPhase === 'done';
-          if (rosterPhase === 'collecting') {
-            if (item.type === 'user_joined') announced.add(item.user_id);
-            else if (item.type !== 'room_settings' && item.type !== 'room_policy_update') finishRoster();
-          } else if (live && 'timestamp' in item) {
-            // Live traffic, not stored catch-up: calibrates the relay clock.
-            observeServerTimestamp((item as { timestamp?: unknown }).timestamp);
-          }
-          if (item.type === 'room_settings' && rosterPhase === 'waiting') {
-            rosterPhase = 'collecting';
-            updateRoom({ type: 'catch_up' });
-            rosterTimer = setTimeout(finishRoster, ROSTER_SETTLE_MS);
-          }
-          recordFeedEvent(item);
-          notifyFeedEvent(roomId, item); // browser notifications (notifications.ts)
-          updateRoom({ type: 'event', event: item, live, clock: readClock() });
-          if (item.type === 'pending_update') requestMergeOrder();
-        };
-
-        switch (msg.type) {
-          case 'room_rejected':
-            if (msg.reason === MEMBER_REVOKED_REASON) {
-              // An owner removed this browser: what let it in no longer works.
-              forgetMemberToken(roomId);
-              forgetInviteSecret(roomId);
-              updateAccess({ type: 'revoked' });
-            }
-            if (isApprovalRefusal(msg.reason, awaitingApproval)) {
-              refused = true;
-              awaitingApproval = false;
-              updateAccess({ type: 'refused', notice: msg.reason });
-              ws.close();
-              break;
-            }
-            roomMissing = true;
-            updateAccess({ type: 'room_missing' });
-            showToast(msg.reason);
-            ws.close();
-            break;
-
-          case 'hivelane_feed':
-            for (const item of msg.events) applyDecoded(item);
-            break;
-
-          case 'history_chunk':
-            // Room history for the replay view or the recap, decoded like live frames.
-            void publishHistoryChunk(msg, (item) => e2e.decode(item));
-            break;
-
-          case 'user_joined':
-          case 'room_settings':
-            // The first catch-up frame: the relay admitted this socket.
-            if (rosterPhase === 'waiting') {
-              attempt = 0;
-              if (!awaitingApproval) updateAccess({ type: 'connected' });
-              requestMergeOrder();
-            }
-            applyDecoded(msg);
-            break;
-
-          case 'user_left':
-          case 'activity_update':
-          case 'conflict_alert':
-          case 'intent_update':
-          case 'edit_decision':
-          case 'plan_update':
-          case 'pending_update':
-          case 'exploration_update':
-          case 'decision_feedback_update':
-          case 'outcome_ledger_update':
-          case 'room_policy_update':
-          case 'task_update':
-          case 'negotiation_update':
-          case 'brief_update':
-          case 'nudged':
-          case 'hold_released':
-          case 'queue_reordered':
-            // Catch-up frames still arrive as individual messages via send().
-            applyDecoded(msg);
-            break;
-
-          case 'task_reply': {
-            // The answer to a task this dashboard added or cancelled. Only ids
-            // this tab minted (`dash-…`) are looked up, and only a function the
-            // tab stored is called.
-            const requestId = typeof msg.request_id === 'string' ? msg.request_id : '';
-            const waiter = requestId.startsWith('dash-') ? taskWaiters.current.get(requestId) : undefined;
-            if (typeof waiter === 'function') {
-              taskWaiters.current.delete(requestId);
-              waiter(msg);
-            }
-            break;
-          }
-
-          case 'brief_reply':
-            if (onPlanReply(msg) && msg.ok) updateRoom({ type: 'brief_reply', brief: msg.brief });
-            break;
-
-          case 'merge_order':
-            if (!isOurAnswer(msg)) break;
-            if (msg.reason === 'rate_limited') {
-              requestMergeOrder(MERGE_ORDER_RETRY_MS);
-              break;
-            }
-            e2eChain = e2eChain
-              .then(() => decodeMergeOrder(msg, e2e))
-              .then((decoded) => {
-                if (!cancelled) updateRoom({ type: 'merge_order', order: decoded });
-              })
-              .catch((err: unknown) => console.warn('e2e: could not read the merge order', err));
-            break;
-
-          case 'join_pending':
-            awaitingApproval = true;
-            updateAccess({ type: 'pending', notice: msg.reason });
-            break;
-
-          case 'join_resolved':
-            if (awaitingApproval) {
-              // Our own request: an owner let this dashboard in.
-              awaitingApproval = false;
-              updateAccess({ type: 'approved' });
-            }
-            updateAccess({ type: 'join_resolved', requestId: msg.request_id });
-            break;
-
-          case 'join_request':
-            updateAccess({ type: 'join_request', request: msg });
-            break;
-
-          case 'member_token':
-            // Let in (approved, or by invite link): remembered, so a reload
-            // or a reconnect is not asked again.
-            rememberMemberToken(roomId, msg.token);
-            break;
-
-          case 'room_access':
-            updateAccess({ type: 'room_access', access: msg });
-            break;
-
-          case 'rate_limited':
-            console.warn('rate_limited:', String(msg.reason).slice(0, 200));
-            retryAfterMs = Math.max(0, (msg.retry_after ?? 0) * 1000);
-            break;
-
-          case 'name_rejected':
-            console.warn('name_rejected:', String(msg.reason).slice(0, 200));
-            break;
-        }
-      };
-
-      ws.onclose = (event) => {
-        if (cancelled) return;
-        if (rosterTimer) clearTimeout(rosterTimer);
-        wsRef.current = null;
-        // closeCodes.ts: 1013 (slow socket dropped) and 4408 (join timeout)
-        // are transient and fall through to a backed-off reconnect.
-        const action = closeAction(event.code);
-        if (refused || action === 'refused') {
-          refused = true;
-          updateAccess({ type: 'refused' });
-          return;
-        }
-        if (roomMissing || action === 'room_missing') {
-          roomMissing = true;
-          updateAccess({ type: 'room_missing' });
-          return;
-        }
-        updateAccess({ type: 'disconnected' });
-        const delay = nextDelay();
-        attempt += 1;
-        retryTimer = setTimeout(connect, delay);
-      };
-
-      ws.onerror = () => {
-        ws.close();
-      };
-    };
-
-    connect();
-
-    return () => {
-      cancelled = true;
-      if (retryTimer) clearTimeout(retryTimer);
-      if (rosterTimer) clearTimeout(rosterTimer);
-      if (mergeOrderTimer) clearTimeout(mergeOrderTimer);
-      askMergeOrder.current = () => {};
-      wsRef.current?.close();
-      wsRef.current = null;
-      // The next connection replays the room, so nothing from this one may
-      // leak into it (lanes, conflicts, votes, scopes, owner state).
-      updateRoom({ type: 'reset' });
-      recordFeedEvent({ type: 'reset' });
-      updateAccess({
-        type: 'reset',
-        credentials: { isOwner: ownerToken(roomId) != null, tabInvite: inviteSecret(roomId) },
-      });
-      paths.clear();
-      repos.clear();
-    };
-  }, [wsUrl, e2eKey, roomId, joinAttempt, recordFeedEvent, showToast, onPlanReply]);
+  useRelayConnection({
+    connectionRef,
+    joinAttempt,
+    roomId,
+    wsUrl,
+    e2eKey,
+    socketRef: wsRef,
+    paths,
+    updateRoom,
+    updateAccess,
+    recordFeedEvent: dash.recordEvent,
+    onPlanReply,
+    onTaskReply,
+    showToast,
+  });
 
   const copyText = (label: string, text: string) => {
     void copyToClipboard(text).then((ok) => showToast(ok ? `${label} copied` : `Could not copy ${label.toLowerCase()}`));
@@ -947,9 +567,9 @@ export default function App() {
       return sent;
     },
     goFirst: (filePath, userId) => {
-      const relayPath = rawPaths.current.get(filePath) ?? filePath;
+      const relayPath = paths.relayPath(filePath);
       return sendOwnerFrame(
-        { type: 'queue_order', file_path: relayPath, repo_id: repoOf.current.get(relayPath) ?? '', first_user_id: userId },
+        { type: 'queue_order', file_path: relayPath, repo_id: paths.repoOf(relayPath), first_user_id: userId },
         `${userId} goes first on ${filePath}`,
       );
     },
@@ -968,7 +588,7 @@ export default function App() {
     showLane,
     vote: sendVote,
     retryJoin: () => setJoinAttempt((n) => n + 1),
-    refreshMergeOrder: () => askMergeOrder.current(0),
+    refreshMergeOrder: () => connectionRef.current?.requestMergeOrder(0),
     pickRecap,
     dismissRecap,
     pickHotspots,
