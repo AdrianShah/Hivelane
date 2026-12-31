@@ -256,7 +256,7 @@ def _pid_alive(pid: Optional[int]) -> bool:
     process = _spawned.get(pid)
     if process is not None and process.poll() is not None:
         return False
-    if os.name == "nt":
+    if sys.platform == "win32":
         # Not os.kill(pid, 0): on Windows that is TerminateProcess.
         import ctypes
         from ctypes import wintypes
@@ -297,7 +297,7 @@ def _looks_like_daemon(pid: int) -> bool:
     and the executable's name on Windows; True when it cannot tell."""
     command = ""
     try:
-        if os.name == "nt":
+        if sys.platform == "win32":
             command = _windows_image_name(pid)
         elif Path(f"/proc/{pid}/cmdline").exists():
             command = Path(f"/proc/{pid}/cmdline").read_bytes().replace(bytes(1), b" ").decode("utf-8", "replace")
@@ -319,6 +319,8 @@ def _looks_like_daemon(pid: int) -> bool:
 
 
 def _windows_image_name(pid: int) -> str:
+    if sys.platform != "win32":  # so mypy checks the rest for Windows only
+        return ""
     import ctypes
     from ctypes import wintypes
 
@@ -361,9 +363,9 @@ def _kill(pid: int) -> None:
         os.kill(pid, signal.SIGTERM)  # TerminateProcess on Windows
     except OSError:
         return
-    if os.name != "nt" and not _wait_dead(pid, 2.0):
+    if sys.platform != "win32" and not _wait_dead(pid, 2.0):
         try:
-            os.kill(pid, signal.SIGKILL)  # type: ignore[attr-defined]
+            os.kill(pid, signal.SIGKILL)
         except OSError:
             pass
 

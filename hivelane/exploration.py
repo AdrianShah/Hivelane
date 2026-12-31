@@ -211,7 +211,9 @@ class PeerExploration:
         for entry in data.get("paths") or []:
             if not isinstance(entry, dict) or not isinstance(entry.get("path"), str) or not entry["path"]:
                 continue
-            area = entry.get("area") if isinstance(entry.get("area"), str) else ""
+            area = entry.get("area")
+            if not isinstance(area, str):
+                area = ""
             kind = "search" if entry.get("kind") == "search" else "read"
             record.paths.pop(entry["path"], None)
             record.paths[entry["path"]] = (area, kind, local_time(entry.get("at")))
@@ -221,7 +223,9 @@ class PeerExploration:
             if not isinstance(entry, dict) or not isinstance(entry.get("area"), str):
                 continue
             files = [f for f in entry.get("files") or [] if isinstance(f, str)][:EXPLORATION_SUMMARY_FILES]
-            blob = entry.get("e2e") if isinstance(entry.get("e2e"), str) else ""
+            blob = entry.get("e2e")
+            if not isinstance(blob, str):
+                blob = ""
             record.summaries.pop(entry["area"], None)
             record.summaries[entry["area"]] = PeerSummary(
                 area=entry["area"],
