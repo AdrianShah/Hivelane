@@ -5,9 +5,9 @@
 /* The grain texture lives on the Home page only (.home::before in Home.css):
    over the live dashboard it sat above the header and softened data text. */
 
-/* A small press, but never on full-screen dialog backdrops or the fixed FAB
-   (both are buttons; a transform shifted the whole overlay). */
-button:not(:disabled):not(.overlay-backdrop):not(.fab):active {
+/* A small press, but never on full-screen dialog backdrops (they are buttons;
+   a transform shifted the whole overlay). */
+button:not(:disabled):not(.overlay-backdrop):active {
   transform: translateY(1px);
 }
 

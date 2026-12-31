@@ -36,24 +36,4 @@
   color: rgb(var(--c-on-muted));
 }
 
-/* Settings: label | value rows across the full width. */
-.settings-list > div:not(.h-px):not(.settings-actions) {
-  display: grid;
-  gap: 0.25rem 1.5rem;
-}
-
-@media (min-width: 768px) {
-  .settings-list > div:not(.h-px):not(.settings-actions) {
-    grid-template-columns: 14rem minmax(0, 1fr);
-    align-items: baseline;
-  }
-  .settings-list > div:not(.h-px):not(.settings-actions) > :not(:first-child) {
-    grid-column: 2;
-  }
-  .settings-list > div:not(.h-px):not(.settings-actions) > p,
-  .settings-list > div:not(.h-px):not(.settings-actions) > div {
-    margin-top: 0;
-  }
-}
-
 } /* @layer components */

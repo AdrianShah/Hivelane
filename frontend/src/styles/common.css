@@ -1,62 +1,7 @@
-/* Pieces several views share: header, sidebar, conflict banner, icon buttons,
-   section labels. */
+/* Pieces several views share: icon buttons, section labels, and the shape of
+   filled buttons and lanes. */
 
 @layer components {
-
-.glass-header {
-  background: var(--glass-header-bg);
-  border-bottom: 1px solid var(--glass-border);
-}
-
-.glass-sidebar {
-  background: var(--glass-sidebar-bg);
-  border-right: 1px solid var(--glass-border);
-}
-
-.conflict-banner {
-  background: var(--conflict-banner-bg);
-  color: var(--conflict-banner-fg);
-  border-bottom: 1px solid var(--conflict-banner-border);
-  box-shadow: inset 2px 0 0 var(--conflict-fg);
-}
-
-.conflict-banner__icon {
-  color: var(--conflict-fg);
-}
-
-.conflict-banner__who {
-  color: var(--conflict-banner-fg);
-}
-
-.conflict-banner__primary {
-  background: var(--conflict-banner-btn-bg);
-  color: var(--conflict-banner-btn-fg);
-}
-
-.conflict-banner__primary:hover {
-  filter: brightness(0.95);
-}
-
-.conflict-banner__ghost {
-  color: var(--conflict-banner-fg);
-  border: 1px solid var(--conflict-banner-ghost);
-}
-
-.conflict-banner__ghost:hover {
-  background: var(--control-bg);
-}
-
-.status-pill {
-  background: transparent;
-  border: 0;
-  padding-left: 0;
-  padding-right: 0;
-}
-
-.stat-chip {
-  background: transparent;
-  border: 0;
-}
 
 .icon-btn {
   color: rgb(var(--c-on-dim));
@@ -71,25 +16,7 @@
   background: var(--control-bg);
 }
 
-.nav-active {
-  background: var(--nav-active-bg);
-  color: var(--nav-active-fg);
-  /* Not tint alone: ~1.1:1 in light mode is no indicator (WCAG 1.4.11). */
-  box-shadow: inset 2px 0 0 var(--nav-active-bar);
-}
-
-.workspace-canvas {
-  background: rgb(var(--c-background));
-}
-
-.workspace-canvas h1 {
-  font-weight: 500;
-  letter-spacing: -0.03em;
-}
-
-.deploy-btn,
-.conflict-banner__primary,
-.conflict-banner__ghost {
+.deploy-btn {
   font-weight: 500;
   letter-spacing: 0;
   text-transform: none;

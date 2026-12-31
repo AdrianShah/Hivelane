@@ -24,19 +24,4 @@
   cursor: default;
 }
 
-.fab {
-  background: var(--fab-gradient);
-  color: var(--accent-fg);
-  box-shadow: var(--fab-shadow);
-  backdrop-filter: blur(8px);
-  transition:
-    transform 0.2s ease,
-    box-shadow 0.2s ease;
-}
-
-.fab:hover {
-  transform: translateY(-2px) scale(1.04);
-  box-shadow: var(--fab-shadow-hover);
-}
-
 } /* @layer components */

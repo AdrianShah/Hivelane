@@ -31,8 +31,6 @@
 
 .v3-app .lane-shell,
 .v3-app .surface-panel,
-.v3-app .share-panel,
-.v3-app .connect-panel,
 .v3-app .timeline-card,
 .v3-app .prevented-card {
   background: var(--v3-sheet);

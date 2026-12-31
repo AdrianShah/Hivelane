@@ -1,37 +1,11 @@
-/* Phones: the bottom tab bar and the narrow layout. */
+/* Phones: lanes stack, nothing scrolls sideways. */
 
 @layer components {
 
-/* Bottom tab bar (phones and small tablets; the sidebar takes over at md). */
-.mobile-nav {
-  background: var(--glass-header-bg);
-  backdrop-filter: blur(22px) saturate(1.4);
-  -webkit-backdrop-filter: blur(22px) saturate(1.4);
-  border-top: 1px solid var(--glass-border);
-  padding-bottom: env(safe-area-inset-bottom, 0);
-}
-
-.mobile-nav button {
-  color: rgb(var(--c-on-dim));
-}
-
-.mobile-nav button[aria-current='page'] {
-  color: var(--nav-active-fg);
-}
-
-.mobile-nav button[aria-current='page'] .mobile-nav__icon {
-  background: var(--nav-active-bg);
-}
-
-/* Read-only phone layout: everything stacks, nothing scrolls sideways. */
 @media (max-width: 640px) {
   .lane-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 0.9rem;
-  }
-
-  .mobile-readonly {
-    display: none !important;
   }
 
   .branch-badge {

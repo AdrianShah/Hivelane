@@ -39,11 +39,4 @@
   background: rgb(var(--c-lavender) / 0.85);
 }
 
-.prompt-panel,
-.analysis-panel {
-  background: var(--panel-bg);
-  backdrop-filter: blur(12px);
-  border: 1px solid var(--panel-border);
-}
-
 } /* @layer components */

@@ -29,8 +29,7 @@
   background: var(--v3-wait);
 }
 .v3-dot.is-offline,
-.v3-dot.is-idle,
-.v3-dot.is-empty {
+.v3-dot.is-idle {
   background: var(--v3-idle);
 }
 

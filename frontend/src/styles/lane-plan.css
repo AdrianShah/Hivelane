@@ -7,19 +7,6 @@
   background: var(--plan-bg);
 }
 
-.plan-marker {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  border: 1.5px solid var(--plan-mark);
-  background: transparent;
-}
-
-.plan-marker.is-edited {
-  background: var(--plan-mark);
-}
-
 .plan-check {
   flex: none;
   display: inline-grid;

@@ -33,13 +33,7 @@ body {
 
 /* .sr-only / sm:not-sr-only come from Tailwind. */
 
-.app-shell {
-  height: 100vh;
-  height: 100dvh;
-}
-
-kbd,
-.kbd {
+kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
