@@ -329,7 +329,7 @@ def plan_steps(items: Any, content_key: str = "content", status_key: str = "stat
 
 # A shared exploration note is capped by the daemon too; this is the
 # adapter's own bound on room text reaching the model.
-MAX_CONTEXT_CHARS = 700
+MAX_NOTE_CHARS = 700
 MAX_EXPLORE_PATHS = 20
 MAX_SEARCH_CHARS = 200
 
@@ -369,7 +369,7 @@ def context_note(ack: Any) -> str:
     Context only: it never carries or implies a decision."""
     if not isinstance(ack, dict):
         return ""
-    return clean_text(ack.get("context"), MAX_CONTEXT_CHARS) if isinstance(ack.get("context"), str) else ""
+    return clean_text(ack.get("context"), MAX_NOTE_CHARS) if isinstance(ack.get("context"), str) else ""
 
 
 # Shell commands an agent reads files with (Codex has no Read tool), by
