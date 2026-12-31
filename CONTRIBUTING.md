@@ -55,8 +55,21 @@ Add `-e ".[dev,symbols]"` to work on tree-sitter symbol extraction.
 `./setup.sh` (or `setup.ps1` on Windows) creates the venv and installs the CLI
 in one step.
 
-To run the whole stack locally (relay, dashboard, CLI against a test repo),
-follow [Development](README.md#development) in the README.
+### Run the whole stack locally
+
+Hivelane needs no API keys: the relay builds captions and conflict alerts from
+room state. Start each part in its own terminal, with the venv active.
+
+```bash
+# Relay (cp .env.example .env first to change its settings)
+uvicorn server.main:app --host 0.0.0.0 --port 8000 --reload
+
+# Dashboard, on http://localhost:5173
+cd frontend && npm install && npm run dev
+
+# CLI, in some other git repo; it uses the local relay by default
+cd path/to/a/test-repo && hivelane up
+```
 
 ## Run the checks
 
