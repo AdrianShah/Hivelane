@@ -134,8 +134,8 @@ def _explore_event(session_id: str, cwd: str, tool: Any, tool_input: Any, respon
     if tool == "read_many_files":
         # Include globs, not paths: recorded as a search over the cwd.
         include = tool_input.get("include")
-        pattern = " ".join(i for i in include if isinstance(i, str)) if isinstance(include, list) else ""
-        return base.explore_event(AGENT, session_id, cwd, [], search=pattern, tool=tool)
+        globs = " ".join(i for i in include if isinstance(i, str)) if isinstance(include, list) else ""
+        return base.explore_event(AGENT, session_id, cwd, [], search=globs, tool=tool)
     scope = tool_input.get("dir_path")
     pattern = tool_input.get("pattern")
     return base.explore_event(
