@@ -217,10 +217,6 @@ def project_root(raw: Optional[str]) -> Path:
     return root
 
 
-def daemon_url(port: int, path: str) -> str:
-    return f"http://127.0.0.1:{port}{path}"
-
-
 def normalize_room(raw: str) -> str:
     import re
 
@@ -430,11 +426,6 @@ def _retry_hint(raw: Optional[str]) -> str:
     if seconds >= 120:
         return f"Try again in about {round(seconds / 60)} minutes"
     return f"Try again in {seconds} seconds"
-
-
-def create_room(relay: str) -> str:
-    """Ask the relay for a fresh room code (POST /rooms)."""
-    return create_room_with_owner(relay)[0]
 
 
 def looks_like_link(raw: str) -> bool:
@@ -917,35 +908,6 @@ def load_settings(path: Path) -> dict[str, Any]:
         return base.load_settings(path)
     except base.SettingsError as exc:
         raise ConfigError(str(exc)) from None
-
-
-def save_settings(path: Path, settings: dict[str, Any]) -> None:
-    from hivelane.adapters import base
-
-    base.save_settings(path, settings)
-
-
-def has_hivelane_hooks(settings: dict[str, Any], events: Sequence[str]) -> bool:
-    """Every one of `events` carries a hivelane hook entry."""
-    from hivelane.adapters import base
-
-    return base.has_hivelane_hooks(settings, events)
-
-
-def merge_hooks(settings: dict[str, Any], desired: dict[str, list[dict[str, Any]]]) -> list[str]:
-    """Add hivelane's hook entries without disturbing anything already there."""
-    from hivelane.adapters import base
-
-    try:
-        return base.merge_hooks(settings, desired)
-    except base.SettingsError as exc:
-        raise ConfigError(str(exc)) from None
-
-
-def remove_hooks(settings: dict[str, Any]) -> list[str]:
-    from hivelane.adapters import base
-
-    return base.remove_hooks(settings)
 
 
 CODEX_REVIEW = "Codex asks you to review and trust new hooks (`/hooks`) before they run."
