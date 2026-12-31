@@ -19,7 +19,7 @@ from hivelane import merge_order as view
 from hivelane import order_cli
 from hivelane import pending as pending_work
 from hivelane.room_connection import RoomConnection
-from hivelane.protocol import PendingChanges, PendingFile, RoomSettings
+from hivelane.protocol import MergeOrderRequest, PendingChanges, PendingFile, RoomSettings
 from hivelane.tests.test_pending_changes import PY_SOURCE, cloned, git  # noqa: F401
 
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
@@ -113,11 +113,20 @@ def test_an_offline_connection_answers_at_once() -> None:
     assert asyncio.run(conn.merge_order_request("repo")) == {"ok": False, "reason": "offline"}
 
 
+def test_a_request_overtakes_what_nobody_waits_for() -> None:
+    # `hivelane order` gives up after a few seconds; after a reconnect the
+    # paced backlog alone can take longer than that.
+    conn = RoomConnection("ROOM", "ada")
+    conn._send(MergeOrderRequest(request_id="r1", repo_id="repo"))
+    assert conn.outbox.bulk.empty()
+    assert json.loads(conn.outbox.urgent.get_nowait())["type"] == "merge_order_request"
+
+
 def _answer_next_request(conn: RoomConnection, frame: dict[str, Any]) -> None:
     async def reply() -> None:
         while True:
-            if not conn.outbox.bulk.empty():
-                request = json.loads(conn.outbox.bulk.get_nowait())
+            if not conn.outbox.urgent.empty():
+                request = json.loads(conn.outbox.urgent.get_nowait())
                 assert request["type"] == "merge_order_request"
                 conn._dispatch_frame({**frame, "request_id": request["request_id"]})
                 return
