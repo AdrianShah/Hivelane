@@ -16,7 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from server import file_queue, main, metrics, room as room_module, room_manager as rm_module
+from server import file_queue, join_handshake, main, metrics, room as room_module, room_manager as rm_module, status_routes
 from server.file_queue import FileQueues
 from server.limits import TokenBucket
 from server.main import _edit_check_reason, app
@@ -25,6 +25,7 @@ from server.models import (
     ActivityMessage,
     FileChange,
     PlanConflict,
+    PlanConflicts,
     PlanMessage,
     RoomSettings,
 )
@@ -238,7 +239,7 @@ def test_derived_e2e_copies_are_trimmed_to_the_frame_budget() -> None:
         for i in range(50)
     ]
     main._fit_plan_conflicts(conflicts, "p1")
-    frame = main.PlanConflicts(conflicts=conflicts, request_id="p1").model_dump_json()
+    frame = PlanConflicts(conflicts=conflicts, request_id="p1").model_dump_json()
     assert len(frame) <= room_module.OUTBOUND_FRAME_BUDGET
     assert conflicts[0].e2e  # the most relevant keep theirs
     assert len(conflicts) == 50
@@ -376,7 +377,7 @@ def test_the_name_is_taken_as_soon_as_the_handshake_passes(relay: RoomManager) -
 
 
 def test_a_socket_that_never_joins_is_closed(relay: RoomManager, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(main, "HANDSHAKE_TIMEOUT_SECONDS", 0.3)
+    monkeypatch.setattr(join_handshake, "HANDSHAKE_TIMEOUT_SECONDS", 0.3)
     client = TestClient(app)
     room_id = client.post("/rooms").json()["room_id"]
     with client.websocket_connect(f"/ws/{room_id}") as idle:
@@ -490,7 +491,7 @@ def test_ranges_near_matches_the_brute_force_answer() -> None:
 
 
 def test_readyz_reports_version_and_commit(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(main, "RELAY_COMMIT", "abc123")
+    monkeypatch.setattr(status_routes, "RELAY_COMMIT", "abc123")
     body = TestClient(app).get("/readyz").json()
     assert body["commit"] == "abc123"
     assert isinstance(body["version"], str) and body["version"]

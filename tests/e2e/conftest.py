@@ -23,8 +23,7 @@ import uvicorn
 from websockets.sync.client import ClientConnection
 from websockets.sync.client import connect as ws_connect
 
-from server import limits
-from server import main as relay_main
+from server import limits, room_routes
 from server.main import app as relay_app
 from hivelane import auth
 from hivelane.daemon import Daemon
@@ -42,7 +41,7 @@ def _code_only_rooms_unless_marked(
     default (invite links) holds for approval; tests of invite links opt in
     with @pytest.mark.invite_links."""
     if request.node.get_closest_marker("invite_links") is None:
-        monkeypatch.setattr(relay_main, "INVITE_LINKS", False)
+        monkeypatch.setattr(room_routes, "INVITE_LINKS", False)
 
 
 @pytest.fixture(autouse=True)

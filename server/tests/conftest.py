@@ -44,11 +44,11 @@ def _code_only_rooms_unless_marked(
     without invite links; tests of invite links themselves opt back in with
     @pytest.mark.invite_links (test_invite_links.py)."""
     try:
-        from server import main
+        from server import room_routes
     except ImportError:  # Render rootDir=server
-        import main  # type: ignore[no-redef]
+        import room_routes  # type: ignore[no-redef]
     if request.node.get_closest_marker("invite_links") is None:
-        monkeypatch.setattr(main, "INVITE_LINKS", False)
+        monkeypatch.setattr(room_routes, "INVITE_LINKS", False)
 
 
 @pytest.fixture(autouse=True)

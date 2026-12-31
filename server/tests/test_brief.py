@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 try:
     from server import brief as brief_module
-    from server import main
+    from server import main, task_relay
     from server.limits import TokenBucket
     from server.models import PROTOCOL_VERSION, Brief, PlanTask, RoomSettings, Task
     from server.plan_board import PlanBoard
@@ -31,6 +31,7 @@ try:
 except ImportError:  # Render rootDir=server
     import brief as brief_module  # type: ignore[no-redef]
     import main  # type: ignore[no-redef]
+    import task_relay  # type: ignore[no-redef]
     from limits import TokenBucket  # type: ignore[no-redef]
     from models import (  # type: ignore[no-redef]
         PROTOCOL_VERSION,
@@ -259,7 +260,7 @@ HASH = "h:" + "a" * 32
 @pytest.fixture
 def live(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     """A room and a way into it: live.join(name) and live.watch(owner=...)."""
-    monkeypatch.setattr(main, "TASK_MIN_INTERVAL_SECONDS", 0.0)
+    monkeypatch.setattr(task_relay, "TASK_MIN_INTERVAL_SECONDS", 0.0)
     with contextlib.ExitStack() as sockets:
         client = TestClient(main.app)
         created = client.post("/rooms").json()
