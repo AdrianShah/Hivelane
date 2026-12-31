@@ -4,10 +4,11 @@
  * relay's clock, a departed agent's lane stays greyed out for a while. Separate
  * from laneReducer.ts because replay shares that one and has its own rules here.
  *
- * Pure apart from reading the clock, so node --test can load it.
+ * Pure: callers pass the time, so it is unit-tested under node --test
+ * (tests/unit/room-reducer.test.ts).
  */
-import type { ConflictAlert, LaneState as WireLaneState, PendingUpdate, PlanUpdate } from '../types';
-import { serverNowSeconds } from '../serverClock.ts';
+import type { ConflictAlert, LaneState as WireLaneState, PendingUpdate, PlanUpdate, UserJoined } from '../types';
+import { withEntry } from '../safeKey.ts';
 import { conflictKey, replaceConflict } from './laneReducer.ts';
 
 /** Matches server/room.py CONFLICT_WINDOW_SECONDS. */
@@ -44,6 +45,9 @@ export type LaneEntry = WireLaneState & {
   worktree: string;
 };
 
+/** The room's lanes by user_id. */
+export type Lanes = Record<string, LaneEntry>;
+
 export const BLANK_ENTRY: LaneEntry = {
   ...BLANK_LANE,
   offlineSince: null,
@@ -54,23 +58,71 @@ export const BLANK_ENTRY: LaneEntry = {
   worktree: '',
 };
 
+/** Lanes after user_joined. */
+export function laneJoined(prev: Lanes, item: UserJoined): Lanes {
+  const prior = prev[item.user_id];
+  const meta = {
+    parent: item.parent ?? '',
+    subagentType: item.subagent_type ?? '',
+    worktree: item.worktree ?? '',
+  };
+  if (prior) {
+    // A rejoin (or a member_update re-announce) restores the
+    // greyed-out lane, history intact, and relabels it.
+    const agent = item.agent && item.agent !== prior.agent ? item.agent : prior.agent;
+    const same =
+      agent === prior.agent &&
+      prior.offlineSince == null &&
+      meta.parent === prior.parent &&
+      meta.subagentType === prior.subagentType &&
+      meta.worktree === prior.worktree;
+    if (same) return prev;
+    return withEntry<LaneEntry>(prev, item.user_id, { ...prior, ...meta, agent, offlineSince: null });
+  }
+  return withEntry(prev, item.user_id, { ...BLANK_ENTRY, ...meta, agent: item.agent ?? 'unknown' });
+}
+
+/**
+ * Lanes after user_left. The lane is kept, greyed out: one that silently
+ * vanishes reads as "nobody to coordinate with" rather than "their
+ * coordination just stopped". pruneOfflineLanes drops it after the TTL.
+ */
+export function laneLeft(prev: Lanes, userId: string, nowMs: number): Lanes {
+  const prior = prev[userId];
+  if (!prior || prior.offlineSince != null) return prev;
+  return withEntry<LaneEntry>(prev, userId, { ...prior, offlineSince: nowMs });
+}
+
+/** Greys out every lane shown online whose agent is not in `present`. */
+export function keepPresent(prev: Lanes, present: ReadonlySet<string>, nowMs: number): Lanes {
+  let changed = false;
+  const next: Lanes = {};
+  for (const [id, lane] of Object.entries(prev)) {
+    if (lane.offlineSince == null && !present.has(id)) {
+      changed = true;
+      next[id] = { ...lane, offlineSince: nowMs };
+    } else {
+      next[id] = lane;
+    }
+  }
+  return changed ? next : prev;
+}
+
 function isExpired(event: { timestamp: number }, nowSeconds: number): boolean {
   return nowSeconds - event.timestamp > CONFLICT_TTL_SECONDS;
 }
 
-export function pruneExpired(prev: ConflictAlert[]): ConflictAlert[] {
-  const now = serverNowSeconds();
-  const next = prev.filter((c) => !isExpired(c, now));
+export function pruneExpired(prev: ConflictAlert[], nowSeconds: number): ConflictAlert[] {
+  const next = prev.filter((c) => !isExpired(c, nowSeconds));
   return next.length === prev.length ? prev : next;
 }
 
-export function pruneLaneDecisions(prev: Record<string, LaneEntry>): Record<string, LaneEntry> {
-  const now = serverNowSeconds();
+export function pruneLaneDecisions(prev: Lanes, nowSeconds: number): Lanes {
   let changed = false;
-  const next: Record<string, LaneEntry> = {};
+  const next: Lanes = {};
   for (const [id, lane] of Object.entries(prev)) {
-    const kept = lane.decisions.filter((d) => !isExpired(d, now));
-    const planExpired = lane.plan != null && lane.plan.expires_at < now;
+    const kept = lane.decisions.filter((d) => !isExpired(d, nowSeconds));
+    const planExpired = lane.plan != null && lane.plan.expires_at < nowSeconds;
     if (kept.length === lane.decisions.length && !planExpired) {
       next[id] = lane;
     } else {
@@ -81,12 +133,11 @@ export function pruneLaneDecisions(prev: Record<string, LaneEntry>): Record<stri
   return changed ? next : prev;
 }
 
-export function pruneOfflineLanes(prev: Record<string, LaneEntry>): Record<string, LaneEntry> {
-  const now = Date.now();
+export function pruneOfflineLanes(prev: Lanes, nowMs: number): Lanes {
   let changed = false;
-  const next: Record<string, LaneEntry> = {};
+  const next: Lanes = {};
   for (const [id, lane] of Object.entries(prev)) {
-    if (lane.offlineSince != null && now - lane.offlineSince > OFFLINE_LANE_TTL_MS) {
+    if (lane.offlineSince != null && nowMs - lane.offlineSince > OFFLINE_LANE_TTL_MS) {
       changed = true;
     } else {
       next[id] = lane;
@@ -95,8 +146,8 @@ export function pruneOfflineLanes(prev: Record<string, LaneEntry>): Record<strin
   return changed ? next : prev;
 }
 
-export function upsertConflict(prev: ConflictAlert[], next: ConflictAlert): ConflictAlert[] {
-  if (isExpired(next, serverNowSeconds())) {
+export function upsertConflict(prev: ConflictAlert[], next: ConflictAlert, nowSeconds: number): ConflictAlert[] {
+  if (isExpired(next, nowSeconds)) {
     // Too old to show: it only clears this pair's earlier alert.
     const key = conflictKey(next);
     const without = prev.filter((c) => conflictKey(c) !== key);

@@ -1,5 +1,5 @@
-import { applyExplorationUpdate, explorationTotals, type ExplorationCounters } from './dashboard/exploration';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { explorationTotals } from './dashboard/exploration';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
   decodeMergeOrder,
   isOurAnswer,
@@ -26,27 +26,14 @@ import { copyText as copyToClipboard } from './clipboard';
 import { isCommandMenuKey } from './dashboard/commands';
 import { fileMatches, isFiltering, matchesLane } from './dashboard/filters';
 import { deriveLane } from './dashboard/laneFacts';
-import {
-  applyLaneEvent,
-  conflictKey,
-  isActionableConflict,
-  pendingFiles,
-  pendingTruncated,
-} from './dashboard/laneReducer';
+import { conflictKey, pendingFiles, pendingTruncated } from './dashboard/laneReducer';
 import { laneState } from './dashboard/laneState';
-import {
-  BLANK_ENTRY,
-  pruneExpired,
-  pruneLaneDecisions,
-  pruneOfflineLanes,
-  upsertConflict,
-  type LaneEntry,
-} from './dashboard/liveLanes';
 import { personColor } from './dashboard/people';
 import { lastDecisionFor } from './dashboard/sessionLog';
-import { applyTaskEvent, areasIgnored, claimedBy, laneProgress, taskRefusal } from './dashboard/taskReducer';
-import { applyNegotiationEvent, threadActivity } from './dashboard/negotiationReducer';
-import { applyBriefEvent } from './dashboard/briefReducer';
+import { areasIgnored, claimedBy, laneProgress, taskRefusal } from './dashboard/taskReducer';
+import { createAccessState, reduceAccess } from './dashboard/accessReducer';
+import { createRoomState, reduceRoom } from './dashboard/roomReducer';
+import { readClock } from './dashboard/clock';
 import { mainNames } from './dashboard/identity';
 import { useAwayRecap } from './dashboard/useAwayRecap';
 import { useHotspots } from './dashboard/useHotspots';
@@ -54,15 +41,9 @@ import { useMyName } from './dashboard/useMyName';
 import { useDashboardState, viewFromParam } from './dashboard/useDashboardState';
 import { useThemePref } from './dashboard/useTheme';
 import { readViewParam } from './dashboard/useUrlState';
-import { applyBriefReply } from './dashboard/planControl';
 import { usePlanControl } from './dashboard/usePlanControl';
-import {
-  applyFeedbackUpdate,
-  decisionScope,
-  type FeedbackMap,
-  type Vote,
-} from './detection';
-import { E2EDecoder, forgetRoomKey, rememberRoomKey, takeRoomKey, type E2EState } from './e2e';
+import type { Vote } from './detection';
+import { E2EDecoder, forgetRoomKey, rememberRoomKey, takeRoomKey } from './e2e';
 import { notifyFeedEvent } from './notifications';
 import { normalizeRoomCode, relayHttpOrigin, roomLink, roomPath, roomWsUrl, shareLink } from './relayUrl';
 import { publishHistoryChunk } from './replay';
@@ -78,28 +59,20 @@ import {
   spectatorJoin,
   takeInviteSecret,
 } from './roomAccess';
-import { hasSafeKeys, withEntry } from './safeKey';
-import { applyLedgerUpdate, sumLedgers, type LedgerMap } from './dashboard/ledger';
+import { hasSafeKeys } from './safeKey';
+import { sumLedgers } from './dashboard/ledger';
 import { observeServerTimestamp, serverNowSeconds } from './serverClock';
 import { dashboardTag, dashboardTaskKey } from './taskKey';
 import type {
-  Brief,
-  ConflictAlert,
   DecisionFeedback,
-  DecisionScope,
   FeedEvent,
   HoldRelease,
   InviteRotate,
   JoinDecision,
-  JoinRequest,
   MemberRevoke,
-  RoomAccess,
   Nudge,
-  MergeOrder,
-  NegotiationThread,
   QueueOrder,
   RoomPolicy,
-  RoomSettingsUpdate,
   ServerMessage,
   Task,
   TaskReply,
@@ -109,8 +82,6 @@ import DashboardView from './v3/DashboardView';
 import Header from './v3/Header';
 import {
   CONN_LABEL,
-  type ActivityItem,
-  type ConnStatus,
   type HeldEdit,
   type LaneView,
   type V3Actions,
@@ -131,25 +102,14 @@ const RECONNECT_MAX_MS = 30_000;
 const CLOCK_TICK_MS = 5_000;
 // How long a task the dashboard sent waits for the relay's task_reply.
 const TASK_REPLY_TIMEOUT_MS = 8_000;
-/** Per-decision bookkeeping kept for this session (scopes, vote tallies). */
-const MAX_TRACKED_DECISIONS = 500;
 /** With no non-roster frame after it, the catch-up roster ends this long after room_settings. */
 const ROSTER_SETTLE_MS = 2_000;
 /** Relay round trip (GET /readyz) for the Relay number and the sidebar footer. */
 const RTT_INTERVAL_MS = 15_000;
 const RTT_SAMPLES = 24;
-/** Room events kept for the activity rail. */
-const MAX_ACTIVITY = 40;
 /** Paths remembered for e2e raw-path and repo lookups. */
 const MAX_PATHS = 500;
 const DEFAULT_PING = 'Check the Hivelane dashboard: a teammate needs a word about your edit.';
-
-/** The newest `max` keys of a record (insertion order), or `prev` when within bounds. */
-function capRecord<T>(prev: Record<string, T>, max: number): Record<string, T> {
-  const keys = Object.keys(prev);
-  if (keys.length <= max) return prev;
-  return Object.fromEntries(keys.slice(keys.length - max).map((k) => [k, prev[k]]));
-}
 
 function remember<K, V>(map: Map<K, V>, key: K, value: V): void {
   map.delete(key);
@@ -163,23 +123,10 @@ export default function App() {
   const roomId = normalizeRoomCode(rawCode ?? '');
   const wsUrl = useMemo(() => roomWsUrl(roomId), [roomId]);
 
-  const [users, setUsers] = useState<Record<string, LaneEntry>>({});
-  const [conflicts, setConflicts] = useState<ConflictAlert[]>([]);
-  const [conflictHistory, setConflictHistory] = useState<ConflictAlert[]>([]);
-  // The room's task list (task_update frames; read-only here).
-  const [tasks, setTasks] = useState<Record<string, Task>>({});
-  // What the team is building (brief_update frames); null when there is no plan.
-  const [brief, setBrief] = useState<Brief | null>(null);
-  // The relay's suggested landing order for unpushed work (dashboard/mergeOrder.ts).
-  const [mergeOrder, setMergeOrder] = useState<MergeOrder | null>(null);
+  // What the relay says the room contains (dashboard/roomReducer.ts).
+  const [room, updateRoom] = useReducer(reduceRoom, undefined, createRoomState);
+  const { users, conflicts, tasks, brief, roomSettings, feedback, myVotes } = room;
   const askMergeOrder = useRef<(delayMs?: number) => void>(() => {});
-  // Members' shared exploration counters (dashboard/exploration.ts).
-  const [explorationCounters, setExplorationCounters] = useState<ExplorationCounters>({});
-  // Agent-to-agent negotiation threads (negotiation_update frames).
-  const [negotiations, setNegotiations] = useState<Record<string, NegotiationThread>>({});
-  // Conflict windows the relay enforces here; null until its catch-up arrives.
-  const [roomSettings, setRoomSettings] = useState<RoomSettingsUpdate | null>(null);
-  const [status, setStatus] = useState<ConnStatus>('connecting');
   // Refreshes time-derived labels when no frames arrive. Deliberately coarse:
   // a 1 s tick here re-rendered the whole dashboard every second.
   const [, setClockMs] = useState(() => Date.now());
@@ -191,38 +138,24 @@ export default function App() {
   const [creatingRoom, setCreatingRoom] = useState(false);
   const [toasts, showToast, dismissToast] = useToasts();
   const wsRef = useRef<WebSocket | null>(null);
-  // Detection-quality bookkeeping for decisions seen this session.
-  const [decisionScopes, setDecisionScopes] = useState<Record<string, DecisionScope>>({});
-  const [feedback, setFeedback] = useState<FeedbackMap>({});
-  // Members' outcome ledgers (outcome_ledger_update, dashboard/ledger.ts).
-  const [ledgers, setLedgers] = useState<LedgerMap>({});
-  const [myVotes, setMyVotes] = useState<Record<string, Vote>>({});
   // End-to-end encrypted rooms: the passphrase (from #k= or pasted; never
-  // sent to the relay) and what the decoder could make of the room's frames.
-  // Read during the first render (main.tsx remounts App per room), so the
-  // first connection already has it: no second connect, never the old room's key.
+  // sent to the relay). Read during the first render (main.tsx remounts App
+  // per room), so the first connection already has it: no second connect,
+  // never the old room's key.
   const [e2eKey, setE2EKey] = useState<string | null>(() => takeRoomKey(roomId));
-  const [e2eState, setE2EState] = useState<E2EState>('off');
-  // Room access: this tab owns the room when it holds the owner token that
-  // POST /rooms returned (see roomAccess.ts).
-  const [isOwner, setIsOwner] = useState(() => ownerToken(roomId) != null);
-  // The share link's #invite= secret, taken from the address bar on the first
-  // render (and stripped from it) so the first join already carries it.
-  const [tabInvite, setTabInvite] = useState<string | null>(() => takeInviteSecret(roomId));
-  // Owners only: the relay's room_access (invite secret, remembered people).
-  const [access, setAccess] = useState<RoomAccess | null>(null);
-  const [requireApproval, setRequireApproval] = useState<boolean | null>(null);
-  const [joinRequests, setJoinRequests] = useState<JoinRequest[]>([]);
-  // The relay's words while waiting for approval, or after being refused.
-  const [accessNotice, setAccessNotice] = useState<string | null>(null);
+  // Whether the relay let this dashboard in, and as what (dashboard/accessReducer.ts).
+  // The first render takes the share link's #invite= secret from the address
+  // bar (and strips it), so the first join already carries it.
+  const [{ status, isOwner, tabInvite, access, accessNotice, joinRequests, e2eState }, updateAccess] = useReducer(
+    reduceAccess,
+    roomId,
+    (id) => createAccessState({ isOwner: ownerToken(id) != null, tabInvite: takeInviteSecret(id) }),
+  );
   // Bumped by "Ask again" to reconnect after a refusal.
   const [joinAttempt, setJoinAttempt] = useState(0);
-  // v3: relay round trip, owner resolve actions, room activity, overlays.
+  // v3: relay round trip, overlays.
   const [rttMs, setRttMs] = useState<number | null>(null);
   const [rttHistory, setRttHistory] = useState<number[]>([]);
-  const [releasedAt, setReleasedAt] = useState<Record<string, number>>({});
-  const [queuedAt, setQueuedAt] = useState<Record<string, number>>({});
-  const [activity, setActivity] = useState<ActivityItem[]>([]);
   const [commandOpen, setCommandOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   // Displayed path -> the relay's (a hash in e2e rooms), and relay path ->
@@ -263,12 +196,6 @@ export default function App() {
   };
   const { recap, pickRecap, dismissRecap } = useAwayRecap({ roomId, ...historyAccess });
   const { hotspots, pickHotspots } = useHotspots({ ...historyAccess, log: dash.log, recapHistory: recap.history });
-
-  const addActivity = useCallback((kind: ActivityItem['kind'], text: string, timestamp: number) => {
-    setActivity((prev) =>
-      [{ id: `${kind}:${timestamp}:${text}`, kind, text, timestamp }, ...prev].slice(0, MAX_ACTIVITY),
-    );
-  }, []);
 
   const liveSocket = (): WebSocket | null => {
     const ws = wsRef.current;
@@ -319,7 +246,7 @@ export default function App() {
   const decideJoin = (requestId: string, approve: boolean) => {
     if (!sendAccessFrame({ type: 'join_decision', request_id: requestId, approve })) return;
     // The relay confirms with join_resolved; drop it here at once anyway.
-    setJoinRequests((prev) => prev.filter((r) => r.request_id !== requestId));
+    updateAccess({ type: 'join_resolved', requestId });
   };
 
   const setApprovalPolicy = (value: boolean) => {
@@ -451,7 +378,7 @@ export default function App() {
     }
     const frame: DecisionFeedback = { type: 'decision_feedback', decision_id: decisionId, useful: vote === 'useful' };
     ws.send(JSON.stringify(frame));
-    setMyVotes((prev) => capRecord({ ...prev, [decisionId]: vote }, MAX_TRACKED_DECISIONS));
+    updateRoom({ type: 'vote', decisionId, vote });
   };
   // A stable identity for memoized lanes and timeline rows; calls the latest closure.
   const sendVoteRef = useRef(sendVoteNow);
@@ -500,10 +427,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const id = setInterval(() => {
-      setConflicts(pruneExpired);
-      setUsers((prev) => pruneOfflineLanes(pruneLaneDecisions(prev)));
-    }, CONFLICT_PRUNE_INTERVAL_MS);
+    const id = setInterval(() => updateRoom({ type: 'prune', clock: readClock() }), CONFLICT_PRUNE_INTERVAL_MS);
     return () => clearInterval(id);
   }, []);
 
@@ -558,7 +482,7 @@ export default function App() {
     const repos = repoOf.current;
     // A new key reconnects: the relay's catch-up is then decrypted with it.
     const e2e = new E2EDecoder(e2eKey, roomId, (state) => {
-      if (!cancelled) setE2EState(state);
+      if (!cancelled) updateAccess({ type: 'e2e', state });
     });
     e2eRef.current = e2e;
     // Merge order advice: asked once caught up, again (debounced) after each
@@ -592,24 +516,7 @@ export default function App() {
       if (rosterPhase !== 'collecting') return;
       rosterPhase = 'done';
       if (rosterTimer) clearTimeout(rosterTimer);
-      const present = announced;
-      setUsers((prev) => {
-        let changed = false;
-        const next: Record<string, LaneEntry> = {};
-        for (const [id, lane] of Object.entries(prev)) {
-          if (lane.offlineSince == null && !present.has(id)) {
-            changed = true;
-            next[id] = { ...lane, offlineSince: Date.now() };
-          } else {
-            next[id] = lane;
-          }
-        }
-        return changed ? next : prev;
-      });
-      setConflicts((prev) => {
-        const kept = prev.filter((c) => c.users.every((u) => present.has(u)));
-        return kept.length === prev.length ? prev : kept;
-      });
+      updateRoom({ type: 'roster', present: announced, clock: readClock() });
     };
 
     const nextDelay = () => {
@@ -645,9 +552,7 @@ export default function App() {
     const connect = () => {
       if (cancelled || roomMissing || refused) return;
 
-      setStatus('connecting');
-      // Pending requests and the policy come back in the catch-up.
-      setJoinRequests([]);
+      updateAccess({ type: 'connecting' });
       rosterPhase = 'waiting';
       announced = new Set<string>();
       if (rosterTimer) clearTimeout(rosterTimer);
@@ -698,157 +603,13 @@ export default function App() {
           }
           if (item.type === 'room_settings' && rosterPhase === 'waiting') {
             rosterPhase = 'collecting';
-            // The catch-up brings the brief again if the room still has one: a
-            // plan cleared while this socket was down must not stay on screen.
-            setBrief(null);
+            updateRoom({ type: 'catch_up' });
             rosterTimer = setTimeout(finishRoster, ROSTER_SETTLE_MS);
           }
           recordFeedEvent(item);
           notifyFeedEvent(roomId, item); // browser notifications (notifications.ts)
-          switch (item.type) {
-            case 'user_joined':
-              if (live) addActivity('join', `${item.user_id} joined`, serverNowSeconds());
-              setUsers((prev) => {
-                const prior = prev[item.user_id];
-                const meta = {
-                  parent: item.parent ?? '',
-                  subagentType: item.subagent_type ?? '',
-                  worktree: item.worktree ?? '',
-                };
-                if (prior) {
-                  // A rejoin (or a member_update re-announce) restores the
-                  // greyed-out lane, history intact, and relabels it.
-                  const agent = item.agent && item.agent !== prior.agent ? item.agent : prior.agent;
-                  const same =
-                    agent === prior.agent &&
-                    prior.offlineSince == null &&
-                    meta.parent === prior.parent &&
-                    meta.subagentType === prior.subagentType &&
-                    meta.worktree === prior.worktree;
-                  if (same) return prev;
-                  return withEntry(prev, item.user_id, { ...prior, ...meta, agent, offlineSince: null });
-                }
-                return withEntry(prev, item.user_id, { ...BLANK_ENTRY, ...meta, agent: item.agent ?? 'unknown' });
-              });
-              break;
-
-            case 'user_left':
-              addActivity('leave', `${item.user_id} left`, serverNowSeconds());
-              // Keep the lane, greyed out: a lane that silently vanishes reads
-              // as "nobody to coordinate with" rather than "their coordination
-              // just stopped". pruneOfflineLanes drops it after the TTL.
-              setUsers((prev) => {
-                const prior = prev[item.user_id];
-                if (!prior || prior.offlineSince != null) return prev;
-                return withEntry(prev, item.user_id, { ...prior, offlineSince: Date.now() });
-              });
-              setConflicts((prev) => prev.filter((c) => !c.users.includes(item.user_id)));
-              break;
-
-            case 'decision_feedback_update':
-              setFeedback((prev) => capRecord(applyFeedbackUpdate(prev, item), MAX_TRACKED_DECISIONS));
-              break;
-
-            case 'outcome_ledger_update':
-              setLedgers((prev) => applyLedgerUpdate(prev, item));
-              break;
-
-            case 'activity_update':
-            case 'intent_update':
-            case 'plan_update':
-            case 'edit_decision':
-              if (item.type === 'edit_decision' && item.decision_id) {
-                const id = item.decision_id;
-                const scope = decisionScope(item);
-                setDecisionScopes((prev) =>
-                  prev[id] === scope ? prev : capRecord(withEntry(prev, id, scope), MAX_TRACKED_DECISIONS),
-                );
-              }
-              // dashboard/laneReducer.ts: the same rules the replay fold uses.
-              setUsers((prev) => {
-                const next = applyLaneEvent(prev[item.user_id] ?? BLANK_ENTRY, item);
-                return withEntry(
-                  prev,
-                  item.user_id,
-                  item.type === 'activity_update' ? { ...next, timestamp: item.timestamp } : next,
-                );
-              });
-              break;
-
-            case 'pending_update':
-              requestMergeOrder();
-              // Unpushed work (laneReducer.ts). A report the relay kept for a
-              // member who has left opens their lane greyed out, so the work
-              // they still have to push stays visible.
-              setUsers((prev) => {
-                const prior = prev[item.user_id];
-                const base = prior ?? (item.online === false ? { ...BLANK_ENTRY, offlineSince: Date.now() } : BLANK_ENTRY);
-                if (!prior && item.files.length === 0) return prev;
-                return withEntry(prev, item.user_id, applyLaneEvent(base, item));
-              });
-              break;
-
-            case 'room_settings':
-              setRoomSettings(item);
-              break;
-
-            case 'room_policy_update':
-              setRequireApproval(item.require_approval);
-              break;
-
-            case 'task_update':
-              setTasks((prev) => applyTaskEvent(prev, item));
-              break;
-
-            case 'brief_update':
-              setBrief((prev) => applyBriefEvent(prev, item));
-              break;
-
-            case 'exploration_update':
-              setExplorationCounters((prev) => applyExplorationUpdate(prev, item));
-              break;
-            case 'negotiation_update':
-              setNegotiations((prev) => applyNegotiationEvent(prev, item));
-              addActivity('request', threadActivity(item.thread, Date.now() / 1000), item.thread.updated_at);
-              break;
-
-            case 'conflict_alert':
-              setConflicts((prev) => upsertConflict(prev, item));
-              if (isActionableConflict(item)) {
-                setConflictHistory((prev) => {
-                  const without = prev.filter((c) => conflictKey(c) !== conflictKey(item));
-                  return [item, ...without].slice(0, 20);
-                });
-              }
-              break;
-
-            case 'hold_released':
-              setReleasedAt((prev) => withEntry(prev, item.user_id, item.timestamp));
-              addActivity('release', `${item.user_id}'s hold on ${item.file_path} was released`, item.timestamp);
-              break;
-
-            case 'queue_reordered':
-              setReleasedAt((prev) => withEntry(prev, item.first_user_id, item.timestamp));
-              setQueuedAt((prev) => {
-                let next = prev;
-                for (const waiting of item.waiting) next = withEntry(next, waiting, item.timestamp);
-                return next;
-              });
-              addActivity(
-                'reorder',
-                `${item.first_user_id} goes first on ${item.file_path}${item.waiting.length ? `; ${item.waiting.join(', ')} waits` : ''}`,
-                item.timestamp,
-              );
-              break;
-
-            case 'nudged':
-              addActivity(
-                'ping',
-                `${item.user_id} was pinged${item.delivered ? '' : ' (not connected)'}${item.text ? `: ${item.text}` : ''}`,
-                item.timestamp,
-              );
-              break;
-          }
+          updateRoom({ type: 'event', event: item, live, clock: readClock() });
+          if (item.type === 'pending_update') requestMergeOrder();
         };
 
         switch (msg.type) {
@@ -857,18 +618,17 @@ export default function App() {
               // An owner removed this browser: what let it in no longer works.
               forgetMemberToken(roomId);
               forgetInviteSecret(roomId);
-              setTabInvite(null);
+              updateAccess({ type: 'revoked' });
             }
             if (isApprovalRefusal(msg.reason, awaitingApproval)) {
               refused = true;
               awaitingApproval = false;
-              setStatus('refused');
-              setAccessNotice(msg.reason);
+              updateAccess({ type: 'refused', notice: msg.reason });
               ws.close();
               break;
             }
             roomMissing = true;
-            setStatus('room_missing');
+            updateAccess({ type: 'room_missing' });
             showToast(msg.reason);
             ws.close();
             break;
@@ -887,7 +647,7 @@ export default function App() {
             // The first catch-up frame: the relay admitted this socket.
             if (rosterPhase === 'waiting') {
               attempt = 0;
-              if (!awaitingApproval) setStatus('connected');
+              if (!awaitingApproval) updateAccess({ type: 'connected' });
               requestMergeOrder();
             }
             applyDecoded(msg);
@@ -928,7 +688,7 @@ export default function App() {
           }
 
           case 'brief_reply':
-            if (onPlanReply(msg) && msg.ok) setBrief((prev) => applyBriefReply(prev, msg.brief));
+            if (onPlanReply(msg) && msg.ok) updateRoom({ type: 'brief_reply', brief: msg.brief });
             break;
 
           case 'merge_order':
@@ -940,29 +700,27 @@ export default function App() {
             e2eChain = e2eChain
               .then(() => decodeMergeOrder(msg, e2e))
               .then((decoded) => {
-                if (!cancelled) setMergeOrder(decoded);
+                if (!cancelled) updateRoom({ type: 'merge_order', order: decoded });
               })
               .catch((err: unknown) => console.warn('e2e: could not read the merge order', err));
             break;
 
           case 'join_pending':
             awaitingApproval = true;
-            setStatus('pending');
-            setAccessNotice(msg.reason);
+            updateAccess({ type: 'pending', notice: msg.reason });
             break;
 
           case 'join_resolved':
             if (awaitingApproval) {
               // Our own request: an owner let this dashboard in.
               awaitingApproval = false;
-              setStatus('connected');
-              setAccessNotice(null);
+              updateAccess({ type: 'approved' });
             }
-            setJoinRequests((prev) => prev.filter((r) => r.request_id !== msg.request_id));
+            updateAccess({ type: 'join_resolved', requestId: msg.request_id });
             break;
 
           case 'join_request':
-            setJoinRequests((prev) => (prev.some((r) => r.request_id === msg.request_id) ? prev : [...prev, msg]));
+            updateAccess({ type: 'join_request', request: msg });
             break;
 
           case 'member_token':
@@ -972,7 +730,7 @@ export default function App() {
             break;
 
           case 'room_access':
-            setAccess(msg);
+            updateAccess({ type: 'room_access', access: msg });
             break;
 
           case 'rate_limited':
@@ -995,15 +753,15 @@ export default function App() {
         const action = closeAction(event.code);
         if (refused || action === 'refused') {
           refused = true;
-          setStatus('refused');
+          updateAccess({ type: 'refused' });
           return;
         }
         if (roomMissing || action === 'room_missing') {
           roomMissing = true;
-          setStatus('room_missing');
+          updateAccess({ type: 'room_missing' });
           return;
         }
-        setStatus('disconnected');
+        updateAccess({ type: 'disconnected' });
         const delay = nextDelay();
         attempt += 1;
         retryTimer = setTimeout(connect, delay);
@@ -1022,37 +780,20 @@ export default function App() {
       if (rosterTimer) clearTimeout(rosterTimer);
       if (mergeOrderTimer) clearTimeout(mergeOrderTimer);
       askMergeOrder.current = () => {};
-      setMergeOrder(null);
       wsRef.current?.close();
       wsRef.current = null;
       // The next connection replays the room, so nothing from this one may
       // leak into it (lanes, conflicts, votes, scopes, owner state).
-      setUsers({});
-      setConflicts([]);
-      setConflictHistory([]);
-      setTasks({});
-      setBrief(null);
-      setNegotiations({});
+      updateRoom({ type: 'reset' });
       recordFeedEvent({ type: 'reset' });
-      setRoomSettings(null);
-      setStatus('connecting');
-      setIsOwner(ownerToken(roomId) != null);
-      setTabInvite(inviteSecret(roomId));
-      setAccess(null);
-      setRequireApproval(null);
-      setJoinRequests([]);
-      setAccessNotice(null);
-      setDecisionScopes({});
-      setFeedback({});
-      setMyVotes({});
-      setReleasedAt({});
-      setQueuedAt({});
-      setActivity([]);
-      setE2EState('off');
+      updateAccess({
+        type: 'reset',
+        credentials: { isOwner: ownerToken(roomId) != null, tabInvite: inviteSecret(roomId) },
+      });
       paths.clear();
       repos.clear();
     };
-  }, [wsUrl, e2eKey, roomId, joinAttempt, recordFeedEvent, showToast, addActivity, onPlanReply]);
+  }, [wsUrl, e2eKey, roomId, joinAttempt, recordFeedEvent, showToast, onPlanReply]);
 
   const copyText = (label: string, text: string) => {
     void copyToClipboard(text).then((ok) => showToast(ok ? `${label} copied` : `Could not copy ${label.toLowerCase()}`));
@@ -1139,8 +880,8 @@ export default function App() {
       const state = laneState({
         status: derived.status,
         lastDecision: decision,
-        releasedAt: releasedAt[id] ?? null,
-        queuedAt: queuedAt[id] ?? null,
+        releasedAt: room.releasedAt[id] ?? null,
+        queuedAt: room.queuedAt[id] ?? null,
         inConflict: conflictedUsers.has(id),
         nowSeconds: laneNow,
       });
@@ -1182,7 +923,7 @@ export default function App() {
       };
     });
     return { lanes: out, held: heldOut.sort((a, b) => b.timestamp - a.timestamp) };
-  }, [dash.log, displayUserIds, users, laneDerived, releasedAt, queuedAt, conflictedUsers, laneNow, tasksByClaimer, tasks]);
+  }, [dash.log, displayUserIds, users, laneDerived, room.releasedAt, room.queuedAt, conflictedUsers, laneNow, tasksByClaimer, tasks]);
 
   const actions: V3Actions = {
     navigate: navigateTo,
@@ -1202,7 +943,7 @@ export default function App() {
         { type: 'hold_release', decision_id: h.decision_id },
         `Released ${h.user_id}'s hold on ${h.file_path}`,
       );
-      if (sent) setReleasedAt((prev) => withEntry(prev, h.user_id, serverNowSeconds()));
+      if (sent) updateRoom({ type: 'released', userId: h.user_id, clock: readClock() });
       return sent;
     },
     goFirst: (filePath, userId) => {
@@ -1220,8 +961,7 @@ export default function App() {
         `Pinged ${userId}`,
       ),
     dismissConflict: (alert) => {
-      const key = conflictKey(alert);
-      setConflicts((prev) => prev.filter((c) => conflictKey(c) !== key));
+      updateRoom({ type: 'dismiss_conflict', key: conflictKey(alert) });
       showToast('Alert hidden on this dashboard');
     },
     toast: showToast,
@@ -1245,30 +985,30 @@ export default function App() {
     isOwner,
     me,
     settings: roomSettings,
-    requireApproval,
+    requireApproval: room.requireApproval,
     shareUrl,
     access,
     accessNotice,
     lanes,
     onlineIds: onlineUserIds,
     conflicts,
-    conflictHistory,
+    conflictHistory: room.conflictHistory,
     held,
     log: dash.log,
     stats: dash.stats,
     prevention: dash.prevention,
     recap,
     hotspots,
-    exploration: explorationTotals(explorationCounters),
+    exploration: explorationTotals(room.explorationCounters),
     feedback,
     votes: myVotes,
-    activity,
+    activity: room.activity,
     totalDiffs,
     nowSeconds,
     laneNow,
     tasks,
-    mergeOrder,
-    negotiations,
+    mergeOrder: room.mergeOrder,
+    negotiations: room.negotiations,
     highlightFile,
     plan,
     actions,
@@ -1417,7 +1157,7 @@ export default function App() {
           <InviteContent
             roomId={roomId}
             settings={roomSettings}
-            requireApproval={requireApproval}
+            requireApproval={room.requireApproval}
             shareUrl={shareUrl}
             hasInvite={inviteForLink != null}
             onCopy={copyText}
@@ -1507,8 +1247,8 @@ export default function App() {
       page = (
         <AnalyticsView
           model={model}
-          scopes={decisionScopes}
-          ledger={sumLedgers(ledgers)}
+          scopes={room.decisionScopes}
+          ledger={sumLedgers(room.ledgers)}
           e2e={roomSettings?.e2e ?? false}
         />
       );
@@ -1560,7 +1300,7 @@ export default function App() {
         <InviteContent
           roomId={roomId}
           settings={roomSettings}
-          requireApproval={requireApproval}
+          requireApproval={room.requireApproval}
           shareUrl={shareUrl}
           hasInvite={inviteForLink != null}
           onCopy={copyText}
