@@ -14,14 +14,15 @@ by hivelane.hook_fast. They import it inside the functions that install
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
+import sys
+from pathlib import Path
+from typing import Any, Optional
 
+from hivelane.adapters import REGISTRY
 from hivelane.adapters.base import HOLD_FLAG, split_command
-
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from pathlib import Path
-    from typing import Any, Optional
 
 # --- shared install logic for Claude-Code-shaped JSON hook configs -------------
 # Claude Code's settings.json and Codex's hooks.json share the same
@@ -99,8 +100,6 @@ def read_settings(path: Path) -> tuple[dict[str, Any], SettingsFormat]:
     failed to understand: the caller writes this file back, so a silent empty
     dict would replace the user's own settings.
     """
-    import json
-
     fmt = SettingsFormat()
     try:
         if not path.exists():
@@ -149,8 +148,6 @@ def inside_root(root: Path, path: Path) -> bool:
     no part of it below `root` is a symlink, and it resolves inside `root`.
     A repo's files come from whoever committed them, so a committed symlink
     (AGENTS.md -> ~/.ssh/config) must never be written through."""
-    from pathlib import Path
-
     root, path = Path(root), Path(path)
     try:
         rel = path.relative_to(root)
@@ -177,8 +174,6 @@ def save_settings(path: Path, settings: dict[str, Any], fmt: Optional[SettingsFo
     """Write `settings` back atomically (temp file + os.replace, so a crash or a
     concurrent writer never sees a torn file), keeping the file's encoding,
     BOM and line ending, and non-ASCII text as written."""
-    import json
-
     fmt = fmt or SettingsFormat()
     if fmt.commented:
         raise SettingsError(f"{path} has comments, which rewriting it would drop, refusing to overwrite")
@@ -216,8 +211,6 @@ def parse_hook_command(command: Any) -> Optional[tuple[str, list[str], list[str]
     <id>`) when `command` runs `hivelane hook <registered id>`, else None."""
     if not isinstance(command, str) or "hook" not in command:
         return None
-    from hivelane.adapters import REGISTRY
-
     words = split_command(command)
     for index, word in enumerate(words):
         name = _basename(word)
@@ -415,8 +408,6 @@ def remove_hooks(settings: dict[str, Any], events: Any = None) -> list[str]:
 
 
 def _refuse_commented(path: Path, desired: Optional[dict[str, Any]] = None) -> None:
-    import json
-
     message = f"{path} has comments, which rewriting it would drop, refusing to overwrite."
     if desired is not None:
         message += f" Add hivelane's entries by hand under \"hooks\":\n{json.dumps(desired, indent=2)}"
@@ -458,8 +449,6 @@ def json_hooks_installed(path: Path, events: Any) -> bool:
 def hivelane_on_path() -> bool:
     """Whether a bare `hivelane` resolves on this PATH (a seam for tests). The
     agent's own PATH may differ; this is the best evidence install has."""
-    import shutil
-
     return shutil.which("hivelane") is not None
 
 
@@ -472,8 +461,6 @@ def _quoted(path: str) -> str:
 def absolute_hivelane() -> str:
     """This install's hivelane as an absolute command: the console script next
     to the running interpreter, else `<python> -m hivelane.cli`."""
-    import sys
-
     scripts = os.path.dirname(os.path.abspath(sys.executable))
     for name in ("hivelane.exe", "hivelane"):
         candidate = os.path.join(scripts, name)
