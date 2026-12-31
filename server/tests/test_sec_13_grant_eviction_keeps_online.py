@@ -13,7 +13,7 @@ from starlette.websockets import WebSocketDisconnect
 
 try:
     from server import main, metrics
-    from server import room as room_module
+    from server import access
     from server.main import REASON_MEMBER_REVOKED, WS_CLOSE_JOIN_REFUSED, app
     from server.models import PROTOCOL_VERSION
     from server.room import Room, hash_owner_token, new_owner_token
@@ -22,7 +22,7 @@ try:
 except ImportError:  # Render rootDir=server
     import main  # type: ignore[no-redef]
     import metrics  # type: ignore[no-redef]
-    import room as room_module  # type: ignore[no-redef]
+    import access  # type: ignore[no-redef]
     from main import (  # type: ignore[no-redef]
         REASON_MEMBER_REVOKED,
         WS_CLOSE_JOIN_REFUSED,
@@ -43,7 +43,7 @@ CAP = 3
 def relay(monkeypatch: pytest.MonkeyPatch) -> Iterator[RoomManager]:
     manager = RoomManager(store=MemoryRoomStore())
     monkeypatch.setattr(main, "room_manager", manager)
-    monkeypatch.setattr(room_module, "MAX_REMEMBERED_MEMBERS", CAP)
+    monkeypatch.setattr(access, "MAX_REMEMBERED_MEMBERS", CAP)
     metrics.registry.reset()
     yield manager
     metrics.registry.reset()
@@ -82,7 +82,7 @@ def test_the_cap_skips_grants_a_socket_is_connected_under() -> None:
     room = Room()
     room.set_owner_hash(hash_owner_token(new_owner_token()))
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(room_module, "MAX_REMEMBERED_MEMBERS", CAP)
+        patch.setattr(access, "MAX_REMEMBERED_MEMBERS", CAP)
         online_id, online_token = room.remember_member("online", now=0.0)
         room.bind_grant(object(), online_id)  # type: ignore[arg-type]
         for i in range(CAP + 2):

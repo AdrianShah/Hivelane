@@ -20,7 +20,7 @@ from starlette.websockets import WebSocketDisconnect
 
 try:
     from server import main, metrics
-    from server import room as room_module
+    from server import access
     from server.main import (
         REASON_APPROVAL_DECLINED,
         REASON_APPROVAL_QUEUE_FULL,
@@ -36,7 +36,7 @@ try:
 except ImportError:  # Render rootDir=server
     import main  # type: ignore[no-redef]
     import metrics  # type: ignore[no-redef]
-    import room as room_module  # type: ignore[no-redef]
+    import access  # type: ignore[no-redef]
     from main import (  # type: ignore[no-redef]
         REASON_APPROVAL_DECLINED,
         REASON_APPROVAL_QUEUE_FULL,
@@ -385,7 +385,7 @@ def test_joiners_wait_without_an_owner_online_until_timeout(
 def test_the_pending_queue_is_bounded(
     relay: RoomManager, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(room_module, "MAX_PENDING_JOINS", 1)
+    monkeypatch.setattr(access, "MAX_PENDING_JOINS", 1)
     client = TestClient(app)
     room_id, token = _create(client)
 
