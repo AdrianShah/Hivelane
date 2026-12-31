@@ -27,6 +27,7 @@ try:
         new_invite_secret,
         new_owner_token,
     )
+    from .activity import ACTIVITY_RETENTION_SECONDS, LatestUpdates, TouchTable, trim_per_member
     from .brief import BriefBoard
     from .decision import (
         CONFLICT_WINDOW_SECONDS,
@@ -91,6 +92,12 @@ except ImportError:  # Render rootDir=server
         hash_owner_token,
         new_invite_secret,
         new_owner_token,
+    )
+    from activity import (  # type: ignore[no-redef]
+        ACTIVITY_RETENTION_SECONDS,
+        LatestUpdates,
+        TouchTable,
+        trim_per_member,
     )
     from brief import BriefBoard  # type: ignore[no-redef]
     from decision import (  # type: ignore[no-redef]
@@ -192,15 +199,6 @@ def remove_event_sink(sink: EventSink) -> None:
         _event_sinks.remove(sink)
 
 
-# A touch past the comparison window is invisible to every reader, so it is swept
-# instead of being kept for the life of the room. Tied to the window on purpose:
-# widening one without the other would start pruning touches still in use. A
-# room with a wider warn window retains touches for that long instead (see
-# Room.retention_seconds); a narrower one keeps this floor, so narrowing the
-# window and widening it again does not lose touches in between.
-ACTIVITY_RETENTION_SECONDS = CONFLICT_WINDOW_SECONDS
-ACTIVITY_PRUNE_INTERVAL_SECONDS = 60.0
-
 # How long a declared intent still describes what a peer is doing. Longer than
 # the touch window because stating a task precedes editing, but bounded: an
 # unbounded intent warns about the same file for the rest of the session.
@@ -209,37 +207,10 @@ ACTIVITY_PRUNE_INTERVAL_SECONDS = 60.0
 INTENT_WINDOW_SECONDS = 300.0
 
 
-# A passed edit_check stands in for the edit until the editor's activity
-# reports it (normally within a batch, ~1.5 s), so a second agent asking about
-# the same function in between is not let through blind. Bounded, in case the
-# activity never comes (the edit was abandoned, or the client predates this).
-PENDING_CHECK_SECONDS = 30.0
-MAX_PENDING_CHECKS = 2000
 # Hashed files whose directory hashes a room remembers (Room.note_requester).
 MAX_REMEMBERED_AREAS = 1000
 
 
-# Per-room bounds on the touch table (files x members), so no member can grow
-# relay memory without limit: at most this many touches (oldest evicted), and
-# at most this many bytes of retained diffs and e2e blobs. 0 = unlimited.
-MAX_TOUCHES_PER_ROOM = int(env_number("HIVELANE_MAX_TOUCHES_PER_ROOM", 5000))
-MAX_TOUCH_BYTES_PER_ROOM = int(env_number("HIVELANE_MAX_TOUCH_BYTES_PER_ROOM", 64 * 1024 * 1024))
-# A touch keeps only this much of its diff, bounding a room's memory: no
-# decision reads past the first few kilobytes.
-STORED_DIFF_BYTES = 4 * 1024
-# Bytes of members' latest activity snapshots (spectator catch-up) a room
-# keeps; the oldest snapshots, across members, are dropped past it. Their
-# diffs are cut to STORED_DIFF_BYTES like a touch's. 0 = unlimited.
-# HIVELANE_MAX_LATEST_UPDATE_BYTES_PER_ROOM.
-MAX_LATEST_UPDATE_BYTES_PER_ROOM = int(
-    env_number("HIVELANE_MAX_LATEST_UPDATE_BYTES_PER_ROOM", 16 * 1024 * 1024)
-)
-# Paths longer than this are not tracked at all (real paths are far shorter;
-# an e2e hash is 34 characters). HIVELANE_MAX_PATH_CHARS.
-MAX_TRACKED_PATH_CHARS = config.MAX_PATH_CHARS
-# Symbols and line ranges a merged touch remembers (newest kept).
-MAX_SYMBOLS_PER_TOUCH = 256
-MAX_RANGES_PER_TOUCH = 256
 # Plans and intents kept per member (one per repo; oldest evicted).
 MAX_PLANS_PER_MEMBER = 8
 MAX_INTENTS_PER_MEMBER = 8
@@ -393,32 +364,6 @@ class FileOverlap:
     other: FileTouch
 
 
-def _update_cost(update: ActivityUpdate) -> int:
-    """Approximate retained bytes of one activity snapshot."""
-    return (
-        len(update.prompt or "")
-        + len(update.caption or "")
-        + len(update.e2e or "")
-        + sum(
-            len(change.file_path)
-            + len(change.diff)
-            + sum(len(symbol) for symbol in change.symbols)
-            + 32 * len(change.line_ranges)
-            + 128
-            for change in update.changes
-        )
-        + 256
-    )
-
-
-def _trim_per_member(store: dict, user_id: str, limit: int) -> None:
-    """Keep at most `limit` (user_id, repo) entries for user_id in an
-    insertion-ordered dict, dropping its oldest."""
-    keys = [key for key in store if key[0] == user_id]
-    for key in keys[: max(0, len(keys) - limit)]:
-        del store[key]
-
-
 _MENTION_CACHE: OrderedDict[tuple[str, ...], re.Pattern[str]] = OrderedDict()
 
 
@@ -448,20 +393,10 @@ class Room:
         # Display-only lane metadata per member (parent, subagent_type,
         # worktree), as declared on join or member_update.
         self._member_meta: dict[str, dict[str, str]] = {}
-        # file_path -> {(repo_id, user_id): FileTouch}, latest edit per user
-        # per file per repo. Together the two keys make a touch's identity
-        # (repo_id, file_path): the same relative path in two different repos
-        # is two different files. The path stays the outer key so a lookup by
-        # path is still one dict hit.
-        self._file_activity: dict[str, dict[tuple[str, str], FileTouch]] = {}
-        # Every touch, least recently updated first, keyed (path, repo, user):
-        # the eviction order for the per-room touch bounds.
-        self._touch_order: OrderedDict[tuple[str, str, str], None] = OrderedDict()
-        self._touch_bytes = 0
-        # Message-clock timestamp of the last sweep (see _prune_file_activity).
-        self._last_prune_at = 0.0
-        # Last broadcast activity per (user, repo) (for spectator catch-up).
-        self._latest_updates: dict[tuple[str, str], ActivityUpdate] = {}
+        # Who touched which file, and each member's last activity broadcast
+        # (server/activity.py).
+        self.touches = TouchTable()
+        self._latest_updates = LatestUpdates()
         # Last declared intent per (user, repo) (for spectator catch-up and
         # the edit-check escalation heuristic). Per repo: a daemon serves
         # several sessions and repos, and one repo's intent must not erase
@@ -514,9 +449,6 @@ class Room:
         self.brief = BriefBoard()
         # What members' agents read and summarised (server/exploration.py).
         self.exploration = ExplorationStore()
-        # (file_path, repo_id, user_id) -> the touch a passed edit_check
-        # predicts, until that member's activity for the file arrives.
-        self._pending_checks: OrderedDict[tuple[str, str, str], FileTouch] = OrderedDict()
         self._task_sweeper: Optional[asyncio.Task] = None
         # From edit checks, for the lookups that come without them (see
         # note_requester): (repo_id, hashed path) -> its directories' hashes,
@@ -660,13 +592,13 @@ class Room:
             self.access.forget_socket(current)
         self._member_agents.pop(user_id, None)
         self._member_meta.pop(user_id, None)
-        for store in (self._latest_updates, self._latest_intents, self._plans):
+        self._latest_updates.forget_member(user_id)
+        self.touches.forget_member(user_id)
+        for store in (self._latest_intents, self._plans):
             for key in [k for k in store if k[0] == user_id]:
                 del store[key]
         for activity_key in [k for k in self._last_activity_at if k[0] == user_id]:
             self._last_activity_at.pop(activity_key, None)
-        for key in [k for k in self._pending_checks if k[2] == user_id]:
-            del self._pending_checks[key]
         for key in [k for k in self.deferred_activity if k[0] == user_id]:
             self.deferred_activity.pop(key, None)
         self._edit_check_quotas.pop(user_id, None)
@@ -968,183 +900,77 @@ class Room:
                 self._last_activity_at.popitem(last=False)
         return False
 
-    # --- file activity -------------------------------------------------------
-
-    def _prune_file_activity(self, now: float) -> None:
-        """Drop touches that can no longer affect a comparison.
-
-        Measured against the incoming message's timestamp rather than wall clock,
-        the same clock find_overlaps treats as now, and throttled so a busy room
-        does not sweep on every batch.
-        """
-        if now - self._last_prune_at < ACTIVITY_PRUNE_INTERVAL_SECONDS:
-            return
-        self._last_prune_at = now
-        retention = self.retention_seconds
-        for file_path in list(self._file_activity):
-            touches = self._file_activity[file_path]
-            for key in [
-                key
-                for key, touch in touches.items()
-                if now - touch.timestamp > retention
-            ]:
-                self._drop_touch(file_path, key)
-
-    def _drop_touch(self, file_path: str, key: tuple[str, str]) -> None:
-        touches = self._file_activity.get(file_path)
-        if touches is None:
-            return
-        touch = touches.pop(key, None)
-        if touch is not None:
-            self._touch_bytes -= touch.cost
-            self._touch_order.pop((file_path, *key), None)
-        if not touches:
-            del self._file_activity[file_path]
-
-    def _enforce_touch_bounds(self) -> None:
-        """Evict least recently updated touches past the per-room bounds."""
-        while self._touch_order and (
-            (MAX_TOUCHES_PER_ROOM > 0 and len(self._touch_order) > MAX_TOUCHES_PER_ROOM)
-            or (MAX_TOUCH_BYTES_PER_ROOM > 0 and self._touch_bytes > MAX_TOUCH_BYTES_PER_ROOM)
-        ):
-            file_path, repo_id, user_id = next(iter(self._touch_order))
-            self._drop_touch(file_path, (repo_id, user_id))
+    # --- file activity (server/activity.py) ----------------------------------
 
     @property
     def touch_count(self) -> int:
-        return len(self._touch_order)
+        return self.touches.count
 
     @property
     def touch_bytes(self) -> int:
-        return self._touch_bytes
+        return self.touches.retained_bytes
 
     def record_activity(self, message: ActivityMessage) -> None:
-        """Merge a batch into each file's touch from this sender.
-
-        A touch is the union of the sender's batches on that file inside the
-        retention window: each symbol and line range keeps its own time, so a
-        batch that edits bar does not make an edit to foo two batches ago
-        invisible. A change without symbols (or ranges) resets that part to
-        unknown, so the file is judged whole: an edit somewhere unknown cannot
-        be called "a different function"."""
-        self._prune_file_activity(message.timestamp)
-        now = message.timestamp
-        horizon = self.retention_seconds
-        changes = [
-            change
-            for change in message.changes
-            if not (MAX_TRACKED_PATH_CHARS > 0 and len(change.file_path) > MAX_TRACKED_PATH_CHARS)
-        ]
-        # A message's e2e blob is one string shared by all its touches; charge
-        # each touch its share.
-        e2e_share = len(message.e2e) // max(1, len(changes))
-        key = (message.repo_id, message.user_id)
-        for change in changes:
-            touches = self._file_activity.setdefault(change.file_path, {})
-            previous = touches.get(key)
-            symbol_seen: dict[str, float] = {}
-            range_seen: list[tuple[int, int, float]] = []
-            if change.symbols:
-                if previous is not None and previous.symbols:
-                    symbol_seen = {
-                        name: seen
-                        for name, seen in (
-                            previous.symbol_seen
-                            or {name: previous.timestamp for name in previous.symbols}
-                        ).items()
-                        if now - seen <= horizon
-                    }
-                for name in change.symbols:
-                    symbol_seen.pop(name, None)
-                    symbol_seen[name] = now
-                while len(symbol_seen) > MAX_SYMBOLS_PER_TOUCH:
-                    symbol_seen.pop(next(iter(symbol_seen)))
-            if change.line_ranges:
-                # Deduplicate in order and look ranges up in a set: a list
-                # scan here is quadratic and runs on the event loop.
-                fresh = list(dict.fromkeys((int(a), int(b)) for a, b in change.line_ranges))
-                fresh_set = set(fresh)
-                if previous is not None and previous.line_ranges:
-                    earlier = previous.range_seen or [
-                        (a, b, previous.timestamp) for a, b in previous.line_ranges
-                    ]
-                    range_seen = [
-                        (a, b, seen)
-                        for a, b, seen in earlier
-                        if now - seen <= horizon and (a, b) not in fresh_set
-                    ]
-                range_seen.extend((a, b, now) for a, b in fresh)
-                del range_seen[:-MAX_RANGES_PER_TOUCH]
-            diff = change.diff
-            if len(diff) > STORED_DIFF_BYTES:
-                diff = diff[:STORED_DIFF_BYTES]
-            touch = FileTouch(
-                user_id=message.user_id,
-                file_path=change.file_path,
-                diff=diff,
-                prompt=message.prompt,
-                timestamp=now,
-                agent=message.agent,
-                repo_id=message.repo_id,
-                symbols=list(symbol_seen),
-                line_ranges=[(a, b) for a, b, _ in range_seen],
-                branch=message.branch,
-                e2e=message.e2e,
-                symbol_seen=symbol_seen,
-                range_seen=range_seen,
-                version=change.version,
-            )
-            # The edit a passed check predicted has now been reported.
-            self._pending_checks.pop((change.file_path, message.repo_id, message.user_id), None)
-            touch.cost = (
-                len(diff)
-                + len(change.file_path)
-                + len(message.prompt or "")
-                + e2e_share
-                + 32 * (len(symbol_seen) + len(range_seen))
-                + 256
-            )
-            if previous is not None:
-                self._touch_bytes -= previous.cost
-            touches[key] = touch
-            self._touch_bytes += touch.cost
-            order_key = (change.file_path, *key)
-            self._touch_order.pop(order_key, None)
-            self._touch_order[order_key] = None
-        self._enforce_touch_bounds()
+        self.touches.record(message, self.retention_seconds)
 
     def remember_update(self, update: ActivityUpdate) -> None:
-        # The catch-up snapshot keeps only what a touch keeps of each diff;
-        # the broadcast itself still carries the full update.
-        if any(len(change.diff) > STORED_DIFF_BYTES for change in update.changes):
-            update = update.model_copy(
-                update={
-                    "changes": [
-                        change.model_copy(update={"diff": change.diff[:STORED_DIFF_BYTES]})
-                        if len(change.diff) > STORED_DIFF_BYTES
-                        else change
-                        for change in update.changes
-                    ]
-                }
-            )
-        key = (update.user_id, update.repo_id)
-        self._latest_updates.pop(key, None)
-        self._latest_updates[key] = update
-        _trim_per_member(self._latest_updates, update.user_id, MAX_INTENTS_PER_MEMBER)
-        self._enforce_latest_update_bounds()
-
-    def _enforce_latest_update_bounds(self) -> None:
-        """Drop the oldest snapshots, across members, until the room's kept
-        snapshots fit MAX_LATEST_UPDATE_BYTES_PER_ROOM (the newest stays)."""
-        if MAX_LATEST_UPDATE_BYTES_PER_ROOM <= 0:
-            return
-        total = sum(_update_cost(update) for update in self._latest_updates.values())
-        while total > MAX_LATEST_UPDATE_BYTES_PER_ROOM and len(self._latest_updates) > 1:
-            oldest = next(iter(self._latest_updates))
-            total -= _update_cost(self._latest_updates.pop(oldest))
+        self._latest_updates.remember(update)
 
     def latest_updates(self) -> list[ActivityUpdate]:
-        return list(self._latest_updates.values())
+        return self._latest_updates.all()
+
+    def recent_other_touches(
+        self,
+        file_path: str,
+        user_id: str,
+        now: float,
+        *,
+        repo_id: str = "",
+        active_only: bool = True,
+        window_seconds: Optional[float] = None,
+        include_pending: bool = False,
+    ) -> list[FileTouch]:
+        """Other users' recent touches of the same file, within window_seconds
+        (default: this room's warn window). See TouchTable.recent_others."""
+        return self.touches.recent_others(
+            file_path,
+            user_id,
+            now,
+            repo_id=repo_id,
+            window_seconds=(
+                self._settings.warn_window_seconds if window_seconds is None else window_seconds
+            ),
+            is_active=self.is_active if active_only else None,
+            include_pending=include_pending,
+        )
+
+    def note_passed_check(
+        self,
+        user_id: str,
+        repo_id: str,
+        file_path: str,
+        now: float,
+        *,
+        symbols: list[str],
+        line_ranges: list[tuple[int, int]],
+        version: str = "",
+        branch: str = "",
+        e2e: str = "",
+    ) -> None:
+        """A passed edit_check stands in for the edit until activity reports
+        it. See TouchTable.note_passed_check."""
+        self.touches.note_passed_check(
+            user_id,
+            repo_id,
+            file_path,
+            now,
+            agent=self.member_agent(user_id),
+            symbols=symbols,
+            line_ranges=line_ranges,
+            version=version,
+            branch=branch,
+            e2e=e2e,
+        )
 
     # --- intent --------------------------------------------------------------
 
@@ -1173,91 +999,11 @@ class Room:
         key = (user_id, repo_id)
         self._latest_intents.pop(key, None)
         self._latest_intents[key] = update
-        _trim_per_member(self._latest_intents, user_id, MAX_INTENTS_PER_MEMBER)
+        trim_per_member(self._latest_intents, user_id, MAX_INTENTS_PER_MEMBER)
         return update
 
     def latest_intents(self) -> list[IntentUpdate]:
         return list(self._latest_intents.values())
-
-    def recent_other_touches(
-        self,
-        file_path: str,
-        user_id: str,
-        now: float,
-        *,
-        repo_id: str = "",
-        active_only: bool = True,
-        window_seconds: Optional[float] = None,
-        include_pending: bool = False,
-    ) -> list[FileTouch]:
-        """Other users' recent touches of the same file, in the same repo,
-        within window_seconds (default: this room's warn window). A window of
-        zero turns touch comparison off rather than matching same-instant
-        touches only. include_pending adds edits other members' passed
-        edit_checks announced but their activity has not reported yet."""
-        if window_seconds is None:
-            window_seconds = self._settings.warn_window_seconds
-        if window_seconds <= 0:
-            return []
-        touches = self._file_activity.get(file_path, {})
-        results: list[FileTouch] = []
-        for (touch_repo, other_id), touch in touches.items():
-            if other_id == user_id or touch_repo != repo_id:
-                continue
-            if active_only and not self.is_active(other_id):
-                continue
-            if now - touch.timestamp > window_seconds:
-                continue
-            results.append(touch)
-        if include_pending:
-            for (path, touch_repo, other_id), pending in list(self._pending_checks.items()):
-                if path != file_path or touch_repo != repo_id or other_id == user_id:
-                    continue
-                if now - pending.timestamp > PENDING_CHECK_SECONDS:
-                    del self._pending_checks[(path, touch_repo, other_id)]
-                    continue
-                if active_only and not self.is_active(other_id):
-                    continue
-                results.append(pending)
-        return results
-
-    def note_passed_check(
-        self,
-        user_id: str,
-        repo_id: str,
-        file_path: str,
-        now: float,
-        *,
-        symbols: list[str],
-        line_ranges: list[tuple[int, int]],
-        version: str = "",
-        branch: str = "",
-        e2e: str = "",
-    ) -> None:
-        """Remember what a passed edit_check is about to change, until the
-        member's activity for the file reports it (record_activity) or
-        PENDING_CHECK_SECONDS pass. Without this, two agents asking about the
-        same function within one activity batch would both be allowed."""
-        if MAX_TRACKED_PATH_CHARS > 0 and len(file_path) > MAX_TRACKED_PATH_CHARS:
-            return
-        key = (file_path, repo_id, user_id)
-        self._pending_checks.pop(key, None)
-        self._pending_checks[key] = FileTouch(
-            user_id=user_id,
-            file_path=file_path,
-            diff="",
-            prompt=None,
-            timestamp=now,
-            agent=self.member_agent(user_id),
-            repo_id=repo_id,
-            symbols=list(symbols),
-            line_ranges=list(line_ranges),
-            branch=branch,
-            e2e=e2e,
-            version=version,
-        )
-        while len(self._pending_checks) > MAX_PENDING_CHECKS:
-            self._pending_checks.popitem(last=False)
 
     def find_overlaps(self, message: ActivityMessage) -> list[FileOverlap]:
         """Return per-file overlaps with the most recent active peer (if any).
@@ -1637,7 +1383,7 @@ class Room:
         key = (message.user_id, message.repo_id)
         self._plans.pop(key, None)
         self._plans[key] = update
-        _trim_per_member(self._plans, message.user_id, MAX_PLANS_PER_MEMBER)
+        trim_per_member(self._plans, message.user_id, MAX_PLANS_PER_MEMBER)
         return update
 
     def plan_conflicts(self, plan: PlanUpdate, now: float) -> list[PlanConflict]:
@@ -1669,29 +1415,28 @@ class Room:
                     ),
                 )
         window = self._settings.warn_window_seconds
-        for file_path, touches in self._file_activity.items():
-            for (touch_repo, other_id), touch in touches.items():
-                if other_id == plan.user_id or touch_repo != plan.repo_id:
+        for touch in self.touches.in_repo(plan.repo_id):
+            if touch.user_id == plan.user_id:
+                continue
+            if not self.is_active(touch.user_id) or now - touch.timestamp > window:
+                continue
+            if planned_files:
+                if touch.file_path not in planned_files:
                     continue
-                if not self.is_active(other_id) or now - touch.timestamp > window:
-                    continue
-                if planned_files:
-                    if file_path not in planned_files:
-                        continue
-                elif not plan_symbols_intersect(plan.symbols, touch.symbols):
-                    continue
-                conflicts.setdefault(
-                    (file_path, other_id, "edited"),
-                    PlanConflict(
-                        file_path=file_path,
-                        user_id=other_id,
-                        agent=touch.agent,
-                        kind="edited",
-                        summary=touch.prompt or "",
-                        seconds_ago=max(0.0, now - touch.timestamp),
-                        e2e=touch.e2e,
-                    ),
-                )
+            elif not plan_symbols_intersect(plan.symbols, touch.symbols):
+                continue
+            conflicts.setdefault(
+                (touch.file_path, touch.user_id, "edited"),
+                PlanConflict(
+                    file_path=touch.file_path,
+                    user_id=touch.user_id,
+                    agent=touch.agent,
+                    kind="edited",
+                    summary=touch.prompt or "",
+                    seconds_ago=max(0.0, now - touch.timestamp),
+                    e2e=touch.e2e,
+                ),
+            )
         return sorted(conflicts.values(), key=lambda conflict: conflict.seconds_ago)
 
     def active_plans(self, now: Optional[float] = None) -> list[PlanUpdate]:
@@ -1768,7 +1513,7 @@ class Room:
         """True once a claimer's own touch of the file has arrived (it then
         blocks like any touch, at symbol granularity)."""
         repo_id, file_path = key
-        touch = self._file_activity.get(file_path, {}).get((repo_id, user_id))
+        touch = self.touches.latest(repo_id, file_path, user_id)
         return touch is not None and touch.timestamp >= claimed_at
 
     def sweep_file_queues(self, now: float) -> list[QueueNotice]:
@@ -1994,17 +1739,14 @@ class Room:
         known = {path for rid, path in self._known_paths if rid == repo_id}
         busy: set[str] = set()
         window = self._settings.warn_window_seconds
-        for path, touches in self._file_activity.items():
-            for (rid, other_id), touch in touches.items():
-                if rid != repo_id:
-                    continue
-                known.add(path)
-                if (
-                    other_id != user_id
-                    and self.is_active(other_id)
-                    and now - touch.timestamp <= window
-                ):
-                    busy.add(path)
+        for touch in self.touches.in_repo(repo_id):
+            known.add(touch.file_path)
+            if (
+                touch.user_id != user_id
+                and self.is_active(touch.user_id)
+                and now - touch.timestamp <= window
+            ):
+                busy.add(touch.file_path)
         own_plan: list[str] = []
         for (other_id, _repo), plan in self._plans.items():
             if plan.repo_id != repo_id or plan.expires_at <= now or not self.is_active(other_id):
@@ -2206,7 +1948,7 @@ class Room:
         self._yields.setdefault((repo_id, file_path, asker), {})[holder] = now + max(
             OWNER_RELEASE_SECONDS, self._settings.block_window_seconds
         )
-        self._pending_checks.pop((file_path, repo_id, holder), None)
+        self.touches.forget_check(file_path, repo_id, holder)
         self.file_queues.drop_claim(key, holder)
         position = self.file_queues.enqueue(key, asker, self.member_agent(asker), now, e2e=e2e)
         return position
@@ -2219,8 +1961,8 @@ class Room:
         for entry in self.file_queues.queue((repo_id, file_path)):
             if entry.e2e:
                 return entry.e2e
-        for (rid, _user), touch in self._file_activity.get(file_path, {}).items():
-            if rid == repo_id and touch.e2e:
+        for touch in self.touches.on_file(repo_id, file_path):
+            if touch.e2e:
                 return touch.e2e
         return ""
 

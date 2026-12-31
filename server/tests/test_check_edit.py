@@ -178,11 +178,11 @@ def test_old_touches_are_swept() -> None:
     _join(room, "sam")
     for n in range(50):
         _touch(room, "sam", timestamp=1000.0, file_path=f"src/f{n}.py")
-    assert len(room._file_activity) == 50
+    assert len(room.touches._file_activity) == 50
 
     _touch(room, "sam", timestamp=5000.0, file_path="src/recent.py")
 
-    assert list(room._file_activity) == ["src/recent.py"]
+    assert list(room.touches._file_activity) == ["src/recent.py"]
 
 
 def test_pruning_keeps_touches_still_inside_the_window() -> None:
@@ -194,6 +194,6 @@ def test_pruning_keeps_touches_still_inside_the_window() -> None:
     _touch(room, "sam", timestamp=1010.0)
     _touch(room, "priya", timestamp=1065.0, file_path="src/other.py")
 
-    assert "src/old.py" not in room._file_activity
-    assert FILE in room._file_activity
+    assert "src/old.py" not in room.touches._file_activity
+    assert FILE in room.touches._file_activity
     assert room.check_edit("priya", FILE, now=1066.0)[0] == "warn"

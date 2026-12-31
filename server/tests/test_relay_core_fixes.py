@@ -16,7 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from server import delivery, file_queue, main, metrics, room as room_module, room_manager as rm_module
+from server import activity, delivery, file_queue, main, metrics, room_manager as rm_module
 from server.decision import ranges_near
 from server.delivery import feed_frames
 from server.file_queue import FileQueues
@@ -251,7 +251,7 @@ def test_derived_e2e_copies_are_trimmed_to_the_frame_budget() -> None:
 
 
 def test_touch_table_is_bounded_per_room(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(room_module, "MAX_TOUCHES_PER_ROOM", 10)
+    monkeypatch.setattr(activity, "MAX_TOUCHES_PER_ROOM", 10)
     room = Room()
     room.add_member("alice", FakeSocket())
     for i in range(50):
@@ -262,8 +262,8 @@ def test_touch_table_is_bounded_per_room(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 def test_touch_bytes_are_bounded_and_long_paths_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(room_module, "MAX_TOUCH_BYTES_PER_ROOM", 50_000)
-    monkeypatch.setattr(room_module, "MAX_TRACKED_PATH_CHARS", 100)
+    monkeypatch.setattr(activity, "MAX_TOUCH_BYTES_PER_ROOM", 50_000)
+    monkeypatch.setattr(activity, "MAX_TRACKED_PATH_CHARS", 100)
     room = Room()
     for i in range(100):
         room.record_activity(

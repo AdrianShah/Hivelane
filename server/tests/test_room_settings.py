@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 try:
     from server import limits, main
+    from server.activity import ACTIVITY_PRUNE_INTERVAL_SECONDS
     from server.main import app
     from server.models import (
         PROTOCOL_VERSION,
@@ -21,15 +22,16 @@ try:
         FileChange,
         RoomSettings,
     )
-    from server.room import ACTIVITY_PRUNE_INTERVAL_SECONDS, DEFAULT_SETTINGS, Room
+    from server.room import DEFAULT_SETTINGS, Room
     from server.room_manager import RoomManager
     from server.store import MemoryRoomStore, SqliteRoomStore
 except ImportError:  # Render rootDir=server
     import limits  # type: ignore[no-redef]
     import main  # type: ignore[no-redef]
+    from activity import ACTIVITY_PRUNE_INTERVAL_SECONDS
     from main import app
     from models import PROTOCOL_VERSION, ActivityMessage, FileChange, RoomSettings
-    from room import ACTIVITY_PRUNE_INTERVAL_SECONDS, DEFAULT_SETTINGS, Room
+    from room import DEFAULT_SETTINGS, Room
     from room_manager import RoomManager
     from store import MemoryRoomStore, SqliteRoomStore
 
