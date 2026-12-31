@@ -433,7 +433,7 @@ def test_e2e_activity_opens_with_the_real_branch_and_commit() -> None:
         "activity",
         {"v": 1, "prompt": None, "branch": "ada/x", "base_commit": "abc1234", "changes": [{"file_path": "a.py", "diff": "d", "symbols": []}]},
     )
-    opened = conn._open_feed_event(
+    opened = conn.cipher.open_feed_event(
         {"type": "activity_update", "user_id": "ada", "branch": key.hash("ada/x"), "base_commit": key.hash("abc1234"), "changes": [], "e2e": blob}
     )
     assert opened["branch"] == "ada/x" and opened["base_commit"] == "abc1234"

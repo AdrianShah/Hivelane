@@ -175,10 +175,10 @@ def test_poison_frames_are_logged_and_skipped(capsys: pytest.CaptureFixture[str]
     conn._handle_frame(json.dumps({"type": "user_left", "user_id": ["a", "b"]}))
     conn._handle_frame(json.dumps({"type": "user_joined", "users": [["x"], 5, "sam"]}))
     conn._handle_frame(json.dumps({"type": "rate_limited", "retry_after": "soon"}))
-    conn._learn({"files": 5, "changes": "nope", "symbols": {"a": 1}})  # no key: no-op
+    conn.cipher._learn({"files": 5, "changes": "nope", "symbols": {"a": 1}})  # no key: no-op
     conn.e2e_key = room_connection.crypto.derive("k" * 32, "TEAM42") if room_connection.crypto.available() else None
     if conn.e2e_key is not None:
-        conn._learn({"files": 5, "changes": [{"symbols": 3}], "symbols": "x"})
+        conn.cipher._learn({"files": 5, "changes": [{"symbols": 3}], "symbols": "x"})
     assert conn._peers == {"sam"} and conn.retry_after == 0.0
 
     def boom(_data: dict[str, Any]) -> None:

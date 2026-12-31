@@ -351,7 +351,7 @@ def test_a_sealed_plan_shows_the_relay_nothing_and_a_teammate_everything() -> No
     assert opened is not None
     assert {name: getattr(opened, name) for name in WORDS} == WORDS and opened.e2e == ""
     sealed = sent["tasks"][0]
-    task = teammate._open_task(Task(
+    task = teammate.cipher.open_task(Task(
         task_id="T1", created_by="ada", created_at=1, updated_at=1, repo_id=sent["repo_id"],
         files=sealed["files"], areas=sealed["areas"], e2e=sealed["e2e"],
     ))
@@ -390,7 +390,7 @@ def test_a_restored_snapshot_is_sealed_down_to_its_notes() -> None:
         assert word not in readable, word
     sent = Task.model_validate(json.loads(payload)["snapshot"][0])
     assert sent.files[1] == unknown
-    back = e2e_conn("sam")[0]._open_task(sent)
+    back = e2e_conn("sam")[0].cipher.open_task(sent)
     assert (back.title, back.branch, back.commit, back.notes[0].text) == ("Billing", "feature-pay", "abc123", "it works")
 
 

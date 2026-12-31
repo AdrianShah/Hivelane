@@ -313,7 +313,7 @@ def test_plan_conflicts_and_feed_blobs_are_opened(tmp_path: Path) -> None:
                                               "changes": [{"file_path": "server/util.py",
                                                            "diff": "-def f(a):\n+def f(a, b):", "symbols": ["f"]}]}),
             }]})
-            await wait_for(lambda: conn._peer_tasks.get("sam") == "add helper", "the decrypted feed")
+            await wait_for(lambda: conn.cipher._peer_tasks.get("sam") == "add helper", "the decrypted feed")
             assert conn.reveal(f"see {key.hash('server/util.py')}") == "see server/util.py"
             plan = relay.of_type(ROOM, "plan")[0]
             assert plan["summary"] == "" and plan["files"] == [key.hash("server/room.py")]

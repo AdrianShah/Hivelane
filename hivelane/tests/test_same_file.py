@@ -51,14 +51,14 @@ def test_write_hints_reach_the_prediction() -> None:
 
 def test_content_versions_are_stable_and_keyed_in_e2e_rooms() -> None:
     plain = RoomConnection("ROOM", "ada")
-    assert plain.content_version(PY) == plain.content_version(PY)
-    assert plain.content_version(PY) != plain.content_version(PY + "\n")
+    assert plain.cipher.content_version(PY) == plain.cipher.content_version(PY)
+    assert plain.cipher.content_version(PY) != plain.cipher.content_version(PY + "\n")
     if not crypto.available():
         pytest.skip("needs the e2e extra (cryptography)")
     key = crypto.derive("correct horse battery", "ROOM")
     sealed = RoomConnection("ROOM", "ada", settings=RoomSettings(e2e=True), e2e_key=key)
     # Not the plain hash: the relay cannot confirm a guessed file content.
-    assert sealed.content_version(PY) == key.hash(PY) != plain.content_version(PY)
+    assert sealed.cipher.content_version(PY) == key.hash(PY) != plain.cipher.content_version(PY)
 
 
 def test_a_safe_warning_does_not_tell_the_agent_to_stop() -> None:
