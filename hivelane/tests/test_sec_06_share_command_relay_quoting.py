@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from hivelane import cli, room_args
+from hivelane import cli, relay_cli, room_args
 from hivelane import config as cfg
 
 UNSAFE = [
@@ -79,7 +79,7 @@ def test_share_command_quotes_every_value() -> None:
 
 def test_relay_join_command_quotes_relay() -> None:
     relay = "ws://10.0.0.5:8000/ws$(id)"
-    assert shlex.split(cli.relay_join_command(relay)) == [
+    assert shlex.split(relay_cli.relay_join_command(relay)) == [
         "hivelane",
         "up",
         "--relay",

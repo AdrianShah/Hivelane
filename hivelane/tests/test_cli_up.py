@@ -10,7 +10,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from hivelane import cli, cli_common, display_name, relay_rooms, room_args, room_config
+from hivelane import cli, cli_common, display_name, links, relay_rooms, room_args, room_config
 from hivelane.config import DEFAULT_RELAY
 from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
 
@@ -201,7 +201,7 @@ def test_new_room_on_a_personal_relay_records_the_relay(
 def test_dashboard_env_overrides_the_room_url(
     machine: Machine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv(cli.DASHBOARD_ENV, "https://dash.test/")
+    monkeypatch.setenv(links.DASHBOARD_ENV, "https://dash.test/")
     assert cli.main(["up"]) == 0
     assert "https://dash.test/r/K7Q2XM" in capsys.readouterr().out
 

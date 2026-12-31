@@ -36,7 +36,6 @@ from hivelane.hook_fast import DEFAULT_PORT
 # Dashboard links live in links.py, so the desktop bee can build them without
 # importing the CLI.
 from hivelane.links import (
-    DASHBOARD_ENV,
     INSTALL_COMMAND,
     agent_join_prompt,
     invite_url,
@@ -86,9 +85,6 @@ POLL_INTERVAL = 0.2
 # Foreground mode: how long to wait for the in-process daemon to answer.
 FOREGROUND_ATTACH_WAIT = 15.0
 MAX_CLOCK_SKEW = 5.0
-# `hivelane wait`: default overall timeout, and how long one daemon call waits.
-WAIT_TIMEOUT = 90.0
-WAIT_SLICE = 5.0
 
 
 # --- small resolvers ---------------------------------------------------------
@@ -1933,275 +1929,6 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 # --- parser ------------------------------------------------------------------
 
 
-# --- fallbacks for agents without native hooks (mcp / watch / githook) ------
-
-
-def cmd_mcp(args: argparse.Namespace) -> int:
-    from hivelane import mcp_server
-
-    if args.print_config:
-        print(mcp_server.config_snippet(args.agent, args.port))
-        return 0
-    if args.agents_md:
-        print(mcp_server.AGENTS_MD, end="")
-        return 0
-    return mcp_server.run(resolve_port(args.port), args.agent)
-
-
-def cmd_watch(args: argparse.Namespace) -> int:
-    from hivelane import watch
-    from hivelane.config import load_config
-
-    root = project_root(args.root)
-    ignore = tuple(getattr(load_config(root), "ignore", ()) or ())
-    port = resolve_port(args.port)
-    watcher = watch.Watcher(root, watch.daemon_poster(port, say), agent=args.agent, ignore=ignore)
-    say(f"hivelane watch: watching {root} for {args.agent} (observe only: warns after the fact). Ctrl+C to stop.")
-    try:
-        watcher.run(args.interval)
-    except KeyboardInterrupt:
-        say("hivelane watch: stopped")
-    return 0
-
-
-def cmd_run(args: argparse.Namespace) -> int:
-    from hivelane import watch
-    from hivelane.config import load_config
-
-    argv = list(args.cmd)
-    if argv and argv[0] == "--":
-        argv = argv[1:]
-    if not argv:
-        raise ConfigError("hivelane run: no command given, e.g. `hivelane run aider` or `hivelane run --agent unknown -- mytool`")
-    from pathlib import Path
-
-    agent = args.agent or Path(argv[0]).stem.lower()
-    root = project_root(args.root)
-    ignore = tuple(getattr(load_config(root), "ignore", ()) or ())
-    port = resolve_port(args.port)
-    watcher = watch.Watcher(root, watch.daemon_poster(port, say), agent=agent, ignore=ignore)
-    say(f"hivelane run: watching {root} as {watcher.agent} while `{argv[0]}` runs (observe only: warns after the fact)")
-    code = watch.run_wrapped(argv, watcher, interval=args.interval, say=say)
-    say(f"hivelane run: {argv[0]} exited ({code}); watcher stopped")
-    return code
-
-
-def cmd_githook(args: argparse.Namespace) -> int:
-    import subprocess
-
-    from hivelane import githook
-
-    root = project_root(args.root)
-    if args.githook_command == "run":
-        return githook.run(root, resolve_port(args.port), strict=args.strict, say=lambda t: say(t, err=True))
-    if args.githook_command in ("post-commit", "post-rewrite"):
-        from hivelane import provenance_cli
-
-        return provenance_cli.run_githook(args.githook_command, list(getattr(args, "kind", None) or []), str(root))
-    if args.githook_command == "probe":
-        return githook.probe(root, resolve_port(args.port))
-    try:
-        if args.githook_command == "install":
-            say(githook.install(root, blame=not args.no_blame, outcomes=args.outcomes))
-        else:
-            say(githook.uninstall(root))
-    except (RuntimeError, OSError, subprocess.CalledProcessError) as exc:
-        raise CommandFailed(f"githook {args.githook_command}: {exc}") from None
-    return 0
-
-
-def cmd_ghost_merge(args: argparse.Namespace) -> int:
-    from hivelane import ghost_merge
-
-    try:
-        say(ghost_merge.trust_command(project_root(args.root), revoke=args.revoke))
-    except (ValueError, OSError) as exc:
-        raise CommandFailed(f"ghost-merge trust: {exc}") from None
-    return 0
-
-
-def _stats_root(raw: Optional[str]) -> Optional[Path]:
-    try:
-        return project_root(raw)
-    except ConfigError:
-        return None
-
-
-def cmd_stats(args: argparse.Namespace) -> int:
-    """`hivelane stats`: warnings issued, collisions likely prevented, false
-    alarms (hivelane/outcomes_cli.py, docs/outcomes.md)."""
-    from pathlib import Path
-
-    from hivelane import outcomes_cli
-
-    root = None if args.all else _stats_root(args.root)
-    export = Path(args.export).expanduser().resolve() if args.export else None
-    return outcomes_cli.stats(
-        root, all_repos=args.all or root is None, as_json=args.json, calibration=args.calibration,
-        recent=args.recent, export=export, say=say,
-    )
-
-
-def cmd_feedback(args: argparse.Namespace) -> int:
-    from hivelane import outcomes_cli
-
-    root = _stats_root(args.root) if args.root else None
-    return outcomes_cli.feedback(args.ref, args.verdict == "useful", root, resolve_port(args.port), say=say)
-
-
-# --- hivelane relay: a relay (and dashboard) for a LAN or a hackathon ---------
-
-RELAY_EXTRA_INSTALL = 'pip install "hivelane[relay]"'
-RELAY_DEFAULT_HOST = "0.0.0.0"
-RELAY_DEFAULT_PORT = 8000
-RELAY_STATIC_ENV = "HIVELANE_STATIC_DIR"
-
-
-def relay_missing_module() -> Optional[str]:
-    """The first module `hivelane relay` needs but cannot import, or None.
-
-    `server` ships in the wheel; python-dotenv is what the `relay` extra adds.
-    """
-    import importlib.util
-
-    for module in ("server.main", "dotenv", "fastapi", "uvicorn"):
-        try:
-            if importlib.util.find_spec(module) is None:
-                return module.split(".")[0]
-        except (ImportError, ValueError):  # e.g. a stray non-package `server`
-            return module.split(".")[0]
-    return None
-
-
-def lan_address() -> Optional[str]:
-    """This machine's address on the local network, or None if it has none.
-
-    Connecting a UDP socket sends nothing; it only makes the OS pick the
-    interface it would route through.
-    """
-    import socket
-
-    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        probe.connect(("192.0.2.1", 9))  # TEST-NET-1: never actually contacted
-        address = probe.getsockname()[0]
-    except OSError:
-        return None
-    finally:
-        probe.close()
-    return None if address.startswith("127.") or address == "0.0.0.0" else address
-
-
-def relay_public_host(bind_host: str, lan: Optional[str]) -> str:
-    """The host teammates should dial for a relay bound to `bind_host`."""
-    if bind_host in ("0.0.0.0", "::", ""):
-        return lan or "localhost"
-    if ":" in bind_host and not bind_host.startswith("["):
-        return f"[{bind_host}]"
-    return bind_host
-
-
-def relay_join_command(relay_url: str) -> str:
-    """The line teammates run to use this relay. A ws:// relay on another
-    machine is refused without --insecure (hivelane.config.transport_problem),
-    so the line carries it whenever they would need it."""
-    import shlex
-
-    from hivelane.config import transport_problem
-
-    command = f"hivelane up --relay {shlex.quote(relay_url)}"
-    if transport_problem(relay_url, False):
-        command += " --insecure"
-    return command
-
-
-def find_dashboard_build(explicit: Optional[str]) -> Optional[Path]:
-    """A built dashboard to serve: --dashboard, $HIVELANE_STATIC_DIR, a build
-    bundled at server/static, or a source checkout's frontend/dist."""
-    from pathlib import Path
-
-    if explicit:
-        return Path(explicit).expanduser().resolve()
-    candidates = []
-    configured = os.environ.get(RELAY_STATIC_ENV, "").strip()
-    if configured:
-        candidates.append(Path(configured))
-    try:
-        import server
-
-        package = Path(server.__file__).resolve().parent
-        candidates += [package / "static", package.parent / "frontend" / "dist"]
-    except (ImportError, TypeError):
-        pass
-    for candidate in candidates:
-        if (candidate / "index.html").is_file():
-            return candidate.resolve()
-    return None
-
-
-def cmd_relay(args: argparse.Namespace) -> int:
-    from pathlib import Path
-
-    missing = relay_missing_module()
-    if missing is not None:
-        raise CommandFailed(
-            f"the relay needs the {missing!r} module, which is not installed. "
-            f"Install the relay extra: {RELAY_EXTRA_INSTALL}"
-        )
-    port = args.port
-    if not 0 < port < 65536:
-        raise ConfigError(f"--port {port} is not a TCP port")
-
-    build = find_dashboard_build(args.dashboard)
-    if args.dashboard and (build is None or not (build / "index.html").is_file()):
-        raise ConfigError(
-            f"--dashboard {args.dashboard}: no index.html there "
-            "(build it with `npm ci && npm run build` in frontend/)"
-        )
-    state = Path(args.state).expanduser().resolve() if args.state else None
-
-    # The relay reads its configuration from the environment once, at import.
-    # A LAN relay is a development one unless HIVELANE_ENV says otherwise: the
-    # bundled dashboard is same-origin, so it needs no CORS_ORIGINS.
-    os.environ.setdefault("HIVELANE_ENV", "development")
-    if state is not None:
-        os.environ["HIVELANE_STATE_PATH"] = str(state)
-    if build is not None:
-        os.environ[RELAY_STATIC_ENV] = str(build)
-
-    import uvicorn
-
-    from server.main import app
-
-    public = relay_public_host(args.host, lan_address())
-    http_base = f"http://{public}:{port}"
-    relay_url = f"ws://{public}:{port}/ws"
-    say(f"hivelane relay: listening on {args.host}:{port} (Ctrl+C to stop)")
-    if args.host in ("127.0.0.1", "localhost", "::1"):
-        say("  only this machine can connect; use --host 0.0.0.0 to let teammates in")
-    say(f"  teammates run:  {relay_join_command(relay_url)}")
-    if relay_join_command(relay_url).endswith(" --insecure"):
-        say("                  (--insecure: ws:// is unencrypted, so only on a network you trust;")
-        say("                  for TLS, put the relay behind Caddy and use wss://, see docs/self-hosting.md)")
-    if build is not None:
-        say(f"  dashboard:      {http_base}  (served from {build})")
-        say(f"  for `hivelane open` links: export {DASHBOARD_ENV}={http_base}")
-    else:
-        say("  dashboard:      not bundled; build frontend/ and pass --dashboard frontend/dist")
-    if state is not None:
-        say(f"  room codes:     saved in {state}")
-    else:
-        say("  room codes:     in memory (pass --state relay.db to keep them across restarts)")
-    say("  anyone who can reach this port and has a room code can join that room")
-
-    try:
-        uvicorn.run(app, host=args.host, port=port, log_level=args.log_level)
-    except KeyboardInterrupt:
-        pass
-    say("hivelane relay: stopped")
-    return 0
-
-
 # --- key / room: e2e room keys and room ownership ---------------------------------
 
 
@@ -2372,76 +2099,12 @@ def cmd_autopilot(args: argparse.Namespace) -> int:
     )
 
 
-def cmd_wait(args: argparse.Namespace) -> int:
-    """Block until FILE is free for this repo's room: 0 when it is (or nothing
-    coordinates it), 1 on timeout. Polls the daemon, which asks the relay for
-    the file (file_request) and waits for its file_released, or for one of our
-    own edit checks on it to pass."""
-    import time
-    import urllib.error
-
-    port = resolve_port(args.port)
-    timeout = max(0.0, float(args.timeout))
-    svc = cli_common.load_service()
-    if not svc.is_running(port):
-        say(f"hivelane: no daemon on port {port}, so edits are not being checked; go ahead")
-        return 0
-    cwd = os.getcwd()
-    deadline = time.monotonic() + timeout
-    announced = False
-    while True:
-        remaining = deadline - time.monotonic()
-        slice_seconds = max(0.0, min(WAIT_SLICE, remaining))
-        body = {"cwd": cwd, "file_path": args.file, "timeout": slice_seconds}
-        with service_errors(svc, "the daemon refused"):
-            try:
-                reply = svc._request(port, "POST", "/wait", body, timeout=slice_seconds + svc.REGISTER_TIMEOUT)
-            except urllib.error.HTTPError as exc:
-                raise CommandFailed(svc._error_detail(exc)) from None
-            except OSError as exc:
-                raise CommandFailed(f"could not reach the daemon on port {port} ({exc})") from None
-        reply = reply if isinstance(reply, dict) else {}
-        path = reply.get("file_path") or args.file
-        if reply.get("free"):
-            state = reply.get("state")
-            if state == "offline":
-                say(f"hivelane: not connected to the room right now, so {path} is not being checked; go ahead")
-            elif state in ("uncoordinated", "ignored"):
-                say(f"hivelane: {path} is not coordinated by hivelane; go ahead")
-            else:
-                say(f"hivelane: {path} is free, go ahead")
-            return 0
-        if not announced:
-            position = reply.get("queue_position") or 0
-            place = f" (#{position} in line)" if position else ""
-            say(f"hivelane: waiting for {path}{place}…")
-            announced = True
-        if time.monotonic() >= deadline:
-            say(f"hivelane: {path} is still taken after {timeout:g}s; try again, or pick another file", err=True)
-            return 1
-
-
-def poll_interval(raw: str) -> float:
-    """--interval: a positive number of seconds (0 would busy-loop, and a
-    negative one crashes the poll loop's sleep)."""
-    import argparse
-    import math
-
-    try:
-        value = float(raw)
-    except ValueError:
-        raise argparse.ArgumentTypeError(f"{raw!r} is not a number of seconds") from None
-    if not math.isfinite(value) or value < 0.05 or value > 3600:
-        raise argparse.ArgumentTypeError("the interval must be between 0.05 and 3600 seconds")
-    return value
-
-
 def build_parser() -> argparse.ArgumentParser:
     # hivelane.constants, not hivelane.daemon/protocol: those import fastapi,
     # uvicorn and pydantic, which cost every command (even --help) a second.
     import argparse
 
-    from hivelane import __version__
+    from hivelane import __version__, git_cli, relay_cli, stats_cli, wait_cli, watch_cli
     from hivelane.constants import AGENT_KINDS, DEFAULT_SERVER
 
     parser = argparse.ArgumentParser(
@@ -2594,18 +2257,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     status.set_defaults(func=cmd_status)
 
-    wait = sub.add_parser(
-        "wait",
-        help="wait until a teammate's agent is done with a file (exit 0 when free, 1 on timeout)",
-        description="Block until FILE is free for this repo's room: the relay hands it over "
-        "when the teammate holding it stops editing, in queue order. Agents can run this "
-        "from a shell when an edit is blocked. FILE is absolute, relative to the current "
-        "directory, or relative to the repo root.",
-    )
-    wait.add_argument("file", metavar="FILE", help="the file to wait for, e.g. server/room.py")
-    wait.add_argument("--timeout", type=float, default=WAIT_TIMEOUT, metavar="S", help=f"give up after S seconds (default {WAIT_TIMEOUT:g})")
-    wait.add_argument("--port", type=int, default=None, help=port_help)
-    wait.set_defaults(func=cmd_wait)
+    wait_cli.register(sub, port_help)
 
     # `hivelane task ...` (hivelane/tasks_cli.py): imported here, at parse
     # time, but it has no heavy imports of its own. It never imports this
@@ -2756,61 +2408,8 @@ def build_parser() -> argparse.ArgumentParser:
     uninstall.add_argument("--global", dest="global_scope", action="store_true")
     uninstall.set_defaults(func=cmd_hook_uninstall)
 
-    mcp = sub.add_parser("mcp", help="MCP server (stdio) for agents without native hooks")
-    mcp.add_argument("--agent", default="unknown", help="agent id reported to the room (default: unknown)")
-    mcp.add_argument("--port", type=int, default=None, help=port_help)
-    mcp.add_argument("--print-config", action="store_true", help="print a JSON config snippet for an MCP client")
-    mcp.add_argument("--agents-md", action="store_true", help="print an instruction block for AGENTS.md / CLAUDE.md")
-    mcp.set_defaults(func=cmd_mcp)
-
-    watch_cmd = sub.add_parser("watch", help="observe-only file watcher for agents without hooks (e.g. aider)")
-    watch_cmd.add_argument("--agent", default="unknown", help="agent id, e.g. aider")
-    watch_cmd.add_argument("--interval", type=poll_interval, default=1.0, help="poll interval in seconds (default 1)")
-    watch_cmd.add_argument("--root", default=None, metavar="PATH", help=root_help)
-    watch_cmd.add_argument("--port", type=int, default=None, help=port_help)
-    watch_cmd.set_defaults(func=cmd_watch)
-
-    run_cmd = sub.add_parser(
-        "run",
-        help="run a hookless agent (e.g. aider) with an observe-only watcher",
-        description="Run COMMAND in this terminal while `hivelane watch` shares its edits. "
-        "An `-m/--message` argument is posted as the agent's intent first. "
-        "Exits with COMMAND's exit code.",
-    )
-    run_cmd.add_argument("--agent", default=None, help="agent id reported to the room (default: the command name, e.g. aider; unknown ids read as unknown)")
-    run_cmd.add_argument("--interval", type=poll_interval, default=1.0, help="poll interval in seconds (default 1)")
-    run_cmd.add_argument("--root", default=None, metavar="PATH", help=root_help)
-    run_cmd.add_argument("--port", type=int, default=None, help=port_help)
-    run_cmd.add_argument("cmd", nargs=argparse.REMAINDER, metavar="COMMAND [ARGS...]", help="command to run, e.g. aider -m 'fix the login bug'")
-    run_cmd.set_defaults(func=cmd_run)
-
-    githook_cmd = sub.add_parser(
-        "githook", help="git hooks: pre-commit check against teammates' edits, prompt-blame notes on commit"
-    )
-    githook_sub = githook_cmd.add_subparsers(dest="githook_command", required=True, metavar="ACTION")
-    for action, text in (("install", "install pre-commit, post-commit and post-rewrite (chaining any existing hooks)"),
-                         ("uninstall", "remove and restore any previous hooks"),
-                         ("run", "check staged files (called by the pre-commit hook)"),
-                         ("post-commit", "attach prompt-blame notes to HEAD (called by the hook)"),
-                         ("post-rewrite", "carry notes across amend/rebase (called by the hook)"),
-                         ("probe", "look for merge conflicts and landed changes now (called by the outcome hooks)")):
-        p = githook_sub.add_parser(action, help=text)
-        p.add_argument("--root", default=None, metavar="PATH", help=root_help)
-        if action == "install":
-            p.add_argument("--no-blame", action="store_true", help="no prompt-blame hooks (post-commit, and post-rewrite unless --outcomes)")
-        if action in ("run", "probe"):
-            p.add_argument("--port", type=int, default=None, help=port_help)
-        if action == "run":
-            p.add_argument("--strict", action="store_true", help="fail the commit when a teammate touched a staged file")
-        if action == "post-rewrite":
-            p.add_argument("kind", nargs="*", help="amend or rebase (from git)")
-        if action == "install":
-            p.add_argument(
-                "--outcomes",
-                action="store_true",
-                help="also install post-merge and post-rewrite hooks that label past warnings from merge outcomes",
-            )
-        p.set_defaults(func=cmd_githook)
+    watch_cli.register(sub, port_help, root_help)
+    git_cli.register_githook(sub, port_help, root_help)
 
     # `hivelane blame` / `hivelane notes` (hivelane/provenance_cli.py): no heavy
     # imports at parse time, and it never imports this module back.
@@ -2818,62 +2417,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     provenance_cli.register(sub, root_help, project_root, CommandFailed)
 
-    ghost_cmd = sub.add_parser(
-        "ghost-merge", help="rehearse merging teammates' in-flight work (docs/ghost-merge.md)"
-    )
-    ghost_sub = ghost_cmd.add_subparsers(dest="ghost_command", required=True, metavar="ACTION")
-    ghost_trust = ghost_sub.add_parser(
-        "trust", help="allow the check command in this repo's .hivelane.toml to run"
-    )
-    ghost_trust.add_argument("--root", default=None, metavar="PATH", help=root_help)
-    ghost_trust.add_argument("--revoke", action="store_true", help="forget the trusted command")
-    ghost_trust.set_defaults(func=cmd_ghost_merge)
-
-    stats_cmd = sub.add_parser(
-        "stats",
-        help="warnings issued, collisions likely prevented and false alarms, from real outcomes",
-        description="The outcome ledger for this repo (or every repo with --all): each warn/block your "
-        "agents received, labelled later from merge conflicts, landed upstream changes and votes. "
-        "Definitions: docs/outcomes.md.",
-    )
-    stats_cmd.add_argument("--root", default=None, metavar="PATH", help=root_help)
-    stats_cmd.add_argument("--all", action="store_true", help="every repo with records")
-    stats_cmd.add_argument("--json", action="store_true", help="machine-readable output")
-    stats_cmd.add_argument("--calibration", action="store_true", help="show each warn class and whether calibration quiets it")
-    stats_cmd.add_argument("--recent", type=int, default=0, metavar="N", help="list the N most recent decisions with their ids")
-    stats_cmd.add_argument(
-        "--export",
-        default=None,
-        metavar="DIR",
-        help="write labelled decisions, anonymized, as benchmarks/sessions/*.json files to DIR",
-    )
-    stats_cmd.set_defaults(func=cmd_stats)
-
-    feedback_cmd = sub.add_parser("feedback", help="vote on a recorded warning: was it useful or noise?")
-    feedback_cmd.add_argument("ref", help="the decision's id from `hivelane stats --recent`")
-    feedback_cmd.add_argument("verdict", choices=("useful", "noise"))
-    feedback_cmd.add_argument("--root", default=None, metavar="PATH", help=root_help)
-    feedback_cmd.add_argument("--port", type=int, default=None, help=port_help)
-    feedback_cmd.set_defaults(func=cmd_feedback)
-
-    relay_cmd = sub.add_parser(
-        "relay",
-        help="run a relay (and the dashboard, if built) for your LAN or a hackathon",
-        description="Run the Hivelane relay in this terminal, serving the bundled dashboard when "
-        "a build is found, and print the line teammates use to join it. Needs the relay "
-        f"extra: {RELAY_EXTRA_INSTALL}. For an internet-facing deploy, see docs/self-hosting.md.",
-    )
-    relay_cmd.add_argument("--host", default=RELAY_DEFAULT_HOST, help=f"interface to listen on (default {RELAY_DEFAULT_HOST}: every interface)")
-    relay_cmd.add_argument("--port", type=int, default=RELAY_DEFAULT_PORT, help=f"TCP port (default {RELAY_DEFAULT_PORT})")
-    relay_cmd.add_argument("--state", default=None, metavar="PATH", help="SQLite file that keeps room codes across restarts (default: memory)")
-    relay_cmd.add_argument(
-        "--dashboard",
-        default=None,
-        metavar="DIR",
-        help=f"built dashboard to serve (default: ${RELAY_STATIC_ENV}, else a frontend/dist next to the relay)",
-    )
-    relay_cmd.add_argument("--log-level", default="info", choices=["critical", "error", "warning", "info", "debug"], help="uvicorn log level (default info)")
-    relay_cmd.set_defaults(func=cmd_relay)
+    git_cli.register_ghost_merge(sub, root_help)
+    stats_cli.register(sub, port_help, root_help)
+    relay_cli.register(sub)
 
     return parser
 

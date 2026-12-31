@@ -16,7 +16,7 @@ from typing import Any, Callable, Optional
 import httpx
 import pytest
 
-from hivelane import cli, cli_common, detect, display_name, relay_rooms
+from hivelane import cli, cli_common, detect, display_name, links, relay_rooms
 from hivelane.protocol import PROTOCOL_VERSION
 
 
@@ -263,7 +263,7 @@ def machine(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Machine:
     relay = FakeRelay()
     m = Machine(home=home, repo=repo, executables={}, service=service, relay=relay)
 
-    for var in ("HIVELANE_RELAY", "HIVELANE_NAME", "HIVELANE_PORT", cli.DASHBOARD_ENV):
+    for var in ("HIVELANE_RELAY", "HIVELANE_NAME", "HIVELANE_PORT", links.DASHBOARD_ENV):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("HIVELANE_HOME", str(home / ".hivelane"))
     monkeypatch.setattr(detect, "home", lambda: home)
