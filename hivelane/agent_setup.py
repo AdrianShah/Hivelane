@@ -70,9 +70,9 @@ def setup_hooks(root: Path, *, skip: bool, assume_yes: bool) -> None:
     if not skip and primary_error is None and any(spec.id == detect.PRIMARY_AGENT for spec, _ in targets):
         wrote_any = cover_worktrees(root, assume_yes=assume_yes) or wrote_any
     if wrote_any:
-        from hivelane.adapters import base
+        from hivelane.adapters import hook_install
 
-        warning = path_warning(base.hook_command_for(detect.PRIMARY_AGENT))
+        warning = path_warning(hook_install.hook_command_for(detect.PRIMARY_AGENT))
         if warning:
             say(f"  {mark('warn')} {warning}")
     if primary_error is not None:
@@ -172,9 +172,9 @@ def status_line_command() -> str:
     """`hivelane status --line`, spelled the way installed hooks call hivelane
     (bare when it is on PATH, else its absolute path)."""
     from hivelane import detect
-    from hivelane.adapters import base
+    from hivelane.adapters import hook_install
 
-    hook = base.hook_command_for(detect.PRIMARY_AGENT)
+    hook = hook_install.hook_command_for(detect.PRIMARY_AGENT)
     program = hook.rsplit(" hook ", 1)[0] if " hook " in hook else "hivelane"
     return f"{program} {STATUS_LINE_ARGS}"
 
@@ -184,17 +184,17 @@ def offer_status_line(root: Path, *, choice: Optional[bool]) -> None:
     .claude/settings.json, where the hooks went). Never replaces a status line
     someone already set, and --yes alone does not turn it on: it changes what
     the person sees, so it takes their own yes (or --status-line)."""
-    from hivelane.adapters import base
+    from hivelane.adapters import hook_install
 
     if choice is False:
         return
     path = root / ".claude" / "settings.json"
-    if not base.inside_root(root, path):
+    if not hook_install.inside_root(root, path):
         say(f"  {mark('warn')} Claude Code status line: not changed, {display_path(path, root)} is a symlink or leads outside the repo")
         return
     try:
-        settings, fmt = base.read_settings(path)
-    except base.SettingsError:
+        settings, fmt = hook_install.read_settings(path)
+    except hook_install.SettingsError:
         return
     current = settings.get("statusLine")
     where = display_path(path, root)
@@ -214,8 +214,8 @@ def offer_status_line(root: Path, *, choice: Optional[bool]) -> None:
         return
     settings["statusLine"] = {"type": "command", "command": status_line_command(), "padding": 0}
     try:
-        base.save_settings(path, settings, fmt)
-    except (base.SettingsError, OSError) as exc:
+        hook_install.save_settings(path, settings, fmt)
+    except (hook_install.SettingsError, OSError) as exc:
         say(f"  {mark('warn')} Claude Code status line: could not write {where} ({exc})")
         return
     say(f"  {mark('ok')} Claude Code status line: shows Hivelane ({where})")

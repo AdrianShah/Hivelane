@@ -8,9 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
 
-from hivelane import cli, cli_common, room_args, status_cli
+from hivelane import cli
 from hivelane.tests.test_hook_fast import HEAVY
 
 PACKAGE = Path(cli.__file__).parent
@@ -47,13 +46,3 @@ def test_building_the_parser_does_not_load_what_commands_run_on() -> None:
     assert not {m.split(".")[0] for m in loaded} & HEAVY
     for name in ("daemon", "mcp_server", *(name for name in SHARED if name != "cli_common")):
         assert f"hivelane.{name}" not in loaded, f"--help loads hivelane.{name}"
-
-
-def test_names_the_mcp_server_looks_up_on_the_cli_still_resolve() -> None:
-    assert cli.find_git_root is cli_common.find_git_root
-    assert cli.find_repo_entry is status_cli.find_repo_entry
-    assert cli.normalize_relay is room_args.normalize_relay
-    assert cli.room_argument is room_args.room_argument
-    assert cli.ConfigError is cli_common.ConfigError
-    with pytest.raises(AttributeError, match="no attribute 'nothing_here'"):
-        _ = cli.nothing_here

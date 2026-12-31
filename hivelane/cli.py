@@ -22,24 +22,7 @@ from hivelane.hook_fast import DEFAULT_PORT
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     import argparse
-    from typing import Any, Optional, Sequence
-
-# hivelane.mcp_server still looks these up on this module. They are found on
-# first use, so the hook does not pay for the modules they moved to.
-_MOVED = {
-    "find_git_root": "hivelane.cli_common",
-    "find_repo_entry": "hivelane.status_cli",
-    "normalize_relay": "hivelane.room_args",
-    "room_argument": "hivelane.room_args",
-}
-
-
-def __getattr__(name: str) -> Any:
-    if name not in _MOVED:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    import importlib
-
-    return getattr(importlib.import_module(_MOVED[name]), name)
+    from typing import Optional, Sequence
 
 
 # --- hook entrypoint ---------------------------------------------------------

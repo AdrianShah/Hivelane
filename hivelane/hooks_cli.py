@@ -35,20 +35,20 @@ def settings_path(global_scope: bool, agent: str = "claude-code") -> Path:
 def load_settings(path: Path) -> dict[str, Any]:
     """Parse an existing settings file, or raise ConfigError (never {} for
     content it failed to understand: the caller writes this file back)."""
-    from hivelane.adapters import base
+    from hivelane.adapters import hook_install
 
     try:
-        return base.load_settings(path)
-    except base.SettingsError as exc:
+        return hook_install.load_settings(path)
+    except hook_install.SettingsError as exc:
         raise ConfigError(str(exc)) from None
 
 
 def path_warning(command: str) -> Optional[str]:
     """A note for the user when the installed hook had to use an absolute
     command because `hivelane` is not on PATH."""
-    from hivelane.adapters import base
+    from hivelane.adapters import hook_install
 
-    if base.hivelane_on_path():
+    if hook_install.hivelane_on_path():
         return None
     return (
         f"`hivelane` is not on PATH here, so the hook runs {command.rsplit(' hook ', 1)[0]} by absolute path. "
@@ -70,14 +70,14 @@ def cmd_hook_install(args: argparse.Namespace) -> int:
     from hivelane import adapters
 
     adapter = adapters.load(args.target)
-    from hivelane.adapters import base
+    from hivelane.adapters import hook_install
 
     path = settings_path(args.global_scope, args.target)
     scope, root = hook_scope(args.global_scope)
     try:
         # Through the adapter: not every agent's file has Claude Code's shape.
         changes = adapter.install(scope, root)
-    except base.SettingsError as exc:
+    except hook_install.SettingsError as exc:
         raise ConfigError(str(exc)) from None
     from hivelane import turn_end_hooks
 
@@ -107,13 +107,13 @@ def cmd_hook_install(args: argparse.Namespace) -> int:
 
 def cmd_hook_uninstall(args: argparse.Namespace) -> int:
     from hivelane import adapters
-    from hivelane.adapters import base
+    from hivelane.adapters import hook_install
 
     path = settings_path(args.global_scope, args.target)
     scope, root = hook_scope(args.global_scope)
     try:
         changes = adapters.load(args.target).uninstall(scope, root)
-    except base.SettingsError as exc:
+    except hook_install.SettingsError as exc:
         raise ConfigError(str(exc)) from None
     if not args.global_scope and adapters.load(args.target).turn_end_state():
         # It serves every repo, so it goes with the user-level hooks.

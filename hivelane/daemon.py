@@ -47,7 +47,6 @@ from hivelane.bounded import bounded_put
 from hivelane.config import DEFAULT_SHELL_EDITS, PROJECT_FILE, SHELL_EDIT_MODES, transport_problem
 from hivelane.constants import DEFAULT_SERVER
 from hivelane.events import EventAck, NormalizedEvent
-from hivelane.gitinfo import run_git as _git  # noqa: F401 - hivelane/brief.py imports it from here
 from hivelane.ignore import IgnoreRules
 from hivelane.lanes import AgentLanes
 from hivelane.local_api import (

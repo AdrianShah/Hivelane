@@ -442,7 +442,7 @@ def test_e2e_activity_opens_with_the_real_branch_and_commit() -> None:
 
 def test_the_relay_passes_base_commit_through() -> None:
     pytest.importorskip("fastapi")
-    from server.main import _activity_update
+    from server.activity_relay import _activity_update
     from server.models import ActivityMessage
 
     update = _activity_update(ActivityMessage(user_id="ada", changes=[], base_commit="f" * 100), None)

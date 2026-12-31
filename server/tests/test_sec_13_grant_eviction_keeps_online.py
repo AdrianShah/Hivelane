@@ -14,7 +14,9 @@ from starlette.websockets import WebSocketDisconnect
 try:
     from server import main, metrics
     from server import access
-    from server.main import REASON_MEMBER_REVOKED, WS_CLOSE_JOIN_REFUSED, app
+    from server.main import app
+    from server.owner_relay import REASON_MEMBER_REVOKED
+    from server.ws_frames import WS_CLOSE_JOIN_REFUSED
     from server.models import PROTOCOL_VERSION
     from server.room import Room, hash_owner_token, new_owner_token
     from server.room_manager import RoomManager
@@ -23,11 +25,9 @@ except ImportError:  # Render rootDir=server
     import main  # type: ignore[no-redef]
     import metrics  # type: ignore[no-redef]
     import access  # type: ignore[no-redef]
-    from main import (  # type: ignore[no-redef]
-        REASON_MEMBER_REVOKED,
-        WS_CLOSE_JOIN_REFUSED,
-        app,
-    )
+    from main import app  # type: ignore[no-redef]
+    from owner_relay import REASON_MEMBER_REVOKED  # type: ignore[no-redef]
+    from ws_frames import WS_CLOSE_JOIN_REFUSED  # type: ignore[no-redef]
     from models import PROTOCOL_VERSION  # type: ignore[no-redef]
     from room import Room, hash_owner_token, new_owner_token  # type: ignore[no-redef]
     from room_manager import RoomManager  # type: ignore[no-redef]

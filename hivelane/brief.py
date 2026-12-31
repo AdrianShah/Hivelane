@@ -41,7 +41,8 @@ from hivelane.protocol import BRIEF_MAX_SNAPSHOT, BRIEF_MAX_TASKS, Brief, BriefR
 from hivelane.text_budget import BRIEF_CHANGE_CHARS, BRIEF_CHARS
 
 if TYPE_CHECKING:
-    from hivelane.daemon import Daemon, RepoBinding, RoomConnection
+    from hivelane.daemon import Daemon
+    from hivelane.room_connection import RepoBinding, RoomConnection
 
 OPS = ("get", "publish", "start", "pause", "resume", "clear")
 TEXT_FIELDS = ("title", "goal", "stack", "constraints", "out_of_scope", "contracts")
@@ -748,9 +749,9 @@ class BriefDesk:
 
 
 def _has_origin(root: Optional[Path]) -> bool:
-    from hivelane.daemon import _git
+    from hivelane.gitinfo import run_git
 
-    return root is not None and bool(_git(root, "remote", "get-url", "origin"))
+    return root is not None and bool(run_git(root, "remote", "get-url", "origin"))
 
 
 def _directory(raw: str) -> str:

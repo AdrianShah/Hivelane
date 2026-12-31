@@ -54,7 +54,7 @@ def per_call_us(fn, number: int) -> float:
 
 def bench() -> dict:
     logging.disable(logging.CRITICAL)  # handlers' log.info measured separately
-    from server import history, main, models
+    from server import activity_relay, edit_check_relay, history, main, models
     from server.room import Room
 
     out: dict = {}
@@ -104,7 +104,7 @@ def bench() -> dict:
 
         async def many(n=300):
             for _ in range(n):
-                await main.handle_edit_check(room, socks[0], "u0", dict(raw))
+                await edit_check_relay.handle_edit_check(room, socks[0], "u0", dict(raw))
         t0 = time.perf_counter()
         loop.run_until_complete(many())
         per = (time.perf_counter() - t0) / 300 * 1e6
@@ -123,7 +123,7 @@ def bench() -> dict:
     async def acts(n=300):
         for _ in range(n):
             room._last_activity_at.clear()  # bypass the 0.5 s per-member throttle
-            await main.handle_activity(room, "u0", dict(act))
+            await activity_relay.handle_activity(room, "u0", dict(act))
     t0 = time.perf_counter()
     loop.run_until_complete(acts())
     out["handle_activity_us"] = round((time.perf_counter() - t0) / 300 * 1e6, 1)
@@ -220,7 +220,7 @@ def bench() -> dict:
 
 def cprofile_edit_check() -> str:
     logging.disable(logging.CRITICAL)
-    from server import main, models
+    from server import edit_check_relay, models
     from server.room import Room
     room = Room()
     socks = [FakeSocket() for _ in range(6)]
@@ -234,7 +234,7 @@ def cprofile_edit_check() -> str:
 
     async def many():
         for _ in range(3000):
-            await main.handle_edit_check(room, socks[0], "u0", dict(raw))
+            await edit_check_relay.handle_edit_check(room, socks[0], "u0", dict(raw))
             room.delivery._broadcast_queue.clear()
     prof = cProfile.Profile()
     loop = asyncio.new_event_loop()

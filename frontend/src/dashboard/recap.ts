@@ -36,22 +36,6 @@ import {
   type Touch,
 } from './sessionLog.ts';
 
-// Imported from here before the split; new code takes them from their own module.
-export {
-  clipRange,
-  rangeWindow,
-  reduceAway,
-  restoreAway,
-  type AwayAction,
-  type AwayState,
-  type AwayWindow,
-  type RecapRange,
-} from './away.ts';
-export { HISTORY_LEAD_SECONDS, foldHistory, recapSource, type RecapHistory } from './recapHistory.ts';
-export { isVague, namedSymbols, sameSymbol } from './recapNearYou.ts';
-export { collisionText, personText, planText, recapSummary, recapText, stillText } from './recapText.ts';
-export type { RecapDetail, RecapForYou } from './recapTypes.ts';
-
 const KIND_ORDER: Record<TimelineKind, number> = { block: 0, conflict: 1, warn: 2 };
 
 function pairKey(file: string, users: string[]): string {

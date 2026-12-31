@@ -49,7 +49,8 @@ from hivelane import config, github_text
 from hivelane.auth import write_private
 
 if TYPE_CHECKING:
-    from hivelane.daemon import Daemon, RepoBinding
+    from hivelane.daemon import Daemon
+    from hivelane.room_connection import RepoBinding
 
 TABLE = "github_mirror"
 VISIBILITIES = ("private", "internal", "public")  # most to least closed

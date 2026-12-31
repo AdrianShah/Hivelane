@@ -312,31 +312,30 @@ def _next(socket: Any, kind: str) -> dict[str, Any]:
 # --- name binding (who per-teammate trust can be attached to) ---------------------------
 
 
-def _main() -> Any:
+def _name_binding(*args: Any, **kwargs: Any) -> bool:
     try:
-        from server import main
+        from server.join_handshake import name_binding
     except ImportError:  # Render rootDir=server
-        import main  # type: ignore[no-redef]
-    return main
+        from join_handshake import name_binding  # type: ignore[no-redef]
+    return name_binding(*args, **kwargs)
 
 
 def test_name_binding_rules() -> None:
-    main = _main()
     room, _ = make_room()
     grant, _token = room.remember_member("sam")
     # A token kept under the same name binds it; under a new name it does not.
-    assert main.name_binding(room, "sam", is_owner=False, grant=grant, approved=False)
-    assert not main.name_binding(room, "samuel", is_owner=False, grant=grant, approved=False)
+    assert _name_binding(room, "sam", is_owner=False, grant=grant, approved=False)
+    assert not _name_binding(room, "samuel", is_owner=False, grant=grant, approved=False)
     # Two grants claiming one name: neither binds it.
     other, _ = room.remember_member("eve")
     room.rename_member(other, "sam")
-    assert not main.name_binding(room, "sam", is_owner=False, grant=grant, approved=False)
+    assert not _name_binding(room, "sam", is_owner=False, grant=grant, approved=False)
     # An owner's approval binds; a code-only or first invite join does not.
-    assert main.name_binding(room, "priya", is_owner=False, grant=None, approved=True)
-    assert not main.name_binding(room, "priya", is_owner=False, grant=None, approved=False)
+    assert _name_binding(room, "priya", is_owner=False, grant=None, approved=True)
+    assert not _name_binding(room, "priya", is_owner=False, grant=None, approved=False)
     # The owner token binds a name no grant uses.
-    assert main.name_binding(room, "owner", is_owner=True, grant=None, approved=False)
-    assert not main.name_binding(room, "sam", is_owner=True, grant=None, approved=False)
+    assert _name_binding(room, "owner", is_owner=True, grant=None, approved=False)
+    assert not _name_binding(room, "sam", is_owner=True, grant=None, approved=False)
 
 
 def test_threads_carry_whether_each_name_is_bound() -> None:
