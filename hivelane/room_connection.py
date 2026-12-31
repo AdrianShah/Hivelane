@@ -850,7 +850,7 @@ class RoomConnection:
     ) -> EventAck:
         """same_chat / siblings: the lanes of this event's own chat, sent on
         an edit_check so the relay leaves a hand-off out of the verdict (see
-        Daemon._family_names). own_names: every name this machine speaks
+        AgentLanes.family_names). own_names: every name this machine speaks
         under in the room, whose task reservations never block it."""
         repo_id = await self.repo_id_for_cwd(event.cwd, binding)
         if event.kind == "intent":

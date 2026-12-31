@@ -30,7 +30,7 @@ class RepoRegistration(BaseModel):
     relay: str = DEFAULT_SERVER
     name: Optional[str] = None
     # Ignored by repos the daemon coordinates on its own; the hooks say which
-    # agent is at work (Daemon._open_lane).
+    # agent is at work (AgentLanes._open).
     agent: AgentKind = "unknown"
     settings: Optional[RoomSettings] = None
     ignore: list[str] = []

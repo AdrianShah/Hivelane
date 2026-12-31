@@ -377,7 +377,7 @@ def test_subagent_gets_a_lane_with_its_task_as_intent(tmp_path: Path) -> None:
 
             # The subagent finishes: its lane closes after the grace period.
             await daemon.handle_event(event("subagent_stop", repo, **sub))
-            daemon._sweep_lanes(now=10**9)
+            daemon.lanes.sweep(now=10**9)
             names = {lane["name"] for lane in daemon.status()["repos"][0]["lanes"]}
             assert "ada-explore-c123" not in names
             await daemon.aclose()
@@ -391,7 +391,7 @@ def test_lanes_can_be_turned_off(tmp_path: Path) -> None:
     async def scenario() -> None:
         async with MemberRelay() as relay:
             daemon = Daemon(batch_seconds=0.05)
-            daemon.lanes_enabled = False
+            daemon.lanes.enabled = False
             await daemon.start()
             await registered(daemon, repo, relay)
             await wait_for(lambda: daemon.status()["repos"][0]["connected"], "the primary")
