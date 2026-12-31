@@ -11,7 +11,7 @@ import { PageHead } from './Views';
 import './plan.css';
 
 interface PlanViewProps {
-  /** The room's brief (brief_update frames, App.tsx); null when there is none. */
+  /** The room's brief (brief_update frames, roomReducer.ts); null when there is none. */
   brief: Brief | null;
   tasks: Record<string, Task>;
   nowSeconds: number;
