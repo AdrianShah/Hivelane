@@ -296,6 +296,15 @@ class Cluster:
         )
         return clients
 
+    def stop_daemons(self) -> None:
+        """Shut every daemon down as `hivelane down` does, so that a test can
+        start new ones against the same relay."""
+        assert self._pool is not None, "no daemons to stop"
+        pool, self._pool = self._pool, None
+        pool.request_stop()
+        pool.join()
+        assert pool.results == [0] * len(pool.daemons), f"daemons exited uncleanly: {pool.results!r}"
+
     def close(self) -> None:
         for spectator in self._spectators:
             spectator.close()
