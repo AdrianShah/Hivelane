@@ -279,6 +279,14 @@ address: one host is normally given a whole /64, and could otherwise rotate
 through 2^64 addresses with a fresh budget each. An IPv4-mapped IPv6 address
 counts as the IPv4 address it carries.
 
+The per-IP limits (`ROOM_CREATE_LIMIT`, `WS_ATTEMPT_LIMIT`,
+`REPO_LOOKUP_LIMIT`, the webhook API's and history replay's) slide: attempts
+from the previous window still count, in proportion to how much of it the last
+window's length covers. A caller who has spent the whole budget therefore gets
+it back bit by bit over the next window, not all at once at its edge, and
+`Retry-After` (`retry_after` on the WebSocket) says when the next attempt fits.
+Refused attempts do not count.
+
 Turning on a header with no proxy in front that sets it lets callers forge
 their IP, and so does `TRUST_CLOUDFLARE` when the origin also accepts traffic
 that bypasses Cloudflare. `/readyz` reports what is in use as `client_ip_from`
