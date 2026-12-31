@@ -32,9 +32,16 @@ import {
   isActionableConflict,
   pendingFiles,
   pendingTruncated,
-  replaceConflict,
 } from './dashboard/laneReducer';
 import { laneState } from './dashboard/laneState';
+import {
+  BLANK_ENTRY,
+  pruneExpired,
+  pruneLaneDecisions,
+  pruneOfflineLanes,
+  upsertConflict,
+  type LaneEntry,
+} from './dashboard/liveLanes';
 import { personColor } from './dashboard/people';
 import { lastDecisionFor } from './dashboard/sessionLog';
 import { applyTaskEvent, areasIgnored, claimedBy, laneProgress, taskRefusal } from './dashboard/taskReducer';
@@ -87,12 +94,9 @@ import type {
   JoinRequest,
   MemberRevoke,
   RoomAccess,
-  LaneState as WireLaneState,
   Nudge,
   MergeOrder,
   NegotiationThread,
-  PendingUpdate,
-  PlanUpdate,
   QueueOrder,
   RoomPolicy,
   RoomSettingsUpdate,
@@ -120,13 +124,9 @@ import PlanView from './v3/PlanView';
 import SetupGuide from './v3/SetupGuide';
 import { AnalyticsView, ConflictsView, HistoryView, PageHead, SettingsView } from './v3/Views';
 
-/** Matches server/room.py CONFLICT_WINDOW_SECONDS. */
-const CONFLICT_TTL_SECONDS = 120;
 const CONFLICT_PRUNE_INTERVAL_MS = 5_000;
 const RECONNECT_BASE_MS = 1_000;
 const RECONNECT_MAX_MS = 30_000;
-/** How long a departed agent's greyed-out lane stays up before it is dropped. */
-const OFFLINE_LANE_TTL_MS = 10 * 60 * 1000;
 /** How often derived "x ago" labels and lane statuses refresh with no traffic. */
 const CLOCK_TICK_MS = 5_000;
 // How long a task the dashboard sent waits for the relay's task_reply.
@@ -144,49 +144,6 @@ const MAX_ACTIVITY = 40;
 const MAX_PATHS = 500;
 const DEFAULT_PING = 'Check the Hivelane dashboard: a teammate needs a word about your edit.';
 
-const BLANK_LANE: WireLaneState = {
-  caption: null,
-  changes: [],
-  prompt: null,
-  intent: null,
-  decisions: [],
-  agent: 'unknown',
-  timestamp: null,
-};
-
-/**
- * A lane plus when its agent left the room (ms epoch, local clock, user_left
- * carries no timestamp), or null while connected. Kept here rather than in
- * LaneState because it is dashboard bookkeeping, not part of the wire format.
- */
-type LaneEntry = WireLaneState & {
-  offlineSince: number | null;
-  /** Latest declared plan (dropped once expires_at passes). */
-  plan: PlanUpdate | null;
-  /** Branch from the latest activity_update; empty when unknown. */
-  branch: string;
-  /** Latest unpushed-work report per repo (pending_update). */
-  pending?: PendingUpdate[];
-  /** Lane metadata from user_joined: the parent lane of a subagent, its type, its worktree. */
-  parent: string;
-  subagentType: string;
-  worktree: string;
-};
-
-const BLANK_ENTRY: LaneEntry = {
-  ...BLANK_LANE,
-  offlineSince: null,
-  plan: null,
-  branch: '',
-  parent: '',
-  subagentType: '',
-  worktree: '',
-};
-
-function isExpired(event: { timestamp: number }, nowSeconds: number): boolean {
-  return nowSeconds - event.timestamp > CONFLICT_TTL_SECONDS;
-}
-
 /** The newest `max` keys of a record (insertion order), or `prev` when within bounds. */
 function capRecord<T>(prev: Record<string, T>, max: number): Record<string, T> {
   const keys = Object.keys(prev);
@@ -198,54 +155,6 @@ function remember<K, V>(map: Map<K, V>, key: K, value: V): void {
   map.delete(key);
   map.set(key, value);
   if (map.size > MAX_PATHS) map.delete(map.keys().next().value as K);
-}
-
-function pruneExpired(prev: ConflictAlert[]): ConflictAlert[] {
-  const now = serverNowSeconds();
-  const next = prev.filter((c) => !isExpired(c, now));
-  return next.length === prev.length ? prev : next;
-}
-
-function pruneLaneDecisions(prev: Record<string, LaneEntry>): Record<string, LaneEntry> {
-  const now = serverNowSeconds();
-  let changed = false;
-  const next: Record<string, LaneEntry> = {};
-  for (const [id, lane] of Object.entries(prev)) {
-    const kept = lane.decisions.filter((d) => !isExpired(d, now));
-    const planExpired = lane.plan != null && lane.plan.expires_at < now;
-    if (kept.length === lane.decisions.length && !planExpired) {
-      next[id] = lane;
-    } else {
-      changed = true;
-      next[id] = { ...lane, decisions: kept, plan: planExpired ? null : lane.plan };
-    }
-  }
-  return changed ? next : prev;
-}
-
-function pruneOfflineLanes(prev: Record<string, LaneEntry>): Record<string, LaneEntry> {
-  const now = Date.now();
-  let changed = false;
-  const next: Record<string, LaneEntry> = {};
-  for (const [id, lane] of Object.entries(prev)) {
-    if (lane.offlineSince != null && now - lane.offlineSince > OFFLINE_LANE_TTL_MS) {
-      changed = true;
-    } else {
-      next[id] = lane;
-    }
-  }
-  return changed ? next : prev;
-}
-
-function upsertConflict(prev: ConflictAlert[], next: ConflictAlert): ConflictAlert[] {
-  if (isExpired(next, serverNowSeconds())) {
-    // Too old to show: it only clears this pair's earlier alert.
-    const key = conflictKey(next);
-    const without = prev.filter((c) => conflictKey(c) !== key);
-    return without.length === prev.length ? prev : without;
-  }
-  const replaced = replaceConflict(prev, next);
-  return replaced === prev ? prev : [...replaced].sort((a, b) => b.timestamp - a.timestamp);
 }
 
 export default function App() {
