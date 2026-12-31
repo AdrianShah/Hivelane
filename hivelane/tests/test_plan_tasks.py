@@ -24,6 +24,9 @@ class FakeRelay:
     TaskBoard would, and records them."""
 
     name = "ada"
+    server = "ws://relay/ws"
+    room = "ROOM"
+    connected_since = 1.0
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
