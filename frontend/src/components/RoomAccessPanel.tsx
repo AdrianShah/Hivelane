@@ -157,7 +157,7 @@ export default function RoomAccessPanel({
             {members.map((member) => (
               <li key={member.member_id} className="flex items-center justify-between gap-3 py-2">
                 <span className="min-w-0 text-[13px] truncate">
-                  <span className={`v3-dot ${member.online ? 'is-ok' : ''}`} aria-hidden="true" /> {member.name}
+                  <span className={`v3-dot ${member.online ? 'is-live' : 'is-offline'}`} aria-hidden="true" /> {member.name}
                   <span className="text-on-muted text-[12px]">
                     {' '}
                     {member.kind === 'dashboard' ? 'dashboard' : 'agent'}
