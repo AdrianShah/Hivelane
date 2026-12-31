@@ -721,7 +721,9 @@ class Room:
     async def announce_resolved(self, request_id: str, outcome: str) -> None:
         """Tell every owner a request is settled, so no other owner's screen
         keeps offering to approve someone who already got in (or left)."""
-        await self.send_to_owners(JoinResolved(request_id=request_id, outcome=outcome))
+        # outcome arrives as a plain str; the model refuses anything but its four.
+        resolved = JoinResolved.model_validate({"request_id": request_id, "outcome": outcome})
+        await self.send_to_owners(resolved)
 
     def allow_message(self) -> bool:
         """Spend one unit of the room's inbound message quota."""

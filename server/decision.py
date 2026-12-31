@@ -18,7 +18,7 @@ import bisect
 import fnmatch
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
-from typing import Optional, Protocol
+from typing import Literal, Optional, Protocol
 
 try:
     from .models import AgentKind, Decision, DecisionScope, PeerKind
@@ -215,6 +215,11 @@ class EditVerdict:
 
 # --- one touch ------------------------------------------------------------------
 
+# What one touch was judged by. "imports" (both sides only share the import
+# block) stays inside this module: it is reported as "symbol", with a reason of
+# its own when nothing else is shared.
+TouchScope = Literal["symbol", "lines", "file", "branch", "imports"]
+
 
 def judge_touch(
     touch: FileTouch,
@@ -227,10 +232,8 @@ def judge_touch(
     *,
     block_window: float,
     warn_window: float,
-) -> tuple[Decision, str]:
-    """Decision table for one peer touch already inside the warn window.
-    The scope is a DecisionScope, or "imports" (both sides only share the
-    import block: reported as "symbol" with its own reason)."""
+) -> tuple[Decision, TouchScope]:
+    """Decision table for one peer touch already inside the warn window."""
     if branches_differ(branch, touch.branch):
         # Not a live collision, but a merge conflict waiting to happen.
         return "warn", "branch"
@@ -297,7 +300,7 @@ def judge_touch(
 
 def same_code(
     touch: FileTouch,
-    scope: str,
+    scope: TouchScope,
     symbols: list[str],
     line_ranges: list[tuple[int, int]],
     now: float,
@@ -321,8 +324,11 @@ def same_code(
     return False
 
 
-# --- the whole table ------------------------------------------------------------
+def _reported_scope(scope: TouchScope) -> DecisionScope:
+    return "symbol" if scope == "imports" else scope
 
+
+# --- the whole table ------------------------------------------------------------
 
 # How much of a reserving task's title a block reason quotes.
 TASK_TITLE_IN_REASON = 80
@@ -460,7 +466,7 @@ def decide_edit(
     # still show (warn), they no longer hold it off.
     let_through = room.has_override(repo_id, file_path, user_id, now)
     yielded = room.yielded_by(repo_id, file_path, user_id, now)
-    judged = []
+    judged: list[tuple[FileTouch, Decision, TouchScope]] = []
     for touch in others:
         decision, scope = judge_touch(
             touch,
@@ -485,7 +491,9 @@ def decide_edit(
     }
     blocking = [(touch, scope) for touch, decision, scope in judged if decision == "block"]
     if blocking:
-        return EditVerdict("block", [touch for touch, _ in blocking], blocking[0][1])
+        return EditVerdict(
+            "block", [touch for touch, _ in blocking], _reported_scope(blocking[0][1])
+        )
     reserved = room.reservation_for(
         repo_id, file_path, user_id, [*own_names, *same_chat], now, area_hashes
     )
@@ -539,11 +547,10 @@ def decide_edit(
                 "symbol",
                 reason=f"{who} is also adding imports to {file_path}; different lines, safe to proceed",
             )
-        scope = judged[0][2]
         return EditVerdict(
             "warn",
             peers,
-            "symbol" if scope == "imports" else scope,
+            _reported_scope(judged[0][2]),
             overlap=id(judged[0][0]) in in_same_code,
         )
 

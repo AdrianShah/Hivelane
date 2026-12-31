@@ -96,15 +96,26 @@ def take_turn(
       (or passes while others wait) takes the file.
     """
     repo_id, file_path = key
-    request = {"e2e": e2e, "symbols": symbols, "line_ranges": line_ranges, "branch": branch}
+
+    def join_line() -> tuple[int, Optional[QueueEntry]]:
+        position = queues.enqueue(
+            key,
+            user_id,
+            agent,
+            now,
+            e2e=e2e,
+            symbols=symbols,
+            line_ranges=line_ranges,
+            branch=branch,
+        )
+        return position, queues.entry(key, user_id)
 
     if verdict.decision == "block" and verdict.scope == "task":
         # A task can hold its files for hours: no line to wait in, the
         # reason points at the task instead.
         return QueueOutcome("block", verdict.peers, "task", reason=verdict.reason)
     if verdict.decision == "block":
-        position = queues.enqueue(key, user_id, agent, now, **request)
-        entry = queues.entry(key, user_id)
+        position, entry = join_line()
         notices: list[QueueNotice] = []
         if entry is not None:
             if entry is queues.head(key):
@@ -166,8 +177,7 @@ def take_turn(
             e2e=head.e2e,
         )
     if ahead is not None:
-        position = queues.enqueue(key, user_id, agent, now, **request)
-        entry = queues.entry(key, user_id)
+        position, entry = join_line()
         notices = (
             notify_holders(key, entry, list(claimers), now, is_active)
             if entry is not None
