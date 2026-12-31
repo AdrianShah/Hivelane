@@ -11,6 +11,11 @@ repo on first sight when it carries a `.hivelane.toml`.
 connection that every event falls through to whatever its cwd, as before
 there was more than one repo to serve. `Daemon()` is the per-machine form
 behind `hivelane serve` / the background service.
+
+Here: which repos are registered, which one an event goes to, what the CLI's
+requests do, and the process's life. Next door: the connection
+(room_connection.py), the HTTP routes (local_api.py), one relay member per
+agent (lanes.py) and what a directory is to the daemon (repos.py).
 """
 
 from __future__ import annotations
