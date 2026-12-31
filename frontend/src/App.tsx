@@ -118,7 +118,11 @@ import { PlanControls, PlanStrip } from './v3/PlanControls';
 import { useToasts } from './v3/useToasts';
 import PlanView from './v3/PlanView';
 import SetupGuide from './v3/SetupGuide';
-import { AnalyticsView, ConflictsView, HistoryView, PageHead, SettingsView } from './v3/Views';
+import AnalyticsView from './v3/AnalyticsView';
+import ConflictsView from './v3/ConflictsView';
+import HistoryView from './v3/HistoryView';
+import PageHead from './v3/PageHead';
+import SettingsView from './v3/SettingsView';
 
 /** Matches server/room.py CONFLICT_WINDOW_SECONDS. */
 const CONFLICT_TTL_SECONDS = 120;
