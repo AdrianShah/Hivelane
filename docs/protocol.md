@@ -1554,7 +1554,7 @@ this does and does not protect is in [Security](security.md).
    scheme, credentials, port and a trailing `.git` dropped, so ssh and https
    clones agree), or, without an origin, the first 16 characters of the
    smallest root commit id; see `compute_repo_id` and `normalize_remote_url`
-   in [`hivelane/daemon.py`](../hivelane/daemon.py).
+   in [`hivelane/gitinfo.py`](../hivelane/gitinfo.py).
 7. **Test against a real relay.** From a checkout:
 
    ```bash
@@ -1584,5 +1584,5 @@ socket.addEventListener('close', ({ code }) => console.log(`closed (${code})`));
 ```
 
 The daemon's connection code, `RoomConnection` in
-[`hivelane/daemon.py`](../hivelane/daemon.py), and the dashboard's, in
+[`hivelane/room_connection.py`](../hivelane/room_connection.py), and the dashboard's, in
 `frontend/src/`, are complete reference clients for a member and a spectator.

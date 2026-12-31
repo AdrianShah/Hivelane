@@ -20,9 +20,12 @@ import pytest
 from websockets.asyncio.server import ServerConnection, serve
 
 from hivelane import daemon as daemon_module
+from hivelane import repos
 from hivelane import hook_fast
 from hivelane.adapters import claude_code
-from hivelane.daemon import Daemon, find_nested_project, lane_name, lane_suffix
+from hivelane.daemon import Daemon
+from hivelane.names import lane_name, lane_suffix
+from hivelane.repos import find_nested_project
 from hivelane.events import NormalizedEvent
 
 TIMEOUT = 5.0
@@ -118,10 +121,11 @@ def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
     monkeypatch.setenv("HIVELANE_HOME", str(tmp_path / "home"))
     monkeypatch.delenv("HIVELANE_NAME", raising=False)
     monkeypatch.delenv("HIVELANE_RELAY", raising=False)
-    monkeypatch.setattr(daemon_module, "_repo_ids", {})
-    monkeypatch.setattr(daemon_module, "_repo_roots", {})
-    monkeypatch.setattr(daemon_module, "compute_repo_id", lambda root: f"id-{root.name}")
+    monkeypatch.setattr(repos, "_repo_ids", {})
+    monkeypatch.setattr(repos, "_repo_roots", {})
+    monkeypatch.setattr(repos, "compute_repo_id", lambda root: f"id-{root.name}")
     monkeypatch.setattr(daemon_module, "default_name", lambda root=None: "ada")
+    monkeypatch.setattr(repos, "default_name", lambda root=None: "ada")
     yield
 
 
@@ -373,7 +377,7 @@ def test_subagent_gets_a_lane_with_its_task_as_intent(tmp_path: Path) -> None:
 
             # The subagent finishes: its lane closes after the grace period.
             await daemon.handle_event(event("subagent_stop", repo, **sub))
-            daemon._sweep_lanes(now=10**9)
+            daemon.lanes.sweep(now=10**9)
             names = {lane["name"] for lane in daemon.status()["repos"][0]["lanes"]}
             assert "ada-explore-c123" not in names
             await daemon.aclose()
@@ -387,7 +391,7 @@ def test_lanes_can_be_turned_off(tmp_path: Path) -> None:
     async def scenario() -> None:
         async with MemberRelay() as relay:
             daemon = Daemon(batch_seconds=0.05)
-            daemon.lanes_enabled = False
+            daemon.lanes.enabled = False
             await daemon.start()
             await registered(daemon, repo, relay)
             await wait_for(lambda: daemon.status()["repos"][0]["connected"], "the primary")

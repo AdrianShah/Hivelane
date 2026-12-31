@@ -13,7 +13,7 @@ import pytest
 crypto = pytest.importorskip("hivelane.crypto")
 pytest.importorskip("cryptography")
 
-from hivelane.daemon import RoomConnection  # noqa: E402
+from hivelane.room_connection import RoomConnection  # noqa: E402
 from hivelane.exploration import Exploration  # noqa: E402
 
 FORGED = "DUMMY FORGED SUMMARY TEXT"

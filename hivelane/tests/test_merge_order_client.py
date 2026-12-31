@@ -18,7 +18,7 @@ from hivelane import crypto
 from hivelane import merge_order as view
 from hivelane import order_cli
 from hivelane import pending as pending_work
-from hivelane.daemon import RoomConnection
+from hivelane.room_connection import RoomConnection
 from hivelane.protocol import PendingChanges, PendingFile, RoomSettings
 from hivelane.tests.test_pending_changes import PY_SOURCE, cloned, git  # noqa: F401
 
@@ -78,7 +78,7 @@ def test_the_report_carries_base_rev_and_line_ranges() -> None:
         branch="main", base="origin/main", base_rev="abc", files=[("a.py", 1.0, ["f"])], line_ranges={"a.py": [(3, 4)]}
     )
     assert conn.report_pending("repo", snapshot, now=0.0)
-    frame = json.loads(conn._outbox.get_nowait())
+    frame = json.loads(conn.outbox.bulk.get_nowait())
     assert frame["base_rev"] == "abc"
     assert frame["files"][0]["line_ranges"] == [[3, 4]]
 
@@ -116,8 +116,8 @@ def test_an_offline_connection_answers_at_once() -> None:
 def _answer_next_request(conn: RoomConnection, frame: dict[str, Any]) -> None:
     async def reply() -> None:
         while True:
-            if not conn._outbox.empty():
-                request = json.loads(conn._outbox.get_nowait())
+            if not conn.outbox.bulk.empty():
+                request = json.loads(conn.outbox.bulk.get_nowait())
                 assert request["type"] == "merge_order_request"
                 conn._dispatch_frame({**frame, "request_id": request["request_id"]})
                 return
