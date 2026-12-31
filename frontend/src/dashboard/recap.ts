@@ -1,358 +1,56 @@
 /**
- * "While you were away": what the room did while this dashboard's tab was in
- * the background or closed. Pure, so it is unit-tested: a small state machine
- * that decides which stretch of time counts as away, the choice between the
- * tab's own log and the relay's history for that stretch, and a view over the
- * chosen log. Nothing here talks to the relay (useAwayRecap.ts does).
+ * "While you were away": what the room did in a stretch of time, and which of
+ * it matters most to you. A pure view over a session log, so it is unit-tested.
+ * Nothing here talks to the relay (useAwayRecap.ts does). Its neighbours:
  *
- * All times are relay seconds (serverClock.ts), like the log's own timestamps.
+ *   away.ts          which stretch of time counts as away
+ *   recapHistory.ts  which log to read: the tab's own or the relay's history
+ *   recapNearYou.ts  how close others' edits came to yours
+ *   recapTasks.ts    what happened to the room's tasks
+ *   recapText.ts     the wording
+ *   recapTypes.ts    the shapes they share
  */
-import type { ConflictAlert, FeedEvent, PendingFile, Task } from '../types';
-import { eventTime, sortEvents } from '../replay.ts';
-import { hasSafeKeys } from '../safeKey.ts';
-import { baseName, names, plural } from './headline.ts';
+import type { AwayWindow } from './away.ts';
 import { isMine } from './identity.ts';
-import type { LastSeen } from './lastSeen.ts';
 import { normPath } from './paths.ts';
-import { landingText, readyForYou, taskChanges, taskText, type RecapTask } from './recapTasks.ts';
+import { changesNearYou, yourFiles } from './recapNearYou.ts';
+import { readyForYou, taskChanges, type RecapTask } from './recapTasks.ts';
+import { changeText, fileList, stillText, yourCollisionText } from './recapText.ts';
+import type {
+  Recap,
+  RecapCollision,
+  RecapContext,
+  RecapDetail,
+  RecapForYou,
+  RecapPlan,
+} from './recapTypes.ts';
 import { oneLine } from './taskReducer.ts';
 import {
   CONFLICT_MERGE_SECONDS,
   MAX_TIMELINE,
   MAX_TOUCHES,
-  createSessionLog,
   diffFor,
-  reduceSessionLog,
   type SessionLog,
   type TimelineEntry,
   type TimelineKind,
   type Touch,
 } from './sessionLog.ts';
 
-/** Shorter absences get no recap: a glance at another tab misses nothing. */
-export const MIN_AWAY_SECONDS = 60;
-/**
- * Leaving again this soon after coming back continues the same absence, so
- * flicking past the tab does not swap an unread recap for a shorter one.
- */
-export const GLANCE_SECONDS = 60;
-/**
- * A dead socket is often noticed only after the tab is back (a laptop waking
- * up), so a drop this soon after returning counts against the absence.
- */
-export const LATE_DROP_SECONDS = 30;
-
-export interface AwayWindow {
-  from: number;
-  to: number;
-  /** This tab did not receive all of it (closed, or the connection was down). */
-  partial: boolean;
-  /** The tab was closed for part of it, so only the relay's history can tell. */
-  closed: boolean;
-}
-
-export interface AwayState {
-  /** When the room was last known to be on screen; null before it has been. */
-  seenAt: number | null;
-  /** When the tab went to the background; null while it is showing. */
-  hiddenAt: number | null;
-  /** The connection was down at some point since hiddenAt. */
-  dropped: boolean;
-  /** hiddenAt comes from an earlier visit: this tab was not open since then. */
-  closed: boolean;
-  /** The absence to recap; null when there is none, or it was dismissed. */
-  window: AwayWindow | null;
-}
-
-export type AwayAction =
-  /** Still on screen. Sent regularly, so a gap means the computer slept. */
-  | { type: 'tick'; at: number }
-  | { type: 'hide'; at: number; connected: boolean }
-  | { type: 'show'; at: number }
-  | { type: 'drop'; at: number }
-  /** The relay has no history to give: only what this tab saw is left. */
-  | { type: 'no-history'; openedAt: number }
-  | { type: 'dismiss' };
-
-export const NOT_AWAY: AwayState = { seenAt: null, hiddenAt: null, dropped: false, closed: false, window: null };
-
-/**
- * Where a newly opened tab starts: away since this browser last saw the room,
- * with the recap that was still unread then.
- */
-export function restoreAway(seen: LastSeen | null, now: number, visible: boolean): AwayState {
-  if (!seen) return visible ? { ...NOT_AWAY, seenAt: now } : { ...NOT_AWAY, hiddenAt: now };
-  const state: AwayState = {
-    seenAt: null,
-    hiddenAt: Math.min(seen.at, now),
-    dropped: true,
-    closed: true,
-    window: seen.unread ? { ...seen.unread, partial: true, closed: true } : null,
-  };
-  return visible ? reduceAway(state, { type: 'show', at: now }) : state;
-}
-
-/**
- * A visible tab's timers run on time, so a long silence is a computer that
- * slept. Checked on hiding too: on waking, that event can come before the
- * first tick, and would otherwise pass the whole night off as watched.
- */
-function catchUp(state: AwayState, at: number): AwayState {
-  const { seenAt } = state;
-  if (seenAt == null || at - seenAt < MIN_AWAY_SECONDS) return { ...state, seenAt: at };
-  return reduceAway({ ...state, hiddenAt: seenAt, dropped: true, closed: false }, { type: 'show', at });
-}
-
-export function reduceAway(state: AwayState, action: AwayAction): AwayState {
-  const { hiddenAt, window } = state;
-  switch (action.type) {
-    case 'tick':
-      return hiddenAt != null ? state : catchUp(state, action.at);
-
-    case 'hide':
-      return hiddenAt != null
-        ? state
-        : { ...catchUp(state, action.at), hiddenAt: action.at, dropped: !action.connected, closed: false };
-
-    case 'show': {
-      if (hiddenAt == null) return state;
-      const back = { ...state, seenAt: action.at, hiddenAt: null, dropped: false, closed: false };
-      if (window && hiddenAt - window.to < GLANCE_SECONDS) {
-        return {
-          ...back,
-          window: {
-            from: window.from,
-            to: action.at,
-            partial: window.partial || state.dropped,
-            closed: window.closed || state.closed,
-          },
-        };
-      }
-      if (action.at - hiddenAt < MIN_AWAY_SECONDS) return back;
-      return {
-        ...back,
-        window: { from: hiddenAt, to: action.at, partial: state.dropped, closed: state.closed },
-      };
-    }
-
-    case 'drop':
-      if (hiddenAt != null) return state.dropped ? state : { ...state, dropped: true };
-      if (window && !window.partial && action.at - window.to < LATE_DROP_SECONDS) {
-        return { ...state, window: { ...window, partial: true } };
-      }
-      return state;
-
-    case 'no-history': {
-      if (!window?.closed) return state;
-      // A tab opened in the background still saw what came after it opened.
-      const from = Math.max(window.from, action.openedAt);
-      return {
-        ...state,
-        window: window.to - from < MIN_AWAY_SECONDS ? null : { ...window, from, closed: false },
-      };
-    }
-
-    case 'dismiss':
-      return window ? { ...state, window: null } : state;
-  }
-}
-
-/** A stretch of time picked by hand instead of an absence. */
-export type RecapRange = 'hour' | 'today';
-
-/**
- * The time a picked range covers. `completeSince` is when this tab last
- * (re)connected: before that only the relay's history can tell.
- */
-export function rangeWindow(range: RecapRange, now: number, completeSince: number): AwayWindow {
-  const from = range === 'hour' ? now - 3600 : new Date(now * 1000).setHours(0, 0, 0, 0) / 1000;
-  const missed = from < completeSince;
-  return { from, to: now, partial: missed, closed: missed };
-}
-
-/** What is left of a picked range when the relay has no history to give. */
-export function clipRange(window: AwayWindow, completeSince: number): AwayWindow {
-  if (!window.closed) return window;
-  return { ...window, from: Math.min(window.to, Math.max(window.from, completeSince)), closed: false };
-}
-
-/**
- * Ask for this much history from before the absence. It holds the files you
- * edited before you left, and it shows how far back the history goes, which
- * the relay does not say: only the oldest is ever dropped, so one event from
- * before the absence proves that nothing after it is missing.
- */
-export const HISTORY_LEAD_SECONDS = 4 * 3600;
-
-/**
- * Events stamped as they are broadcast. Others can carry an older time
- * (room_settings: when they last changed; pending_update: when it was
- * reported), which would prove nothing about how far back history goes.
- */
-const STAMPED_ON_BROADCAST = new Set<FeedEvent['type']>([
-  'activity_update',
-  'edit_decision',
-  'conflict_alert',
-  'user_joined',
-  'user_left',
-]);
-
-/** The relay's history for an absence, folded into a log of its own. */
-export interface RecapHistory {
-  /** The absence it was fetched for. */
-  from: number;
-  to: number;
-  log: SessionLog;
-  /** It reaches back to before `from`. */
-  complete: boolean;
-  /** Since when it is known to hold everything; Infinity when it says nothing. */
-  reaches: number;
-  /** When the relay answered. */
-  asOf: number;
-}
-
-/**
- * Kept apart from the live log on purpose: hours-old holds and edits would
- * otherwise turn up in this session's counts and lane states.
- */
-export function foldHistory(
-  events: readonly FeedEvent[],
-  { from, to }: Pick<AwayWindow, 'from' | 'to'>,
-  asOf = to,
-): RecapHistory {
-  const safe = events.filter((e) => hasSafeKeys(e as { user_id?: unknown; decision_id?: unknown }));
-  const reaches = events.reduce(
-    (oldest, e) => (STAMPED_ON_BROADCAST.has(e.type) ? Math.min(oldest, eventTime(e) ?? oldest) : oldest),
-    Number.POSITIVE_INFINITY,
-  );
-  return {
-    from,
-    to,
-    log: sortEvents(safe).reduce<SessionLog>(reduceSessionLog, createSessionLog()),
-    complete: reaches <= from,
-    reaches,
-    asOf,
-  };
-}
-
-/** How much a log knows about an absence, to pick the better of two partial ones. */
-function known(log: SessionLog, { from, to }: AwayWindow): number {
-  return (
-    log.touches.filter((t) => t.timestamp >= from && t.timestamp <= to).length +
-    log.timeline.filter((e) => e.timestamp <= to && e.lastSeen >= from).length
-  );
-}
-
-/**
- * The log to recap an absence from, and whether some of it is missing. Null
- * when the tab was closed and there is no history (yet): the relay's catch-up
- * holds only each member's latest state, so counting it would be wrong.
- */
-export function recapSource(
-  away: AwayWindow,
-  live: SessionLog,
-  history: RecapHistory | null,
-): { log: SessionLog; partial: boolean } | null {
-  if (!away.partial) return { log: live, partial: false };
-  const fetched = history?.from === away.from ? history : null;
-  if (fetched && (away.closed || fetched.complete || known(fetched.log, away) >= known(live, away))) {
-    return { log: fetched.log, partial: !(fetched.complete && fetched.to >= away.to) };
-  }
-  return away.closed ? null : { log: live, partial: true };
-}
-
-export interface RecapCollision {
-  key: string;
-  kind: TimelineKind;
-  /** Decisions: the person held or warned. Conflicts: everyone involved. */
-  users: string[];
-  /** Decisions: the people whose work caused it. */
-  others: string[];
-  /** Latest first. */
-  files: string[];
-  count: number;
-  /** Latest sighting while away. */
-  timestamp: number;
-  /** Still held, or still overlapping, right now. */
-  active: boolean;
-  /** Why, as the relay last put it; "" when it did not say. */
-  reason: string;
-}
-
-/** What to look up for one line of the recap. */
-export interface RecapDetail {
-  /** Whose edits. */
-  users: string[];
-  /** Full paths. */
-  files: string[];
-  /** The latest edit up to this moment is the one meant. */
-  until: number;
-  reason?: string;
-}
-
-export interface RecapPerson {
-  user_id: string;
-  edits: number;
-  /** Most recently edited first. */
-  files: string[];
-  /** What they last said they were doing while away, if anything. */
-  intent: string | null;
-}
-
-export interface RecapPlan {
-  user_id: string;
-  summary: string;
-  files: string[];
-}
-
-/** Something that touches your own work. */
-export interface RecapForYou {
-  key: string;
-  kind: TimelineKind | 'change' | 'elsewhere' | 'plan' | 'task';
-  text: string;
-  /** Still held, or still overlapping, right now. */
-  active: boolean;
-  /** How to say so, "" when `text` already does. */
-  still: string;
-  /** Null for a plan, which is not an event to date. */
-  timestamp: number | null;
-  detail: RecapDetail;
-}
-
-export interface Recap {
-  edits: number;
-  files: number;
-  held: number;
-  overlaps: number;
-  warned: number;
-  /** What touches your work, most pressing first; null when we do not know who you are. */
-  forYou: RecapForYou[] | null;
-  /** What was finished, landed, started, cancelled or added, in that order. */
-  tasks: RecapTask[];
-  /** The others. Still active first, then holds, overlaps and warnings, newest first. */
-  collisions: RecapCollision[];
-  /** Most edits first. */
-  people: RecapPerson[];
-  plans: RecapPlan[];
-  /** Some of what happened is missing (a dropped connection, or a full log). */
-  partial: boolean;
-}
-
-export interface RecapContext {
-  /** Edits held right now. */
-  held: { decision_id: string }[];
-  /** Overlaps live right now. */
-  conflicts: Pick<ConflictAlert, 'users' | 'file_path'>[];
-  /** Everyone's latest intent, for those who stated it before the log begins. */
-  intents: SessionLog['intents'];
-  /** Your name in the room; "" when unknown. */
-  me: string;
-  /** Your unpushed changes. */
-  unpushed: Pick<PendingFile, 'path' | 'symbols'>[];
-  /** The room's tasks as they are now. */
-  tasks: Record<string, Task>;
-  nowSeconds: number;
-}
+// Imported from here before the split; new code takes them from their own module.
+export {
+  clipRange,
+  rangeWindow,
+  reduceAway,
+  restoreAway,
+  type AwayAction,
+  type AwayState,
+  type AwayWindow,
+  type RecapRange,
+} from './away.ts';
+export { HISTORY_LEAD_SECONDS, foldHistory, recapSource, type RecapHistory } from './recapHistory.ts';
+export { isVague, namedSymbols, sameSymbol } from './recapNearYou.ts';
+export { collisionText, personText, planText, recapSummary, recapText, stillText } from './recapText.ts';
+export type { RecapDetail, RecapForYou } from './recapTypes.ts';
 
 const KIND_ORDER: Record<TimelineKind, number> = { block: 0, conflict: 1, warn: 2 };
 
@@ -452,117 +150,6 @@ function collisionRank(c: RecapCollision, me: string): number {
 
 function affects(c: RecapCollision, me: string): boolean {
   return [...c.users, ...c.others].some((id) => isMine(id, me));
-}
-
-/** `Room` and `Room.join` are the same place: a class and a method in it. */
-export function sameSymbol(a: string, b: string): boolean {
-  return a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
-}
-
-/**
- * Whether an edit says where in the file it was. Not known without names
- * (an unsupported language), nor for "<module>", which is any code outside a
- * definition.
- */
-export function isVague(symbols: string[]): boolean {
-  return symbols.length === 0 || symbols.includes('<module>');
-}
-
-/** "<imports>" is a known place, but changing imports too is no news. */
-export function namedSymbols(symbols: string[]): string[] {
-  return symbols.filter((name) => !name.startsWith('<'));
-}
-
-/** Where you worked in one file, each with the first time you did. */
-interface YourFile {
-  first: number;
-  symbols: Map<string, number>;
-  vague: number;
-  unpushed: boolean;
-}
-
-function yourFiles(log: SessionLog, me: string, unpushed: RecapContext['unpushed']): Map<string, YourFile> {
-  const files = new Map<string, YourFile>();
-  const add = (path: string, at: number, symbols: string[], pending: boolean) => {
-    const file = files.get(path) ?? { first: at, symbols: new Map(), vague: Infinity, unpushed: false };
-    file.first = Math.min(file.first, at);
-    file.unpushed ||= pending;
-    if (isVague(symbols)) file.vague = Math.min(file.vague, at);
-    for (const name of namedSymbols(symbols)) file.symbols.set(name, Math.min(file.symbols.get(name) ?? at, at));
-    files.set(path, file);
-  };
-  // Unpushed work counts whenever it was done.
-  for (const file of unpushed) add(normPath(file.path), -Infinity, file.symbols ?? [], true);
-  for (const touch of log.touches) {
-    if (isMine(touch.user_id, me)) add(touch.file_path, touch.timestamp, touch.symbols, false);
-  }
-  return files;
-}
-
-/** How close someone's change came to your work in the file. */
-type Closeness = 'same' | 'file' | 'elsewhere';
-const CLOSENESS: Closeness[] = ['same', 'file', 'elsewhere'];
-
-function closeness(touch: Touch, yours: YourFile): { how: Closeness; symbols: string[] } {
-  const symbols = namedSymbols(touch.symbols).filter((theirs) =>
-    [...yours.symbols].some(([mine, at]) => at < touch.timestamp && sameSymbol(mine, theirs)),
-  );
-  if (symbols.length > 0) return { how: 'same', symbols };
-  return { how: isVague(touch.symbols) || yours.vague < touch.timestamp ? 'file' : 'elsewhere', symbols };
-}
-
-interface Change {
-  user: string;
-  how: Closeness;
-  unpushed: boolean;
-  files: string[];
-  symbols: string[];
-  timestamp: number;
-}
-
-/** Others' changes in your files, one per person and closeness, latest first. */
-function changesNearYou(
-  log: SessionLog,
-  { from, to }: AwayWindow,
-  me: string,
-  yours: Map<string, YourFile>,
-  told: Set<string>,
-): Change[] {
-  const perFile = new Map<string, Change>();
-  for (let i = log.touches.length - 1; i >= 0 && log.touches[i].timestamp >= from; i -= 1) {
-    const touch = log.touches[i];
-    const { user_id: user, file_path: file, timestamp } = touch;
-    const key = JSON.stringify([user, file]);
-    const mine = yours.get(file);
-    if (!mine || mine.first >= timestamp || timestamp > to || isMine(user, me) || told.has(key)) continue;
-    const { how, symbols } = closeness(touch, mine);
-    const prior = perFile.get(key);
-    if (!prior) {
-      perFile.set(key, { user, how, unpushed: mine.unpushed, files: [file], symbols, timestamp });
-      continue;
-    }
-    // Several edits to the file: the closest one decides.
-    if (CLOSENESS.indexOf(how) < CLOSENESS.indexOf(prior.how)) prior.how = how;
-    prior.symbols = [...new Set([...prior.symbols, ...symbols])];
-  }
-  const changes = new Map<string, Change>();
-  for (const c of perFile.values()) {
-    const key = JSON.stringify([c.user, c.how, c.unpushed]);
-    const prior = changes.get(key);
-    if (!prior) changes.set(key, c);
-    else {
-      prior.files.push(...c.files);
-      prior.symbols = [...new Set([...prior.symbols, ...c.symbols])];
-    }
-  }
-  return [...changes.values()];
-}
-
-function changeText({ user, how, unpushed, files, symbols }: Change): string {
-  const yours = unpushed ? 'where you have unpushed changes' : 'which you edited earlier';
-  if (how === 'elsewhere') return `${user} changed other parts of ${fileList(files)}, ${yours}`;
-  if (how === 'file') return `${user} changed ${fileList(files)}, ${yours}`;
-  return `${user} changed ${someOf(symbols)}${files.length === 1 ? ` in ${fileList(files)}` : ''}, ${yours}`;
 }
 
 function forYou(
@@ -728,18 +315,6 @@ export function editsBehind(log: SessionLog, { users, files, until }: RecapDetai
   );
 }
 
-// --- wording ----------------------------------------------------------------
-
-function someOf(items: string[], max = 2): string {
-  const rest = items.length - max;
-  return rest > 0 ? `${items.slice(0, max).join(', ')} and ${rest} more` : names(items);
-}
-
-/** "login.ts, session.ts and 2 more" */
-export function fileList(files: string[], max = 2): string {
-  return someOf(files.map(baseName), max);
-}
-
 /** What to look up for a task: the files it names, in any lane of its claimer. */
 export function taskDetail({ task, at }: RecapTask, log: SessionLog): RecapDetail {
   const { claimer } = task;
@@ -748,119 +323,4 @@ export function taskDetail({ task, at }: RecapTask, log: SessionLog): RecapDetai
     files: claimer ? task.files.map(normPath) : [],
     until: at,
   };
-}
-
-/** The recap's one-line summary. */
-export function recapSummary(recap: Recap): string {
-  const parts: string[] = [];
-  const finished = recap.tasks.filter((t) => t.kind === 'finished').length;
-  if (finished > 0) parts.push(`${plural(finished, 'task')} finished.`);
-  if (recap.edits > 0) {
-    parts.push(
-      `${plural(recap.people.length, 'agent')} made ${plural(recap.edits, 'edit')} in ${plural(recap.files, 'file')}.`,
-    );
-  }
-  const collisions = [
-    recap.held > 0 ? plural(recap.held, 'held edit') : '',
-    recap.overlaps > 0 ? plural(recap.overlaps, 'overlap') : '',
-    recap.warned > 0 ? plural(recap.warned, 'warning') : '',
-  ].filter(Boolean);
-  if (collisions.length > 0) parts.push(`${names(collisions)}.`);
-  else if (recap.edits > 0) parts.push('Nothing collided.');
-  if (parts.length > 0) return parts.join(' ');
-  return recap.tasks.length > 0 ? 'No edits, but the task list changed.' : `${plural(recap.plans.length, 'new plan')}.`;
-}
-
-function timesText(count: number): string {
-  return count === 1 ? '' : count === 2 ? ' twice' : ` ${count} times`;
-}
-
-/** What to add for a collision that is not over. */
-export function stillText(c: RecapCollision, me = ''): string {
-  if (!c.active) return '';
-  if (c.kind === 'conflict') return 'still overlapping';
-  // "sam is waiting for your edit" says it already.
-  return !me || isMine(c.users[0], me) ? 'still held' : '';
-}
-
-/** A collision that involves you, told from your side. */
-function yourCollisionText(c: RecapCollision, me: string): string {
-  const files = fileList(c.files);
-  const edit = `${c.files.length > 1 ? 'edits' : 'edit'} to ${files}`;
-  const times = timesText(c.count);
-  if (c.kind === 'conflict') {
-    const others = c.users.filter((id) => !isMine(id, me));
-    return others.length === 0
-      ? `Your agents ${names(c.users)} overlapped${times} on ${files}`
-      : `${names(['You', ...others])} overlapped${times} on ${files}`;
-  }
-  const [user] = c.users;
-  if (isMine(user, me)) {
-    return c.kind === 'block'
-      ? `Your ${edit} ${c.files.length > 1 ? 'were' : 'was'} held${times}${c.others.length > 0 ? ` by ${names(c.others)}` : ''}`
-      : `You were warned${times} about ${files}`;
-  }
-  if (c.kind === 'warn') return `${user} was warned${times} about ${files}, which you were working on`;
-  return c.active ? `${user} is waiting for your ${edit}` : `${user} was held${times} by your ${edit}`;
-}
-
-export function collisionText(c: RecapCollision): string {
-  const file = fileList(c.files);
-  const times = timesText(c.count);
-  if (c.kind === 'conflict') return `${names(c.users)} overlapped${times} on ${file}`;
-  return c.kind === 'block'
-    ? `${c.users[0]} was held${times} on ${file}`
-    : `${c.users[0]} was warned${times} about ${file}`;
-}
-
-export function personText(p: RecapPerson, me = ''): string {
-  const who = p.user_id === me ? 'You' : isMine(p.user_id, me) ? `You (${p.user_id})` : p.user_id;
-  return `${who} made ${plural(p.edits, 'edit')} in ${fileList(p.files)}`;
-}
-
-export function planText(p: RecapPlan): string {
-  if (p.files.length === 0) return `${p.user_id} has a new plan`;
-  return `${p.user_id} plans to change ${fileList(p.files)}`;
-}
-
-/** Collisions listed in the copied text; the summary line counts them all. */
-const MAX_COPIED_COLLISIONS = 5;
-/** An agent's prompt can be pages long. */
-const MAX_COPIED_NOTE = 120;
-
-/**
- * The recap as plain text for a chat. Build it without `me`: whoever reads it
- * there is not "you". It leaves out the room code, which lets people in.
- */
-export function recapText(recap: Recap, title: string): string {
-  const note = (text: string | null) => (text?.trim() ? `: ${oneLine(text.replace(/\s+/g, ' '), MAX_COPIED_NOTE)}` : '');
-  const section = (heading: string, lines: string[]) =>
-    lines.length > 0 ? ['', heading, ...lines.map((line) => `- ${line}`)] : [];
-  const rest = recap.collisions.length - MAX_COPIED_COLLISIONS;
-  return [
-    title,
-    recapSummary(recap),
-    ...section(
-      'Tasks',
-      recap.tasks.map((t) => {
-        const landing = landingText(t);
-        return `${taskText(t)}${landing ? ` (${landing})` : ''}`;
-      }),
-    ),
-    ...section(
-      'Who did what',
-      recap.people.map((p) => `${personText(p)}${note(p.intent)}`),
-    ),
-    ...section('Collisions', [
-      ...recap.collisions
-        .slice(0, MAX_COPIED_COLLISIONS)
-        .map((c) => `${collisionText(c)}${c.active ? ` (${stillText(c)})` : ''}`),
-      ...(rest > 0 ? [`${rest} more`] : []),
-    ]),
-    ...section(
-      'Coming up',
-      recap.plans.map((p) => `${planText(p)}${note(p.summary)}`),
-    ),
-    ...(recap.partial ? ['', 'This may be incomplete.'] : []),
-  ].join('\n');
 }
