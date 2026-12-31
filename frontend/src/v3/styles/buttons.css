@@ -1,0 +1,121 @@
+/* Buttons, keyboard keys and the search button. */
+
+@layer components {
+
+.v3-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  transition:
+    background-color var(--v3-dur-fast) var(--v3-ease),
+    box-shadow var(--v3-dur-fast) var(--v3-ease),
+    color var(--v3-dur-fast) var(--v3-ease),
+    transform var(--v3-dur-fast) var(--v3-ease);
+}
+
+.v3-btn:active:not(:disabled) {
+  transform: translateY(0.5px) scale(0.99);
+}
+
+.v3-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.v3-btn--primary {
+  background: var(--v3-ink);
+  color: var(--v3-on-ink);
+  box-shadow: var(--v3-btn-highlight), 0 1px 2px rgba(14, 15, 18, 0.2);
+}
+
+.v3-btn--primary:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--v3-ink) 88%, var(--v3-sheet));
+}
+
+.v3-btn--secondary {
+  background: var(--v3-sheet);
+  color: var(--v3-ink);
+  box-shadow: 0 0 0 1px var(--v3-hairline-strong), 0 1px 1px rgba(14, 15, 18, 0.03);
+}
+
+.v3-btn--secondary:hover:not(:disabled) {
+  background: var(--v3-sheet-sunk);
+}
+
+.v3-btn--ghost {
+  color: var(--v3-ink-2);
+}
+
+.v3-btn--ghost:hover:not(:disabled) {
+  background: var(--v3-hover);
+  color: var(--v3-ink);
+}
+
+.v3-btn--sm {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  border-radius: 8px;
+}
+
+.v3-btn--pill {
+  border-radius: 999px;
+  height: 40px;
+  padding: 0 18px;
+  font-size: 14px;
+}
+
+.v3-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  color: var(--v3-ink-2);
+  transition: background-color var(--v3-dur-fast) var(--v3-ease), color var(--v3-dur-fast) var(--v3-ease);
+}
+
+.v3-icon-btn:hover {
+  background: var(--v3-hover);
+  color: var(--v3-ink);
+}
+
+.v3-kbd {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-family: 'Geist Mono', ui-monospace, monospace;
+  font-size: 11px;
+  color: var(--v3-ink-3);
+  box-shadow: 0 0 0 1px var(--v3-hairline-strong);
+}
+
+.v3-search-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 8px 0 10px;
+  border-radius: 9px;
+  color: var(--v3-ink-3);
+  font-size: 13px;
+  background: var(--v3-sheet);
+  box-shadow: 0 0 0 1px var(--v3-hairline-strong);
+  min-width: 180px;
+}
+
+.v3-search-btn:hover {
+  color: var(--v3-ink-2);
+}
+
+} /* @layer components */

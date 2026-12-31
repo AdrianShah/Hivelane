@@ -1,0 +1,42 @@
+/* Activity rail (DashboardView.tsx); the cards beside it use the same list. */
+
+@layer components {
+
+.v3-feed {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+
+.v3-feed li {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.v3-feed li + li {
+  border-top: 1px solid var(--v3-hairline);
+}
+
+.v3-feed .v3-dot {
+  margin-top: 6px;
+}
+
+.v3-feed time {
+  display: block;
+  font-family: 'Geist Mono', ui-monospace, monospace;
+  font-size: 11px;
+  color: var(--v3-ink-3);
+  margin-top: 2px;
+}
+
+.v3-prevented {
+  display: grid;
+  gap: 10px;
+}
+
+} /* @layer components */

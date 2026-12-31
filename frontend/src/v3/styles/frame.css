@@ -1,0 +1,177 @@
+/* The page itself: header, body, sheet, sections, and the text styles every
+   part uses. */
+
+@layer components {
+
+.v3-app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  background: var(--v3-page);
+  color: var(--v3-ink);
+  font-family: 'Geist', system-ui, sans-serif;
+  font-feature-settings: 'ss01', 'cv11';
+  -webkit-font-smoothing: antialiased;
+}
+
+.v3-mono,
+.v3-app code,
+.v3-app kbd {
+  font-family: 'Geist Mono', ui-monospace, monospace;
+}
+
+.v3-app :where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--v3-accent);
+  outline-offset: 2px;
+}
+
+/* --- frame ---------------------------------------------------------------- */
+
+.v3-header {
+  position: relative;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 56px;
+  padding: 0 16px;
+  flex-shrink: 0;
+}
+
+.v3-crumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.v3-crumb__slash {
+  color: var(--v3-ink-3);
+  font-size: 18px;
+  font-weight: 300;
+}
+
+.v3-header__right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.v3-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 4px;
+  padding: 0 12px 12px 0;
+}
+
+.v3-sheet {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--v3-sheet);
+  border-radius: var(--v3-radius-sheet);
+  box-shadow: var(--v3-shadow-sheet);
+  overscroll-behavior: contain;
+}
+
+.v3-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 304px;
+  min-height: 100%;
+}
+
+.v3-grid--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.v3-main {
+  min-width: 0;
+}
+
+.v3-rail {
+  border-left: 1px solid var(--v3-hairline);
+  min-width: 0;
+}
+
+.v3-section {
+  padding: 24px 28px;
+}
+
+.v3-section + .v3-section {
+  border-top: 1px solid var(--v3-hairline);
+}
+
+.v3-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.v3-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--v3-ink-2);
+  letter-spacing: -0.005em;
+  margin: 0;
+}
+
+.v3-title {
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  margin: 0;
+}
+
+.v3-muted {
+  color: var(--v3-ink-2);
+}
+
+.v3-faint {
+  color: var(--v3-ink-3);
+}
+
+/* The page opens with a sentence, not a page title. */
+.v3-headline {
+  margin: 0;
+  font-size: clamp(22px, 2.6vw, 30px);
+  line-height: 1.18;
+  font-weight: 450;
+  letter-spacing: -0.03em;
+  max-width: 34ch;
+  text-wrap: balance;
+}
+
+.v3-headline__tone {
+  display: inline-block;
+  vertical-align: 0.28em;
+  margin-right: 12px;
+}
+
+.v3-sub {
+  margin: 8px 0 0;
+  font-size: 13.5px;
+  color: var(--v3-ink-2);
+  line-height: 1.5;
+  max-width: 62ch;
+}
+
+.v3-num {
+  font-family: 'Geist Mono', ui-monospace, monospace;
+  font-size: 44px;
+  font-weight: 300;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.v3-num--sm {
+  font-size: 28px;
+}
+
+} /* @layer components */

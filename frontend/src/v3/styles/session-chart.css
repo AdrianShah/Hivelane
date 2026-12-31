@@ -1,0 +1,92 @@
+/* Session chart (EditsChart in Charts.tsx) and the segmented switch above it. */
+
+@layer components {
+
+.v3-seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--v3-sheet-sunk);
+  box-shadow: 0 0 0 1px var(--v3-hairline) inset;
+}
+
+.v3-seg button {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--v3-ink-2);
+}
+
+.v3-seg button[aria-pressed='true'] {
+  background: var(--v3-sheet);
+  color: var(--v3-ink);
+  box-shadow: var(--v3-shadow-pill);
+}
+
+.v3-chart {
+  position: relative;
+}
+
+.v3-chart svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.v3-chart__area {
+  fill: var(--v3-chart-fill);
+}
+
+.v3-chart__line {
+  fill: none;
+  stroke: var(--v3-chart-line);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+
+.v3-chart__grid {
+  stroke: var(--v3-hairline);
+  stroke-width: 1;
+}
+
+.v3-chart__dot {
+  position: absolute;
+  top: 0;
+  width: 18px;
+  height: 18px;
+  margin-left: -9px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+
+.v3-chart__dot:hover {
+  background: var(--v3-hover);
+}
+
+.v3-chart__axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  font-family: 'Geist Mono', ui-monospace, monospace;
+  font-size: 11px;
+  color: var(--v3-ink-3);
+}
+
+.v3-legend {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--v3-ink-2);
+}
+
+.v3-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+} /* @layer components */

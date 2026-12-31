@@ -1,0 +1,16 @@
+/* Phones: lanes stack, nothing scrolls sideways. */
+
+@layer components {
+
+@media (max-width: 640px) {
+  .lane-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.9rem;
+  }
+
+  .branch-badge {
+    max-width: 50%;
+  }
+}
+
+} /* @layer components */

@@ -1,0 +1,96 @@
+/* The bee (components/Bee.tsx). Its bee-* keyframes are in
+   src/styles/bee-avatar.css. */
+
+@layer components {
+
+.v3-bee {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  border-radius: 30%;
+  background: var(--v3-sheet-sunk);
+}
+
+.v3-bee__art {
+  width: 78%;
+  height: 78%;
+  display: grid;
+  place-items: center;
+}
+
+.v3-bee__art svg {
+  width: 100%;
+  height: auto;
+}
+
+.v3-bee.has-ring {
+  box-shadow: 0 0 0 1px var(--v3-hairline);
+}
+.v3-bee.has-ring.is-editing {
+  box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--v3-live) 70%, transparent);
+}
+.v3-bee.has-ring.is-conflict {
+  box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--v3-warn) 80%, transparent);
+}
+.v3-bee.has-ring.is-blocked {
+  box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--v3-block) 80%, transparent);
+}
+.v3-bee.has-ring.is-waiting {
+  box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--v3-wait) 70%, transparent);
+}
+.v3-bee.is-offline .v3-bee__art {
+  filter: grayscale(1);
+  opacity: 0.45;
+}
+
+.v3-bee.is-editing .bee__wing {
+  animation: bee-flap 0.16s ease-in-out infinite alternate;
+}
+.v3-bee.is-editing .bee__body {
+  animation: bee-bob 0.9s var(--v3-ease) infinite;
+}
+.v3-bee.is-idle .bee__body,
+.v3-bee.is-waiting .bee__body {
+  animation: bee-bob 3.4s ease-in-out infinite;
+}
+.v3-bee.is-idle .bee__wing {
+  animation: bee-flap 1.4s ease-in-out infinite alternate;
+}
+.v3-bee.is-conflict .bee__body {
+  animation: bee-wobble 1.1s ease-in-out infinite;
+}
+.v3-bee.is-conflict .bee__antennae {
+  animation: bee-twitch 0.55s ease-in-out infinite alternate;
+}
+.v3-bee.is-blocked .bee__body {
+  animation: bee-shake 2.2s ease-in-out infinite;
+}
+
+.v3-bee__orbit {
+  position: absolute;
+  inset: -3px;
+  border-radius: 34%;
+  animation: v3-orbit 2.4s linear infinite;
+  pointer-events: none;
+}
+
+.v3-bee__orbit::after {
+  content: '';
+  position: absolute;
+  top: -1.5px;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  margin-left: -2.5px;
+  border-radius: 50%;
+  background: var(--v3-wait);
+}
+
+@keyframes v3-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+} /* @layer components */

@@ -1,0 +1,16 @@
+/* Setup guide in an empty room (SetupGuide.tsx). */
+
+@layer components {
+
+.v3-listening {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--v3-sheet-sunk);
+  box-shadow: 0 0 0 1px var(--v3-hairline) inset;
+  font-size: 13.5px;
+}
+
+} /* @layer components */

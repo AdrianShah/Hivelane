@@ -1,0 +1,167 @@
+/* Lane rows (LaneRow.tsx): the row, its edit bars, and what it opens to. */
+
+@layer components {
+
+.v3-lanes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.v3-lanes > li + li {
+  border-top: 1px solid var(--v3-hairline);
+}
+
+.v3-lane-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1.2fr) minmax(0, 1fr) auto auto 16px;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 12px 4px;
+  text-align: left;
+  border-radius: 10px;
+  transition: background-color var(--v3-dur-fast) var(--v3-ease);
+}
+
+.v3-lane-row:hover {
+  background: var(--v3-hover);
+}
+
+/* A subagent, drawn under the chat that started it. */
+.v3-lanes > li.v3-lanes__sub {
+  border-top: 0;
+}
+
+.v3-lane-row--sub {
+  padding-left: 30px;
+  position: relative;
+}
+
+.v3-lane-row--sub::before {
+  content: '';
+  position: absolute;
+  left: 18px;
+  top: 0;
+  bottom: 50%;
+  width: 8px;
+  border-left: 1px solid var(--v3-hairline);
+  border-bottom: 1px solid var(--v3-hairline);
+  border-bottom-left-radius: 6px;
+}
+
+.v3-lane-row__who {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.v3-lane-row__name {
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.v3-lane-row__app {
+  font-size: 12px;
+  color: var(--v3-ink-3);
+}
+
+.v3-lane-row__file {
+  min-width: 0;
+  font-family: 'Geist Mono', ui-monospace, monospace;
+  font-size: 12px;
+  color: var(--v3-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
+}
+
+.v3-lane-row__chev {
+  color: var(--v3-ink-3);
+  transition: transform var(--v3-dur) var(--v3-ease);
+}
+
+.v3-lane-row[aria-expanded='true'] .v3-lane-row__chev {
+  transform: rotate(90deg);
+}
+
+.v3-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 20px;
+}
+
+.v3-bars > span {
+  width: 3px;
+  border-radius: 1px;
+  background: var(--v3-bar);
+  transform-origin: bottom;
+  animation: v3-rise var(--v3-dur-slow) var(--v3-ease) both;
+  animation-delay: calc(var(--i, 0) * 18ms);
+}
+
+.v3-bars > span.is-hot {
+  background: var(--v3-bar-hot);
+}
+
+@keyframes v3-rise {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+.v3-lane-detail {
+  padding: 4px 4px 18px 52px;
+  display: grid;
+  gap: 14px;
+  animation: v3-fade var(--v3-dur) var(--v3-ease) both;
+}
+
+.v3-lane-detail__intent {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.v3-lane-row__unpushed {
+  color: var(--v3-ink-2);
+}
+
+.v3-unpushed > summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.v3-unpushed__list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.v3-unpushed__list > li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.v3-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+} /* @layer components */

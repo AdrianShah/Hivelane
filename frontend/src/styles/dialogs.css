@@ -1,0 +1,24 @@
+/* Dialogs and overlays. */
+
+@layer components {
+
+.overlay-backdrop {
+  background: rgb(var(--c-scrim) / 0.55);
+  backdrop-filter: blur(4px);
+}
+
+.dialog-panel {
+  background: rgb(var(--c-surface-card));
+  border: 1px solid var(--panel-border-strong);
+  box-shadow: var(--elev-card-hover);
+}
+
+.share-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 0.75rem;
+  border: 1px solid var(--panel-border);
+}
+
+} /* @layer components */
