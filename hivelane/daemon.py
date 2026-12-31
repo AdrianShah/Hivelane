@@ -28,7 +28,6 @@ import os
 import random
 import re
 import signal
-import subprocess
 import sys
 import threading
 import time
@@ -38,7 +37,6 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Literal, Optional, Sequence
-from urllib.parse import urlsplit
 
 import uvicorn
 import websockets
@@ -108,6 +106,8 @@ from hivelane.protocol import (
 )
 
 from hivelane.constants import DEFAULT_SERVER
+from hivelane.gitinfo import compute_repo_id
+from hivelane.gitinfo import run_git as _git
 
 LOOPBACK = "127.0.0.1"
 DEFAULT_PORT = 4600
@@ -190,10 +190,6 @@ def _outbox_limit(raw: Optional[str]) -> int:
 
 
 OUTBOX_LIMIT = _outbox_limit(os.environ.get("HIVELANE_OUTBOX_LIMIT"))
-# Hex characters of repo identity sent on the wire: 64 bits is ample to keep
-# the handful of repos in one room apart, and short enough to read in logs.
-REPO_ID_LENGTH = 16
-GIT_TIMEOUT = 3.0
 # A cwd with no project config is re-checked at most this often, so repos that
 # never opted in do not pay a filesystem walk (and a TOML parse) on every edit,
 # while one that just ran `hivelane init` is picked up within half a minute.
@@ -479,63 +475,6 @@ def resolves_inside(file_path: str, cwd: str, root: Path) -> bool:
 
 # --- repo identity -------------------------------------------------------------
 
-# scp-like git address: [user@]host:path. The host must be longer than one
-# character so a Windows drive path (C:\repos\x) is not mistaken for one.
-_SCP_LIKE = re.compile(r"^(?:[^@/:]+@)?(?P<host>[^@/:\\]{2,}):(?P<path>[^\\].*)$")
-
-
-def normalize_remote_url(url: str) -> str:
-    """Reduce a git remote URL to host/path so every way of spelling one
-    repository compares equal.
-
-    Teammates clone the same repo over ssh and https, with and without
-    credentials or a trailing .git; all of those must yield one identity, or
-    the relay would treat one repo as two and never report their overlaps.
-    Scheme, credentials and port are dropped and the host is lowercased; the
-    path keeps its case, since some hosts treat it as significant.
-    """
-    url = url.strip()
-    if not url:
-        return ""
-    host = ""
-    path = url
-    if "://" in url:
-        parts = urlsplit(url)
-        # .hostname drops credentials and port, and lowercases.
-        host = parts.hostname or ""
-        path = parts.path
-    else:
-        match = _SCP_LIKE.match(url)
-        if match:
-            host = match["host"].lower()
-            path = match["path"]
-    path = path.replace("\\", "/").strip("/")
-    if path.endswith(".git"):
-        path = path[: -len(".git")].rstrip("/")
-    return f"{host}/{path}" if host else path
-
-
-def _git(root: Path, *args: str) -> str:
-    """stdout of a git command run in root, or "" on any failure (git missing,
-    not a repo, no such remote, no commits yet)."""
-    try:
-        result = subprocess.run(
-            ["git", "-C", str(root), *args],
-            capture_output=True,
-            text=True,
-            stdin=subprocess.DEVNULL,
-            timeout=GIT_TIMEOUT,
-            check=False,
-            # A daemon started without a console must not flash one per call.
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    if result.returncode != 0:
-        return ""
-    return result.stdout.strip()
-
-
 _ls_files: dict[str, tuple[float, list[str]]] = {}
 
 
@@ -639,28 +578,6 @@ def change_symbols(rel: str, old: str, new: str) -> tuple[list[str], list[tuple[
     if not ranges:
         return [], []
     return symbols.symbols_for_ranges(rel, new, ranges), ranges[:200]
-
-
-def compute_repo_id(root: Path) -> str:
-    """Identity of the repository at root, shared by every clone of it.
-
-    The normalized origin URL is hashed (the URL itself may name a private
-    project, and only equality matters to the relay). Without an origin, the
-    root commit is used: every clone of a history shares it. A repo with
-    neither, or a directory that is not a repo at all, yields "", which the
-    relay compares equal only to other empty ids, the pre-repo_id behaviour.
-
-    Shells out to git, so callers go through repo_id_for's cache.
-    """
-    origin = normalize_remote_url(_git(root, "remote", "get-url", "origin"))
-    if origin:
-        return hashlib.sha256(origin.encode("utf-8")).hexdigest()[:REPO_ID_LENGTH]
-    roots = _git(root, "rev-list", "--max-parents=0", "HEAD").split()
-    if roots:
-        # A history can have several roots (merged unrelated histories); the
-        # smallest is a choice every clone makes identically.
-        return min(roots)[:REPO_ID_LENGTH]
-    return ""
 
 
 # str(root) -> (repo_id, the git metadata signature it was computed under).

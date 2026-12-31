@@ -15,13 +15,10 @@ from pathlib import Path
 import pytest
 
 from hivelane import daemon as daemon_module
-from hivelane.daemon import (
-    Daemon,
-    compute_repo_id,
-    normalize_remote_url,
-    repo_id_for,
-)
+from hivelane import gitinfo
+from hivelane.daemon import Daemon, repo_id_for
 from hivelane.events import NormalizedEvent
+from hivelane.gitinfo import compute_repo_id, normalize_remote_url
 
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
 
@@ -163,7 +160,7 @@ def test_missing_git_means_no_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     def no_git(*_args: object, **_kwargs: object) -> None:
         raise FileNotFoundError("git")
 
-    monkeypatch.setattr(daemon_module.subprocess, "run", no_git)
+    monkeypatch.setattr(gitinfo.subprocess, "run", no_git)
 
     assert compute_repo_id(_fake_repo(tmp_path / "r")) == ""
 
