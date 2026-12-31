@@ -86,12 +86,19 @@ def _log_conflict_task_error(task: asyncio.Task) -> None:
         log.warning("Conflict broadcast phase failed: %s", exc)
 
 
+def _window_text(seconds: float) -> str:
+    """A warn window in words: "minute", "5 minutes", "90 seconds"."""
+    count, unit = (seconds / 60, "minute") if seconds >= 60 and seconds % 60 == 0 else (seconds, "second")
+    return unit if count == 1 else f"{count:g} {unit}s"
+
+
 def heuristic_conflict_alert(
     file_path: str,
     current_user: str,
     other: FileTouch,
+    window_seconds: float,
 ) -> ConflictAlert:
-    """The conflict alert for a same-file overlap in the recent window:
+    """The conflict alert for a same-file overlap in the room's warn window:
     deterministic, built from room state alone (no model, no network)."""
     return ConflictAlert(
         users=[current_user, other.user_id],
@@ -99,7 +106,7 @@ def heuristic_conflict_alert(
         verdict="related",
         explanation=(
             f"{current_user} and {other.user_id} both edited {file_path} "
-            "within the last minute."
+            f"within the last {_window_text(window_seconds)}."
         ),
     )
 
@@ -116,7 +123,9 @@ async def evaluate_and_broadcast_conflicts(
     """
     for overlap in overlaps:
         try:
-            alert = heuristic_conflict_alert(overlap.file_path, user_id, overlap.other)
+            alert = heuristic_conflict_alert(
+                overlap.file_path, user_id, overlap.other, room.settings.warn_window_seconds
+            )
             log.info(
                 "Conflict %s on %s between %s",
                 alert.verdict,

@@ -18,6 +18,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from server import (
     activity,
+    activity_relay,
     delivery,
     file_queue,
     join_handshake,
@@ -541,3 +542,16 @@ def test_eviction_notifies_listeners() -> None:
     manager.evict_listeners.append(seen.append)
     manager.cleanup_if_empty(code)
     assert seen == [code]
+
+
+# --- conflict alerts ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("window", "words"),
+    [(60.0, "last minute."), (300.0, "last 5 minutes."), (90.0, "last 90 seconds."), (1.0, "last second.")],
+)
+def test_a_conflict_alert_names_the_rooms_own_window(window: float, words: str) -> None:
+    other = FileTouch(user_id="ben", file_path=FILE, diff="", prompt=None, timestamp=1.0, agent="codex")
+    alert = activity_relay.heuristic_conflict_alert(FILE, "ana", other, window)
+    assert alert.explanation == f"ana and ben both edited {FILE} within the {words}"
