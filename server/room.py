@@ -53,6 +53,7 @@ try:
     from .plan_board import PlanBoard
     from .exploration import ExplorationStore
     from .negotiation import NegotiationBoard
+    from .passes import HeldEdit, Passes
     from .pending_work import PendingWork
     from .limits import TokenBucket
     from .models import (
@@ -122,6 +123,7 @@ except ImportError:  # Render rootDir=server
     from plan_board import PlanBoard  # type: ignore[no-redef]
     from exploration import ExplorationStore  # type: ignore[no-redef]
     from negotiation import NegotiationBoard  # type: ignore[no-redef]
+    from passes import HeldEdit, Passes  # type: ignore[no-redef]
     from pending_work import PendingWork  # type: ignore[no-redef]
     from limits import TokenBucket  # type: ignore[no-redef]
     from models import (
@@ -236,17 +238,6 @@ def settings_problem(settings: RoomSettings) -> Optional[str]:
     return None
 
 
-# Owner resolve actions (hold_release, queue_order). The member let through
-# passes the other members' touches of that file for this long (or the block
-# window, if longer): long enough for its agent to retry, short enough that
-# the room is back to normal rules on its own.
-OWNER_RELEASE_SECONDS = 60.0
-# Blocks remembered for hold_release, oldest dropped first; and how long one
-# can still be released (older ones have lapsed by themselves).
-MAX_HELD_EDITS = 512
-HOLD_RELEASABLE_SECONDS = 15 * 60.0
-
-
 @dataclass
 class QueueOutcome:
     """Room.queue_edit_check's answer: the decision after the file's wait
@@ -262,19 +253,6 @@ class QueueOutcome:
     wait: Optional[suggest.WaitHint] = None
     # file_requested frames for the holders, to send after the reply.
     notices: list[QueueNotice] = field(default_factory=list)
-
-
-@dataclass
-class HeldEdit:
-    """A block an owner may release: who was held, on which file, and the
-    e2e blob of the request (so the release can name the file in an
-    encrypted room)."""
-
-    user_id: str
-    repo_id: str
-    file_path: str
-    timestamp: float
-    e2e: str = ""
 
 
 @dataclass
@@ -384,15 +362,9 @@ class Room:
         # (RoomManager sets both from the store; expires_at 0 = unknown).
         self.created_at = time.time()
         self.expires_at = 0.0
-        # Owner resolve actions: decision_id -> the block it recorded, and
-        # (repo_id, file_path, user_id) -> until when that member's edits of
-        # the file pass the other members' touches (see go_first).
-        self._held: OrderedDict[str, HeldEdit] = OrderedDict()
-        self._overrides: dict[tuple[str, str, str], float] = {}
-        # Negotiation yields (server/negotiation.py): (repo_id, file_path,
-        # asker) -> {holder: until when}; the holder's touches of the file
-        # stop blocking the asker, nobody else's do.
-        self._yields: dict[tuple[str, str, str], dict[str, float]] = {}
+        # Held edits an owner may release, and who may pass whose touches
+        # (server/passes.py).
+        self.passes = Passes()
         # Members whose name is bound to a stable identity (set_name_bound).
         self._bound_names: set[str] = set()
         self.negotiations = NegotiationBoard()
@@ -523,10 +495,7 @@ class Room:
             self.deferred_activity.pop(key, None)
         self._edit_check_quotas.pop(user_id, None)
         self._own_names.pop(user_id, None)
-        for override in [k for k in self._overrides if k[2] == user_id]:
-            del self._overrides[override]
-        for key in [k for k in self._yields if k[2] == user_id]:
-            del self._yields[key]
+        self.passes.forget_member(user_id)
         # Its places in line and its claims; the files it held are released
         # by the next tick_file_queues().
         self.file_queues.remove_user(user_id)
@@ -1492,7 +1461,7 @@ class Room:
             except Exception:
                 log.exception("File queue sweep failed")
 
-    # --- owner resolve actions ------------------------------------------------
+    # --- ways past a block (server/passes.py) ----------------------------------
 
     def record_hold(
         self,
@@ -1505,36 +1474,19 @@ class Room:
         e2e: str = "",
     ) -> None:
         """Remember a block, so an owner can release it (hold_release)."""
-        if not decision_id:
-            return
-        self._held[decision_id] = HeldEdit(user_id, repo_id, file_path, now, e2e)
-        self._held.move_to_end(decision_id)
-        while len(self._held) > MAX_HELD_EDITS:
-            self._held.popitem(last=False)
+        self.passes.record_hold(decision_id, user_id, repo_id, file_path, now, e2e=e2e)
 
     def held_edit(self, decision_id: str, now: float) -> Optional[HeldEdit]:
         """The block decision_id recorded, while it can still be released."""
-        held = self._held.get(decision_id)
-        if held is None:
-            return None
-        if now - held.timestamp > HOLD_RELEASABLE_SECONDS:
-            del self._held[decision_id]
-            return None
-        return held
+        return self.passes.held_edit(decision_id, now)
 
     def has_override(self, repo_id: str, file_path: str, user_id: str, now: float) -> bool:
-        """True while an owner's go-first lets user_id's edits of the file
-        through the other members' touches."""
-        key = (repo_id, file_path, user_id)
-        until = self._overrides.get(key)
-        if until is None:
-            return False
-        if now > until:
-            del self._overrides[key]
-            return False
-        return True
+        """True while an owner's go-first lets user_id edit the file."""
+        return self.passes.has_override(repo_id, file_path, user_id, now)
 
-    # --- negotiation (server/negotiation.py) ------------------------------------
+    def yielded_by(self, repo_id: str, file_path: str, user_id: str, now: float) -> set[str]:
+        """The members who yielded file_path to user_id."""
+        return self.passes.yielded_by(repo_id, file_path, user_id, now)
 
     def file_holders(self, repo_id: str, file_path: str, asker: str, now: float) -> list[str]:
         """The connected members holding file_path for asker, most recent
@@ -1561,20 +1513,6 @@ class Room:
             user for user in dict.fromkeys(holders) if user != asker and self.is_active(user)
         ]
 
-    def yielded_by(self, repo_id: str, file_path: str, user_id: str, now: float) -> set[str]:
-        """The members who yielded file_path to user_id, and whose touches
-        of it therefore no longer block user_id."""
-        key = (repo_id, file_path, user_id)
-        yields = self._yields.get(key)
-        if not yields:
-            return set()
-        for holder in [h for h, until in yields.items() if now > until]:
-            del yields[holder]
-        if not yields:
-            del self._yields[key]
-            return set()
-        return set(yields)
-
     def yield_file(
         self, repo_id: str, file_path: str, holder: str, asker: str, now: float, *, e2e: str = ""
     ) -> Optional[int]:
@@ -1589,8 +1527,8 @@ class Room:
             return None
         key: QueueKey = (repo_id, file_path)
         self.remember_path(repo_id, file_path)
-        self._yields.setdefault((repo_id, file_path, asker), {})[holder] = now + max(
-            OWNER_RELEASE_SECONDS, self._settings.block_window_seconds
+        self.passes.yield_to(
+            repo_id, file_path, holder, asker, now, self._settings.block_window_seconds
         )
         self.touches.forget_check(file_path, repo_id, holder)
         self.file_queues.drop_claim(key, holder)
@@ -1652,9 +1590,9 @@ class Room:
         ]
         blob = self._file_e2e(repo_id, file_path, e2e)
         for other in others:
-            self._overrides.pop((repo_id, file_path, other), None)
-        self._overrides[(repo_id, file_path, user_id)] = now + max(
-            OWNER_RELEASE_SECONDS, self._settings.block_window_seconds
+            self.passes.withdraw(repo_id, file_path, other)
+        self.passes.let_through(
+            repo_id, file_path, user_id, now, self._settings.block_window_seconds
         )
         queues.drop_claims(key, exclude=user_id)
         head = queues.prioritize(key, user_id, self.member_agent(user_id), now, e2e=blob)

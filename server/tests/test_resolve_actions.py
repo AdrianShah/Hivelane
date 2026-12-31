@@ -20,7 +20,8 @@ try:
     from server.file_queue import OWNER_GRACE_SECONDS
     from server.main import app
     from server.models import PROTOCOL_VERSION, ActivityMessage, FileChange, RoomSettings
-    from server.room import HOLD_RELEASABLE_SECONDS, MAX_HELD_EDITS, OWNER_RELEASE_SECONDS, Room
+    from server.passes import HOLD_RELEASABLE_SECONDS, MAX_HELD_EDITS, OWNER_RELEASE_SECONDS
+    from server.room import Room
     from server.room_manager import RoomManager
     from server.store import ROOM_TTL_SECONDS, MemoryRoomStore
 except ImportError:  # Render rootDir=server
@@ -28,7 +29,8 @@ except ImportError:  # Render rootDir=server
     from file_queue import OWNER_GRACE_SECONDS  # type: ignore[no-redef]
     from main import app  # type: ignore[no-redef]
     from models import PROTOCOL_VERSION, ActivityMessage, FileChange, RoomSettings  # type: ignore[no-redef]
-    from room import HOLD_RELEASABLE_SECONDS, MAX_HELD_EDITS, OWNER_RELEASE_SECONDS, Room  # type: ignore[no-redef]
+    from passes import HOLD_RELEASABLE_SECONDS, MAX_HELD_EDITS, OWNER_RELEASE_SECONDS  # type: ignore[no-redef]
+    from room import Room  # type: ignore[no-redef]
     from room_manager import RoomManager  # type: ignore[no-redef]
     from store import ROOM_TTL_SECONDS, MemoryRoomStore  # type: ignore[no-redef]
 
