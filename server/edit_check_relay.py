@@ -31,7 +31,7 @@ try:
     )
     from .room import FileTouch, Room, fit_e2e
     from .sanitize import cap_edit_check
-    from .ws_frames import _drop_invalid, _validation_summary
+    from .ws_frames import drop_invalid, validation_summary
 except ImportError:  # Render runs with rootDir=server as a flat module tree
     if __package__:  # imported as server.*: a real missing dependency, not the flat tree
         raise
@@ -49,7 +49,7 @@ except ImportError:  # Render runs with rootDir=server as a flat module tree
     )
     from room import FileTouch, Room, fit_e2e  # type: ignore[no-redef]
     from sanitize import cap_edit_check  # type: ignore[no-redef]
-    from ws_frames import _drop_invalid, _validation_summary  # type: ignore[no-redef]
+    from ws_frames import drop_invalid, validation_summary  # type: ignore[no-redef]
 
 log = logging.getLogger("relay")
 
@@ -121,7 +121,7 @@ async def handle_edit_check(
     try:
         request = EditCheckRequest.model_validate(raw)
     except ValidationError as exc:
-        _drop_invalid("edit_check", user_id, exc)
+        drop_invalid("edit_check", user_id, exc)
         return
     now = time.time()
     if request.symbol and request.symbol not in request.symbols:
@@ -259,7 +259,7 @@ async def handle_edit_check(
     )
 
 
-async def _answer_throttled_edit_check(room: Room, socket: WebSocket, raw: dict) -> None:
+async def answer_throttled_edit_check(room: Room, socket: WebSocket, raw: dict) -> None:
     """Over its edit-check budget, a member still gets an answer: warn, so
     the agent proceeds knowingly instead of timing out (which fails open
     silently)."""
@@ -286,7 +286,7 @@ async def handle_file_request(room: Room, user_id: str, raw: dict) -> None:
     try:
         request = FileRequest.model_validate(raw)
     except ValidationError as exc:
-        _drop_invalid("file_request", user_id, exc)
+        drop_invalid("file_request", user_id, exc)
         return
     now = time.time()
     notices = room.queue_file_request(
@@ -309,7 +309,7 @@ async def handle_decision_feedback(room: Room, voter: str, raw: dict) -> None:
         message = DecisionFeedback.model_validate(raw)
     except ValidationError as exc:
         metrics.messages_dropped_total.inc("invalid")
-        log.debug("Ignoring malformed decision_feedback: %s", _validation_summary(exc))
+        log.debug("Ignoring malformed decision_feedback: %s", validation_summary(exc))
         return
     scope = room.decision_scope(message.decision_id)
     update = room.record_feedback(message.decision_id, message.useful, voter)

@@ -19,7 +19,7 @@ try:
     from .room import Room
     from .sanitize import cap_task, sanitize_name
     from .tasks import TaskError
-    from .ws_frames import _drop_invalid
+    from .ws_frames import drop_invalid
 except ImportError:  # Render runs with rootDir=server as a flat module tree
     if __package__:  # imported as server.*: a real missing dependency, not the flat tree
         raise
@@ -27,7 +27,7 @@ except ImportError:  # Render runs with rootDir=server as a flat module tree
     from room import Room  # type: ignore[no-redef]
     from sanitize import cap_task, sanitize_name  # type: ignore[no-redef]
     from tasks import TaskError  # type: ignore[no-redef]
-    from ws_frames import _drop_invalid  # type: ignore[no-redef]
+    from ws_frames import drop_invalid  # type: ignore[no-redef]
 
 log = logging.getLogger("relay")
 
@@ -37,7 +37,7 @@ TASK_MIN_INTERVAL_SECONDS = 0.2
 DASHBOARD_TASK_MIN_INTERVAL_SECONDS = 1.0
 
 
-async def _answer_task(room: Room, socket: WebSocket, raw: dict, *, reason: str) -> None:
+async def answer_task(room: Room, socket: WebSocket, raw: dict, *, reason: str) -> None:
     """A refused task request still gets its reply (the daemon waits on it)."""
     request_id = raw.get("request_id") if isinstance(raw, dict) else None
     if isinstance(request_id, str) and request_id:
@@ -52,18 +52,18 @@ async def handle_task(room: Room, socket: WebSocket, user_id: str, raw: dict) ->
     try:
         message = TaskRequest.model_validate(raw)
     except ValidationError as exc:
-        _drop_invalid("task", user_id, exc)
-        await _answer_task(room, socket, raw, reason="invalid")
+        drop_invalid("task", user_id, exc)
+        await answer_task(room, socket, raw, reason="invalid")
         return
     cap_task(message)
     if message.op != "list" and room.is_activity_rate_limited(
         user_id, TASK_MIN_INTERVAL_SECONDS, channel="task", scope=message.repo_id
     ):
-        await _answer_task(room, socket, raw, reason="rate_limited")
+        await answer_task(room, socket, raw, reason="rate_limited")
         return
 
     if room.settings.e2e and _task_readable(message):
-        await _answer_task(room, socket, raw, reason="invalid")
+        await answer_task(room, socket, raw, reason="invalid")
         return
 
     now = time.time()
@@ -200,20 +200,20 @@ async def handle_dashboard_task(room: Room, socket: WebSocket, raw: dict) -> Non
     try:
         message = TaskRequest.model_validate(raw)
     except ValidationError as exc:
-        _drop_invalid("task", "dashboard", exc)
-        await _answer_task(room, socket, raw, reason="invalid")
+        drop_invalid("task", "dashboard", exc)
+        await answer_task(room, socket, raw, reason="invalid")
         return
     if message.op not in ("create", "cancel"):
-        await _answer_task(room, socket, raw, reason="not_allowed")
+        await answer_task(room, socket, raw, reason="not_allowed")
         return
     cap_task(message)
     if len(message.dashboard_key) < 16:
-        await _answer_task(room, socket, raw, reason="invalid")
+        await answer_task(room, socket, raw, reason="invalid")
         return
     if room.is_activity_rate_limited(
         f"dashboard:{id(socket)}", DASHBOARD_TASK_MIN_INTERVAL_SECONDS, channel="task"
     ):
-        await _answer_task(room, socket, raw, reason="rate_limited")
+        await answer_task(room, socket, raw, reason="rate_limited")
         return
     now = time.time()
     board = room.tasks

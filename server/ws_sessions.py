@@ -21,7 +21,7 @@ from pydantic import BaseModel, ValidationError
 try:
     from . import brief, history, ledger, limits, merge_order_relay, metrics, negotiation
     from .activity_relay import (
-        _answer_plan,
+        answer_plan,
         handle_activity,
         handle_exploration,
         handle_intent,
@@ -29,7 +29,7 @@ try:
         handle_plan,
     )
     from .edit_check_relay import (
-        _answer_throttled_edit_check,
+        answer_throttled_edit_check,
         handle_decision_feedback,
         handle_edit_check,
         handle_file_request,
@@ -58,7 +58,7 @@ try:
     from .room import Room
     from .room_manager import RoomManager, redact_code
     from .store import StoreReadError
-    from .task_relay import _answer_task, handle_dashboard_task, handle_task
+    from .task_relay import answer_task, handle_dashboard_task, handle_task
     from .ws_frames import (
         WS_CLOSE_HANDSHAKE_TIMEOUT,
         WS_CLOSE_JOIN_REFUSED,
@@ -66,9 +66,9 @@ try:
         WS_CLOSE_ROOM_NOT_FOUND,
         WS_CLOSE_VERSION_TOO_OLD,
         FrameTooLarge,
-        _close_frame_too_large,
-        _close_quietly,
-        _drop_invalid,
+        close_frame_too_large,
+        close_quietly,
+        drop_invalid,
         receive_frame,
     )
 except ImportError:  # Render runs with rootDir=server as a flat module tree
@@ -82,7 +82,7 @@ except ImportError:  # Render runs with rootDir=server as a flat module tree
     import metrics  # type: ignore[no-redef]
     import negotiation  # type: ignore[no-redef]
     from activity_relay import (  # type: ignore[no-redef]
-        _answer_plan,
+        answer_plan,
         handle_activity,
         handle_exploration,
         handle_intent,
@@ -90,7 +90,7 @@ except ImportError:  # Render runs with rootDir=server as a flat module tree
         handle_plan,
     )
     from edit_check_relay import (  # type: ignore[no-redef]
-        _answer_throttled_edit_check,
+        answer_throttled_edit_check,
         handle_decision_feedback,
         handle_edit_check,
         handle_file_request,
@@ -119,7 +119,7 @@ except ImportError:  # Render runs with rootDir=server as a flat module tree
     from room import Room  # type: ignore[no-redef]
     from room_manager import RoomManager, redact_code  # type: ignore[no-redef]
     from store import StoreReadError  # type: ignore[no-redef]
-    from task_relay import _answer_task, handle_dashboard_task, handle_task  # type: ignore[no-redef]
+    from task_relay import answer_task, handle_dashboard_task, handle_task  # type: ignore[no-redef]
     from ws_frames import (  # type: ignore[no-redef]
         WS_CLOSE_HANDSHAKE_TIMEOUT,
         WS_CLOSE_JOIN_REFUSED,
@@ -127,9 +127,9 @@ except ImportError:  # Render runs with rootDir=server as a flat module tree
         WS_CLOSE_ROOM_NOT_FOUND,
         WS_CLOSE_VERSION_TOO_OLD,
         FrameTooLarge,
-        _close_frame_too_large,
-        _close_quietly,
-        _drop_invalid,
+        close_frame_too_large,
+        close_quietly,
+        drop_invalid,
         receive_frame,
     )
 
@@ -178,7 +178,7 @@ async def serve_connection(room_manager: RoomManager, socket: WebSocket, room_id
                     retry_after=allowance.retry_after_seconds,
                 ).model_dump()
             )
-        await _close_quietly(socket, WS_CLOSE_RATE_LIMITED, "Rate limited")
+        await close_quietly(socket, WS_CLOSE_RATE_LIMITED, "Rate limited")
         return
 
     try:
@@ -191,7 +191,7 @@ async def serve_connection(room_manager: RoomManager, socket: WebSocket, room_id
         metrics.ws_rejections_total.inc("store_unavailable")
         with contextlib.suppress(Exception):
             await socket.accept()
-        await _close_quietly(socket, 1013, "Room registry unavailable, retry")
+        await close_quietly(socket, 1013, "Room registry unavailable, retry")
         return
     if room is None:
         # Accept + JSON reject (then close) so browsers and the daemon get a
@@ -211,21 +211,21 @@ async def serve_connection(room_manager: RoomManager, socket: WebSocket, room_id
         try:
             admission = await handshake(room_manager, socket, room)
         except VersionTooOld:
-            await _close_quietly(socket, WS_CLOSE_VERSION_TOO_OLD, "Client too old")
+            await close_quietly(socket, WS_CLOSE_VERSION_TOO_OLD, "Client too old")
             return
         except JoinRefused as refusal:
             metrics.ws_rejections_total.inc(refusal.metric)
             with contextlib.suppress(Exception):
                 await room.send(socket, RoomRejected(reason=refusal.reason))
-            await _close_quietly(socket, WS_CLOSE_JOIN_REFUSED, "Join refused")
+            await close_quietly(socket, WS_CLOSE_JOIN_REFUSED, "Join refused")
             return
         except HandshakeTimeout:
             metrics.ws_rejections_total.inc("handshake_timeout")
-            await _close_quietly(socket, WS_CLOSE_HANDSHAKE_TIMEOUT, "No valid join in time")
+            await close_quietly(socket, WS_CLOSE_HANDSHAKE_TIMEOUT, "No valid join in time")
             return
         except FrameTooLarge:
             metrics.ws_rejections_total.inc("frame_too_large")
-            await _close_frame_too_large(socket)
+            await close_frame_too_large(socket)
             return
         except (WebSocketDisconnect, RuntimeError):
             return
@@ -260,7 +260,7 @@ async def _reject_unknown_room(socket: WebSocket) -> None:
                 )
             ).model_dump()
         )
-    await _close_quietly(socket, WS_CLOSE_ROOM_NOT_FOUND, "Room not found")
+    await close_quietly(socket, WS_CLOSE_ROOM_NOT_FOUND, "Room not found")
 
 
 def user_joined(room: Room, user_id: str) -> UserJoined:
@@ -283,7 +283,7 @@ async def handle_member_update(room: Room, user_id: str, raw: dict) -> None:
     try:
         update = MemberUpdate.model_validate(raw)
     except ValidationError as exc:
-        _drop_invalid("member_update", user_id, exc)
+        drop_invalid("member_update", user_id, exc)
         return
     if room.update_member(user_id, update.agent, update.worktree):
         await room.broadcast(user_joined(room, user_id))
@@ -399,7 +399,7 @@ async def serve_spectator(
                 await brief.handle_dashboard(room, socket, raw)
     except FrameTooLarge:
         metrics.messages_dropped_total.inc("frame_too_large")
-        await _close_frame_too_large(socket)
+        await close_frame_too_large(socket)
     except (WebSocketDisconnect, RuntimeError):
         pass
     finally:
@@ -468,16 +468,16 @@ async def serve_member(
                 # cannot buy sweeps of the room's file queues.
                 if not room.allow_edit_check(user_id):
                     metrics.messages_dropped_total.inc("edit_check_quota")
-                    await _answer_throttled_edit_check(room, socket, raw)
+                    await answer_throttled_edit_check(room, socket, raw)
                     continue
                 await room.tick_file_queues()
                 await handle_edit_check(room, socket, user_id, raw)
                 continue
             if _over_quota(room):
                 if kind == "plan":
-                    await _answer_plan(room, socket, raw, reason="rate_limited")
+                    await answer_plan(room, socket, raw, reason="rate_limited")
                 elif kind == "task":
-                    await _answer_task(room, socket, raw, reason="rate_limited")
+                    await answer_task(room, socket, raw, reason="rate_limited")
                 elif kind == "negotiate":
                     await negotiation.refuse(room, socket, raw, "rate_limited")
                 elif kind == "brief":
@@ -525,7 +525,7 @@ async def serve_member(
                 log.debug("Unhandled message type from %s: %.40r", user_id, kind)
     except FrameTooLarge:
         metrics.messages_dropped_total.inc("frame_too_large")
-        await _close_frame_too_large(socket)
+        await close_frame_too_large(socket)
     except (WebSocketDisconnect, RuntimeError):
         pass
     finally:

@@ -36,7 +36,7 @@ try:
     from .room import Room
     from .room_manager import RoomManager, room_is_full, spectators_full
     from .sanitize import sanitize_name
-    from .ws_frames import _validation_summary, receive_frame
+    from .ws_frames import receive_frame, validation_summary
 except ImportError:  # Render runs with rootDir=server as a flat module tree
     if __package__:  # imported as server.*: a real missing dependency, not the flat tree
         raise
@@ -57,7 +57,7 @@ except ImportError:  # Render runs with rootDir=server as a flat module tree
     from room import Room  # type: ignore[no-redef]
     from room_manager import RoomManager, room_is_full, spectators_full  # type: ignore[no-redef]
     from sanitize import sanitize_name  # type: ignore[no-redef]
-    from ws_frames import _validation_summary, receive_frame  # type: ignore[no-redef]
+    from ws_frames import receive_frame, validation_summary  # type: ignore[no-redef]
 
 log = logging.getLogger("relay")
 
@@ -142,7 +142,7 @@ def _parse_join(raw: object) -> Optional[JoinMessage]:
         # Never the raw name or the validation message (which echoes input):
         # client input can be 512 KB, and this runs on every retry.
         log.warning(
-            "Ignoring invalid room settings in a join: %s", _validation_summary(exc)
+            "Ignoring invalid room settings in a join: %s", validation_summary(exc)
         )
         return join
 

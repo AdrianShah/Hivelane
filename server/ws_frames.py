@@ -82,21 +82,21 @@ async def receive_frame(socket: WebSocket) -> object:
         return None
 
 
-async def _close_quietly(socket: WebSocket, code: int, reason: str) -> None:
+async def close_quietly(socket: WebSocket, code: int, reason: str) -> None:
     """Close, ignoring a peer that is already gone."""
     with contextlib.suppress(Exception):
         await socket.close(code=code, reason=reason)
 
 
-async def _close_frame_too_large(socket: WebSocket) -> None:
-    await _close_quietly(
+async def close_frame_too_large(socket: WebSocket) -> None:
+    await close_quietly(
         socket,
         WS_CLOSE_FRAME_TOO_LARGE,
         f"Frame larger than {MAX_FRAME_BYTES // 1024} KB",
     )
 
 
-def _validation_summary(exc: ValidationError) -> str:
+def validation_summary(exc: ValidationError) -> str:
     """Which fields failed and why, without the submitted values: str(exc)
     echoes input, and input here is prompts and diffs."""
     problems = [
@@ -107,6 +107,6 @@ def _validation_summary(exc: ValidationError) -> str:
     return "; ".join(problems) + (f" (+{more} more)" if more > 0 else "")
 
 
-def _drop_invalid(kind: str, sender: str, exc: ValidationError) -> None:
+def drop_invalid(kind: str, sender: str, exc: ValidationError) -> None:
     metrics.messages_dropped_total.inc("invalid")
-    log.warning("Ignoring malformed %s from %s: %s", kind, sender, _validation_summary(exc))
+    log.warning("Ignoring malformed %s from %s: %s", kind, sender, validation_summary(exc))

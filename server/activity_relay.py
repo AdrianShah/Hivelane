@@ -42,7 +42,7 @@ try:
         cap_pending,
         cap_plan,
     )
-    from .ws_frames import _drop_invalid
+    from .ws_frames import drop_invalid
 except ImportError:  # Render runs with rootDir=server as a flat module tree
     if __package__:  # imported as server.*: a real missing dependency, not the flat tree
         raise
@@ -69,7 +69,7 @@ except ImportError:  # Render runs with rootDir=server as a flat module tree
         cap_pending,
         cap_plan,
     )
-    from ws_frames import _drop_invalid  # type: ignore[no-redef]
+    from ws_frames import drop_invalid  # type: ignore[no-redef]
 
 log = logging.getLogger("relay")
 
@@ -207,7 +207,7 @@ async def handle_activity(room: Room, user_id: str, raw: dict) -> None:
     try:
         message = ActivityMessage.model_validate(raw)
     except ValidationError as exc:
-        _drop_invalid("activity", user_id, exc)
+        drop_invalid("activity", user_id, exc)
         return
     cap_activity(message)
 
@@ -264,7 +264,7 @@ async def handle_intent(room: Room, user_id: str, raw: dict) -> None:
     try:
         message = IntentMessage.model_validate(raw)
     except ValidationError as exc:
-        _drop_invalid("intent", user_id, exc)
+        drop_invalid("intent", user_id, exc)
         return
     cap_intent(message)
 
@@ -297,7 +297,7 @@ def _raw_request_id(raw: object) -> str:
     return value[:128] if isinstance(value, str) else ""
 
 
-async def _answer_plan(room: Room, socket: WebSocket, raw: object, *, reason: str) -> None:
+async def answer_plan(room: Room, socket: WebSocket, raw: object, *, reason: str) -> None:
     """Every plan gets exactly one plan_conflicts: an unrecorded one says why."""
     with contextlib.suppress(Exception):
         await room.send(
@@ -317,8 +317,8 @@ async def handle_plan(room: Room, socket: WebSocket, user_id: str, raw: dict) ->
     try:
         message = PlanMessage.model_validate(raw)
     except ValidationError as exc:
-        _drop_invalid("plan", user_id, exc)
-        await _answer_plan(room, socket, raw, reason="invalid")
+        drop_invalid("plan", user_id, exc)
+        await answer_plan(room, socket, raw, reason="invalid")
         return
     cap_plan(message)
 
@@ -327,7 +327,7 @@ async def handle_plan(room: Room, socket: WebSocket, user_id: str, raw: dict) ->
         user_id, ACTIVITY_MIN_INTERVAL_SECONDS, channel="plan", scope=message.repo_id
     ):
         log.debug("Rate-limiting plan from %s", user_id)
-        await _answer_plan(room, socket, raw, reason="rate_limited")
+        await answer_plan(room, socket, raw, reason="rate_limited")
         return
 
     now = time.time()
@@ -351,7 +351,7 @@ async def handle_pending_changes(room: Room, user_id: str, raw: dict) -> None:
     try:
         message = PendingChanges.model_validate(raw)
     except ValidationError as exc:
-        _drop_invalid("pending_changes", user_id, exc)
+        drop_invalid("pending_changes", user_id, exc)
         return
     cap_pending(message)
     message.user_id = user_id
@@ -372,7 +372,7 @@ async def handle_exploration(room: Room, user_id: str, raw: dict) -> None:
     try:
         message = ExplorationReport.model_validate(raw)
     except ValidationError as exc:
-        _drop_invalid("exploration", user_id, exc)
+        drop_invalid("exploration", user_id, exc)
         return
     message.user_id = user_id
     if room.is_activity_rate_limited(

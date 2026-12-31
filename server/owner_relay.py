@@ -36,7 +36,7 @@ try:
     )
     from .room import GoFirst, Room
     from .room_manager import RoomManager, redact_code
-    from .ws_frames import WS_CLOSE_JOIN_REFUSED, _close_quietly, _validation_summary
+    from .ws_frames import WS_CLOSE_JOIN_REFUSED, close_quietly, validation_summary
 except ImportError:  # Render runs with rootDir=server as a flat module tree
     if __package__:  # imported as server.*: a real missing dependency, not the flat tree
         raise
@@ -57,7 +57,7 @@ except ImportError:  # Render runs with rootDir=server as a flat module tree
     )
     from room import GoFirst, Room  # type: ignore[no-redef]
     from room_manager import RoomManager, redact_code  # type: ignore[no-redef]
-    from ws_frames import WS_CLOSE_JOIN_REFUSED, _close_quietly, _validation_summary  # type: ignore[no-redef]
+    from ws_frames import WS_CLOSE_JOIN_REFUSED, close_quietly, validation_summary  # type: ignore[no-redef]
 
 log = logging.getLogger("relay")
 
@@ -83,7 +83,7 @@ def _owner_frame(room: Room, socket: WebSocket, raw: dict, model: type[BaseModel
         return model.model_validate(raw)
     except ValidationError as exc:
         metrics.messages_dropped_total.inc("invalid")
-        log.debug("Ignoring malformed %s: %s", kind, _validation_summary(exc))
+        log.debug("Ignoring malformed %s: %s", kind, validation_summary(exc))
         return None
 
 
@@ -97,7 +97,7 @@ async def handle_join_decision(room: Room, socket: WebSocket, raw: dict) -> None
         decision = JoinDecision.model_validate(raw)
     except ValidationError as exc:
         metrics.messages_dropped_total.inc("invalid")
-        log.debug("Ignoring malformed join_decision: %s", _validation_summary(exc))
+        log.debug("Ignoring malformed join_decision: %s", validation_summary(exc))
         return
     if not room.resolve_pending(decision.request_id, decision.approve):
         log.debug("join_decision for unknown or settled request %s", decision.request_id[:8])
@@ -114,7 +114,7 @@ async def handle_room_policy(
         policy = RoomPolicy.model_validate(raw)
     except ValidationError as exc:
         metrics.messages_dropped_total.inc("invalid")
-        log.debug("Ignoring malformed room_policy: %s", _validation_summary(exc))
+        log.debug("Ignoring malformed room_policy: %s", validation_summary(exc))
         return
     update = room.set_require_approval(policy.require_approval)
     if update is None:
@@ -163,7 +163,7 @@ async def handle_member_revoke(
     for target in kicked:
         with contextlib.suppress(Exception):
             await room.send(target, RoomRejected(reason=REASON_MEMBER_REVOKED))
-        await _close_quietly(target, WS_CLOSE_JOIN_REFUSED, "Removed by an owner")
+        await close_quietly(target, WS_CLOSE_JOIN_REFUSED, "Removed by an owner")
     await room.send_to_owners(room.access_update())
 
 
