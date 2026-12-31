@@ -339,6 +339,26 @@ def test_mac_runs_the_renderer_then_the_menu_bar_script(monkeypatch: pytest.Monk
     assert argv[5] == "4600"
 
 
+@pytest.mark.parametrize("checker", ["node", "osacompile"])
+def test_mac_script_parses(checker: str, tmp_path: Any) -> None:
+    """A typo in bee_mac.js would only show as a bee that never appears. node
+    checks the syntax on any platform; osacompile is the engine that runs it.
+    Neither executes the script."""
+    import shutil
+    from pathlib import Path
+
+    tool = shutil.which(checker)
+    if tool is None:
+        pytest.skip(f"{checker} is not installed" + (" (macOS only)" if checker == "osacompile" else ""))
+    script = str(Path(bee.__file__).with_name("bee_mac.js"))
+    argv = {
+        "node": [tool, "--check", script],
+        "osacompile": [tool, "-l", "JavaScript", "-o", str(tmp_path / "bee.scpt"), script],
+    }[checker]
+    out = subprocess.run(argv, capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+
+
 def test_mac_frames_are_pngs_of_every_state_and_pose(tmp_path: Any) -> None:
     import struct
     import zlib
@@ -413,12 +433,12 @@ def test_windows_join_row_and_mac_script_include_approval_actions() -> None:
         bee_win.join_row({"name": "Ana & Sam", "room": "APQEJN5W"})
         == "Ana && Sam wants to join APQEJN5W"
     )
-    assert "wants to join" in bee.MAC_SCRIPT
-    assert "Let in" in bee.MAC_SCRIPT
-    assert "Turn away" in bee.MAC_SCRIPT
-    assert "/rooms/decide" in bee.MAC_SCRIPT
-    assert "Open the dashboard" in bee.MAC_SCRIPT
-    assert "Hide the bee" in bee.MAC_SCRIPT
+    assert "wants to join" in bee.mac_script()
+    assert "Let in" in bee.mac_script()
+    assert "Turn away" in bee.mac_script()
+    assert "/rooms/decide" in bee.mac_script()
+    assert "Open the dashboard" in bee.mac_script()
+    assert "Hide the bee" in bee.mac_script()
 
 
 def test_a_person_asking_again_is_announced_once_an_hour() -> None:
@@ -442,14 +462,14 @@ def test_a_person_asking_again_is_announced_once_an_hour() -> None:
 
 
 def test_mac_bee_announces_a_repeated_ask_once(tmp_path: Any) -> None:
-    """Drive the real MAC_SCRIPT's notifyRequests through six asks."""
+    """Drive the real bee_mac.js's notifyRequests through six asks."""
     import shutil
     import subprocess
 
     if shutil.which("osascript") is None:
         pytest.skip("macOS only")
     harness = tmp_path / "harness.js"
-    script = bee.MAC_SCRIPT.split("function run(argv)")[0]
+    script = bee.mac_script().split("function run(argv)")[0]
     harness.write_text(
         "ObjC.import('Cocoa');\n"
         + script
@@ -483,7 +503,7 @@ def test_mac_bee_can_draw_its_label(tmp_path: Any) -> None:
     harness = tmp_path / "label.js"
     harness.write_text(
         "ObjC.import('Cocoa');\n"
-        + bee.MAC_SCRIPT.split("function run(argv)")[0]
+        + bee.mac_script().split("function run(argv)")[0]
         + """
 const attrs = $.NSDictionary.dictionaryWithObjectForKey($.NSColor.redColor, $.NSForegroundColorAttributeName);
 const text = styled(' 2 held', attrs);
