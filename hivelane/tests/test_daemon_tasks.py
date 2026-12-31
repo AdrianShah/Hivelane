@@ -10,7 +10,7 @@ import pytest
 
 from hivelane import crypto
 from hivelane.adapters import base
-from hivelane.daemon import RoomConnection
+from hivelane.room_connection import RoomConnection
 from hivelane.protocol import RoomSettings, Task, TaskNote, TaskRequest
 
 REL = "server/api.py"

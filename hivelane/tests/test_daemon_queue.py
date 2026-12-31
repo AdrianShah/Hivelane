@@ -16,7 +16,8 @@ from websockets.asyncio.server import ServerConnection
 
 from hivelane import crypto
 from hivelane.adapters import claude_code
-from hivelane.daemon import Daemon, RoomConnection
+from hivelane.daemon import Daemon
+from hivelane.room_connection import RoomConnection
 from hivelane.protocol import FileRequest, RoomSettings
 from hivelane.tests.test_daemon_multi_repo import StubRelay, event, isolated, make_repo, wait_for  # noqa: F401
 

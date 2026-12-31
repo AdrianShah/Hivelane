@@ -20,7 +20,9 @@ from hivelane import brief as brief_module
 from hivelane import crypto, trust
 from hivelane.adapters import base
 from hivelane.brief import copy_path, read_copy, write_copy
-from hivelane.daemon import Daemon, RoomConnection, TaskOp
+from hivelane.daemon import Daemon
+from hivelane.local_api import TaskOp
+from hivelane.room_connection import RoomConnection
 from hivelane.plan_digest import brief_digest
 from hivelane.protocol import Brief, BriefRequest, PlanTask, RoomSettings, Task, TaskNote
 from hivelane.tests.test_daemon_multi_repo import StubRelay, event, isolated, make_repo, wait_for  # noqa: F401

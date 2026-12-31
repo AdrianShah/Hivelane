@@ -17,7 +17,9 @@ from websockets.asyncio.server import ServerConnection
 
 from hivelane import crypto, trust
 from hivelane import daemon as daemon_module
-from hivelane.daemon import ApprovalOp, Daemon, NegotiateOp, RoomConnection
+from hivelane.daemon import Daemon
+from hivelane.local_api import ApprovalOp, NegotiateOp
+from hivelane.room_connection import RoomConnection
 from hivelane.protocol import NegotiateRequest, RoomSettings
 from hivelane.tests.test_daemon_multi_repo import StubRelay, event, isolated, make_repo, wait_for  # noqa: F401
 

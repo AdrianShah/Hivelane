@@ -14,7 +14,7 @@ import pytest
 from hivelane import cli, links
 from hivelane import config as cfg
 from hivelane import service
-from hivelane.daemon import MEMBER_REVOKED, RoomConnection
+from hivelane.room_connection import MEMBER_REVOKED, RoomConnection
 from hivelane.links import InviteTarget, invite_url, parse_invite_link
 from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
 

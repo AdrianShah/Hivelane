@@ -140,7 +140,7 @@ def test_codex_patch_hints(tmp_path: Path) -> None:
 def test_plan_ack_reason_is_room_text_and_gets_cleaned() -> None:
     # A teammate's plan summary is room text: it must not add lines or close
     # quotes in what the agent reads as Hivelane's own heads-up.
-    from hivelane.daemon import plan_conflict_note
+    from hivelane.room_connection import plan_conflict_note
     from hivelane.protocol import PlanConflict, PlanConflicts
 
     note = plan_conflict_note(

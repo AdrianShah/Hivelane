@@ -15,7 +15,8 @@ from typing import Any
 import pytest
 
 from hivelane import cli, landing, landing_git, landing_rules, mcp_server
-from hivelane.daemon import Daemon, TaskOp
+from hivelane.daemon import Daemon
+from hivelane.local_api import TaskOp
 from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
 from hivelane.tests.test_landing_git import commit, git, make_clone
 

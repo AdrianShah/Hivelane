@@ -425,7 +425,7 @@ def test_status_lines_show_findings_and_an_untrusted_check() -> None:
 def test_e2e_activity_opens_with_the_real_branch_and_commit() -> None:
     crypto = pytest.importorskip("hivelane.crypto")
     pytest.importorskip("cryptography")
-    from hivelane.daemon import RoomConnection
+    from hivelane.room_connection import RoomConnection
 
     key = crypto.derive("correct horse battery staple ghost", "TEAM42")
     conn = RoomConnection("TEAM42", "adrian", e2e_key=key)

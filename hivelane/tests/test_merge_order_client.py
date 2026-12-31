@@ -18,7 +18,7 @@ from hivelane import crypto
 from hivelane import merge_order as view
 from hivelane import order_cli
 from hivelane import pending as pending_work
-from hivelane.daemon import RoomConnection
+from hivelane.room_connection import RoomConnection
 from hivelane.protocol import PendingChanges, PendingFile, RoomSettings
 from hivelane.tests.test_pending_changes import PY_SOURCE, cloned, git  # noqa: F401
 

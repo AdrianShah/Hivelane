@@ -9,9 +9,9 @@ from typing import Any
 
 import pytest
 
-from hivelane import daemon as daemon_module
+from hivelane import room_connection
 from hivelane import desktop
-from hivelane.daemon import ANY_SESSION, RoomConnection
+from hivelane.room_connection import ANY_SESSION, RoomConnection
 from hivelane.events import EventAck
 
 REL = "src/app.py"
@@ -20,7 +20,7 @@ REL = "src/app.py"
 @pytest.fixture
 def shown(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
     calls: list[tuple[str, str]] = []
-    monkeypatch.setattr(daemon_module.desktop, "notify", lambda title, body: calls.append((title, body)) or True)
+    monkeypatch.setattr(room_connection.desktop, "notify", lambda title, body: calls.append((title, body)) or True)
     return calls
 
 

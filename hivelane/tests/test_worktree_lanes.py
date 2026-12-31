@@ -12,7 +12,8 @@ import asyncio
 import json
 from pathlib import Path
 
-from hivelane.daemon import Daemon, RoomConnection
+from hivelane.daemon import Daemon
+from hivelane.room_connection import RoomConnection
 from hivelane.names import lane_name, lane_suffix
 from hivelane.repos import linked_worktree
 from hivelane.protocol import RoomSettings

@@ -17,8 +17,10 @@ import pytest
 
 from hivelane import config as cfg
 from hivelane import daemon as daemon_module
+from hivelane import room_connection
 from hivelane import repos
-from hivelane.daemon import MAX_FRAME_BYTES, MAX_TEXT_BYTES, SEND_SPACING, Daemon, RoomConnection
+from hivelane.daemon import Daemon
+from hivelane.room_connection import MAX_FRAME_BYTES, MAX_TEXT_BYTES, SEND_SPACING, RoomConnection
 from hivelane.edit_content import MAX_DIFF_BYTES, truncate_utf8
 from hivelane.events import NormalizedEvent
 from hivelane.protocol import ActivityMessage, EditCheckRequest, FileChange, PlanConflicts
@@ -160,7 +162,7 @@ def test_a_lone_surrogate_prompt_does_not_poison_later_sends(tmp_path: Path) -> 
 
 def test_the_old_content_cache_skips_huge_files() -> None:
     conn = _conn()
-    conn._remember_old("s", "big.bin", "x" * (daemon_module.symbols.MAX_SOURCE_BYTES + 1))
+    conn._remember_old("s", "big.bin", "x" * (room_connection.symbols.MAX_SOURCE_BYTES + 1))
     conn._remember_old("s", "a.py", "abc")
     assert list(conn._old_content) == [("s", "a.py")] and conn._old_content_chars == 3
 
@@ -174,7 +176,7 @@ def test_poison_frames_are_logged_and_skipped(capsys: pytest.CaptureFixture[str]
     conn._handle_frame(json.dumps({"type": "user_joined", "users": [["x"], 5, "sam"]}))
     conn._handle_frame(json.dumps({"type": "rate_limited", "retry_after": "soon"}))
     conn._learn({"files": 5, "changes": "nope", "symbols": {"a": 1}})  # no key: no-op
-    conn.e2e_key = daemon_module.crypto.derive("k" * 32, "TEAM42") if daemon_module.crypto.available() else None
+    conn.e2e_key = room_connection.crypto.derive("k" * 32, "TEAM42") if room_connection.crypto.available() else None
     if conn.e2e_key is not None:
         conn._learn({"files": 5, "changes": [{"symbols": 3}], "symbols": "x"})
     assert conn._peers == {"sam"} and conn.retry_after == 0.0
@@ -243,7 +245,7 @@ def test_plan_replies_pair_by_request_id_or_fifo() -> None:
 # --- e2e on a shared connection, scoped keys -------------------------------------------------
 
 
-@pytest.mark.skipif(not daemon_module.crypto.available(), reason="needs the e2e extra")
+@pytest.mark.skipif(not room_connection.crypto.available(), reason="needs the e2e extra")
 def test_a_shared_connection_never_carries_an_e2e_repo_in_cleartext(tmp_path: Path) -> None:
     a = make_repo(tmp_path / "a")
     b = make_repo(tmp_path / "b")
@@ -266,7 +268,7 @@ def test_a_shared_connection_never_carries_an_e2e_repo_in_cleartext(tmp_path: Pa
     assert not any("top secret" in raw for raw in wire)
 
 
-@pytest.mark.skipif(not daemon_module.crypto.available(), reason="needs the e2e extra")
+@pytest.mark.skipif(not room_connection.crypto.available(), reason="needs the e2e extra")
 def test_a_second_repo_with_a_different_key_is_refused(tmp_path: Path) -> None:
     a = make_repo(tmp_path / "a")
     b = make_repo(tmp_path / "b")
@@ -412,10 +414,10 @@ def test_cli_constants_match_the_protocol() -> None:
 # --- crypto follow-ups ------------------------------------------------------------------------
 
 
-@pytest.mark.skipif(not daemon_module.crypto.available(), reason="needs the e2e extra")
+@pytest.mark.skipif(not room_connection.crypto.available(), reason="needs the e2e extra")
 def test_an_e2e_room_sends_keyed_repo_tokens_and_maps_them_back() -> None:
-    conn = RoomConnection("TEAM42", "ada", settings=daemon_module.RoomSettings(e2e=True))
-    conn.e2e_key = daemon_module.crypto.derive("k" * 43, "TEAM42")
+    conn = RoomConnection("TEAM42", "ada", settings=room_connection.RoomSettings(e2e=True))
+    conn.e2e_key = room_connection.crypto.derive("k" * 43, "TEAM42")
     conn.repo_id = "feedfacecafebeef"
     conn._send(EditCheckRequest(request_id="r", file_path="a.py", repo_id="feedfacecafebeef"))
     sent = _drain_all(conn)[0]
@@ -436,7 +438,7 @@ def test_key_set_warns_about_a_weak_passphrase(
 ) -> None:
     from hivelane import cli
 
-    if getattr(daemon_module.crypto, "passphrase_problem", None) is None:
+    if getattr(room_connection.crypto, "passphrase_problem", None) is None:
         pytest.skip("crypto has no passphrase_problem")
     monkeypatch.setenv("HIVELANE_HOME", str(tmp_path / "home"))
     assert cli.main(["key", "set", "TEAM42", "acme2024"]) == 0
@@ -468,29 +470,29 @@ def test_a_plan_carries_a_request_id_its_reply_is_matched_by(tmp_path: Path) -> 
 def test_an_unanswered_approval_asks_again_and_stays_waiting() -> None:
     conn = _conn()
     conn._handle_frame(json.dumps({"type": "join_pending", "request_id": "r"}))
-    conn._handle_frame(json.dumps({"type": "room_rejected", "reason": daemon_module.APPROVAL_TIMED_OUT}))
+    conn._handle_frame(json.dumps({"type": "room_rejected", "reason": room_connection.APPROVAL_TIMED_OUT}))
     assert conn.fatal is None
     assert conn.awaiting_approval is not None
-    assert conn.retry_after >= daemon_module.APPROVAL_RETRY_SECONDS
+    assert conn.retry_after >= room_connection.APPROVAL_RETRY_SECONDS
     # A full approval queue is no answer either.
     conn.retry_after = 0.0
     conn._handle_frame(
         json.dumps({"type": "room_rejected", "reason": "too many join requests are waiting for approval; try again later"})
     )
-    assert conn.fatal is None and conn.retry_after >= daemon_module.APPROVAL_RETRY_SECONDS
+    assert conn.fatal is None and conn.retry_after >= room_connection.APPROVAL_RETRY_SECONDS
 
 
 def test_an_approval_nobody_answers_ends_with_a_clear_message() -> None:
     conn = _conn()
-    for _ in range(daemon_module.APPROVAL_ATTEMPTS):
-        conn._handle_frame(json.dumps({"type": "room_rejected", "reason": daemon_module.APPROVAL_TIMED_OUT}))
+    for _ in range(room_connection.APPROVAL_ATTEMPTS):
+        conn._handle_frame(json.dumps({"type": "room_rejected", "reason": room_connection.APPROVAL_TIMED_OUT}))
     assert conn.fatal is not None and "no owner of room TEAM42 answered" in conn.fatal
     assert conn.awaiting_approval is None
 
 
 def test_being_let_in_resets_the_count() -> None:
     conn = _conn()
-    conn._handle_frame(json.dumps({"type": "room_rejected", "reason": daemon_module.APPROVAL_TIMED_OUT}))
+    conn._handle_frame(json.dumps({"type": "room_rejected", "reason": room_connection.APPROVAL_TIMED_OUT}))
     assert conn.unanswered_asks == 1
     conn._socket = object()  # the next ask's join was written
     conn._handle_frame(json.dumps({"type": "user_joined", "user_id": "ada"}))
@@ -500,7 +502,7 @@ def test_being_let_in_resets_the_count() -> None:
 def test_a_declined_join_says_it_was_turned_away() -> None:
     conn = _conn()
     conn._handle_frame(json.dumps({"type": "join_pending", "request_id": "r"}))
-    conn._handle_frame(json.dumps({"type": "room_rejected", "reason": daemon_module.APPROVAL_DECLINED}))
+    conn._handle_frame(json.dumps({"type": "room_rejected", "reason": room_connection.APPROVAL_DECLINED}))
     assert conn.fatal is not None and "turned this join away" in conn.fatal
     assert "Check the room code" not in conn.fatal
     assert conn.awaiting_approval is None

@@ -202,7 +202,7 @@ def test_relative_path_falls_back_to_absolute_outside_cwd() -> None:
 
 
 def test_old_content_cache_is_bounded(tmp_path: Path) -> None:
-    from hivelane.daemon import OLD_CONTENT_CACHE_SIZE
+    from hivelane.room_connection import OLD_CONTENT_CACHE_SIZE
 
     async def scenario() -> int:
         daemon = make_daemon()

@@ -24,7 +24,8 @@ from hivelane import auth
 from hivelane import daemon as daemon_module
 from hivelane import names
 from hivelane import repos
-from hivelane.daemon import Daemon, IgnoreRules
+from hivelane.daemon import Daemon
+from hivelane.ignore import IgnoreRules
 from hivelane.names import default_name, sanitize_name
 from hivelane.events import NormalizedEvent
 

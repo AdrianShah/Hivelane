@@ -13,7 +13,7 @@ from typing import Any, Optional
 import pytest
 from websockets.asyncio.server import ServerConnection
 
-from hivelane import daemon as daemon_module
+from hivelane import room_connection
 from hivelane import gitinfo
 from hivelane.daemon import Daemon
 from hivelane.edit_content import unified_diff
@@ -117,7 +117,7 @@ def test_edit_check_and_activity_carry_symbols_ranges_and_branch(tmp_path: Path)
 def test_plan_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repo = make_git_repo(tmp_path / "repo")
     monkeypatch.setattr(
-        daemon_module, "tracked_files", lambda root, now=None: ["server/room.py", "hivelane/daemon.py", "README.md"]
+        room_connection, "tracked_files", lambda root, now=None: ["server/room.py", "hivelane/daemon.py", "README.md"]
     )
 
     async def scenario() -> None:
@@ -154,7 +154,7 @@ def test_plan_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
 
 def test_late_plan_conflicts_ride_on_the_next_ack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repo = make_git_repo(tmp_path / "repo")
-    monkeypatch.setattr(daemon_module, "tracked_files", lambda root, now=None: ["server/room.py"])
+    monkeypatch.setattr(room_connection, "tracked_files", lambda root, now=None: ["server/room.py"])
 
     async def scenario() -> None:
         async with PlanRelay() as relay:

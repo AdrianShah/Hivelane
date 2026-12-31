@@ -9,7 +9,7 @@ import pytest
 
 from hivelane import crypto
 from hivelane.adapters import base, claude_code
-from hivelane.daemon import RoomConnection
+from hivelane.room_connection import RoomConnection
 from hivelane.edit_content import edit_symbols, write_symbols
 from hivelane.protocol import EditCheckRequest, RoomSettings
 

@@ -285,7 +285,7 @@ def test_long_plans_are_capped() -> None:
 
 def test_plan_step_requests_are_sealed_in_an_e2e_room() -> None:
     from hivelane import crypto
-    from hivelane.daemon import RoomConnection
+    from hivelane.room_connection import RoomConnection
     from hivelane.protocol import RoomSettings, TaskRequest
 
     if not crypto.available():
@@ -370,7 +370,7 @@ def test_plan_tasks_is_a_project_and_personal_setting(tmp_path: Path) -> None:
 
 def test_a_registration_carries_plan_tasks(tmp_path: Path) -> None:
     from hivelane.config import HivelaneConfig
-    from hivelane.daemon import RepoRegistration
+    from hivelane.local_api import RepoRegistration
     from hivelane.service import registration
 
     body = registration(tmp_path, HivelaneConfig(room="ROOM", plan_tasks=False))

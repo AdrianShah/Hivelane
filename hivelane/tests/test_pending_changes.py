@@ -14,9 +14,12 @@ from pathlib import Path
 import pytest
 
 from hivelane import daemon as daemon_module
+from hivelane import room_connection
 from hivelane import gitinfo
 from hivelane import pending as pending_work
-from hivelane.daemon import Daemon, IgnoreRules, RoomConnection
+from hivelane.daemon import Daemon
+from hivelane.ignore import IgnoreRules
+from hivelane.room_connection import RoomConnection
 from hivelane.events import NormalizedEvent
 
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
@@ -234,11 +237,11 @@ def test_report_is_sent_only_when_it_changes() -> None:
 
         assert not conn.report_pending("repo", snap, now=10.0)
         # A refresh after a while, and at once on a new link.
-        assert conn.report_pending("repo", snap, now=10.0 + daemon_module.PENDING_REFRESH_SECONDS)
+        assert conn.report_pending("repo", snap, now=10.0 + room_connection.PENDING_REFRESH_SECONDS)
         conn.connected_since = 2000.0
-        assert conn.report_pending("repo", snap, now=11.0 + daemon_module.PENDING_REFRESH_SECONDS)
+        assert conn.report_pending("repo", snap, now=11.0 + room_connection.PENDING_REFRESH_SECONDS)
         # Everything pushed: an empty report clears the relay's copy.
-        assert conn.report_pending("repo", _snapshot(), now=12.0 + daemon_module.PENDING_REFRESH_SECONDS)
+        assert conn.report_pending("repo", _snapshot(), now=12.0 + room_connection.PENDING_REFRESH_SECONDS)
         assert _sent(conn)[-1]["files"] == []
 
     asyncio.run(scenario())
@@ -280,7 +283,7 @@ def test_e2e_report_hashes_names_and_seals_the_real_ones() -> None:
 
 
 def test_an_oversized_report_slims_down_instead_of_vanishing(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(daemon_module, "MAX_FRAME_BYTES", 6000)
+    monkeypatch.setattr(room_connection, "MAX_FRAME_BYTES", 6000)
 
     async def scenario() -> None:
         conn = _live(RoomConnection("TEAM42", "adrian"))
