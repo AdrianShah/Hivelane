@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from hivelane import cli, daemon, gitinfo
+from hivelane import cli, cli_common, daemon, gitinfo
 from hivelane import config as cfg
 from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
 
@@ -91,6 +91,6 @@ def test_a_repo_with_an_origin_gets_no_checkout_id(machine: Machine, new_repo: P
 
 
 def test_outside_git_it_says_to_init(machine: Machine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:  # noqa: F811
-    monkeypatch.setattr(cli, "find_git_root", lambda start=None: None)
+    monkeypatch.setattr(cli_common, "find_git_root", lambda start=None: None)
     assert cli.main(["up"]) == 2
     assert "git init" in capsys.readouterr().err

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from hivelane import agent_docs, cli, links
+from hivelane import agent_docs, cli, cli_common, links
 from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
 
 # --- agent_docs, the module ------------------------------------------------------
@@ -113,14 +113,14 @@ def test_no_agent_docs_flag_skips_it(machine: Machine) -> None:
 
 @pytest.mark.usefixtures("machine")
 def test_declining_leaves_files_alone(machine: Machine, monkeypatch: pytest.MonkeyPatch) -> None:
-    real = cli.confirm
+    real = cli_common.confirm
 
     def answer(question: str, *, assume_yes: bool, default: bool = True) -> bool:
         if "Hivelane section" in question:
             return False
         return real(question, assume_yes=assume_yes, default=default)
 
-    monkeypatch.setattr(cli, "confirm", answer)
+    monkeypatch.setattr(cli_common, "confirm", answer)
     assert cli.main(["up"]) == 0
     assert not (machine.repo / "AGENTS.md").exists()
 

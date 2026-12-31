@@ -16,7 +16,7 @@ from typing import Any, Callable, Optional
 import httpx
 import pytest
 
-from hivelane import cli, detect
+from hivelane import cli, cli_common, detect
 from hivelane.protocol import PROTOCOL_VERSION
 
 
@@ -270,7 +270,7 @@ def machine(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Machine:
     monkeypatch.setattr(detect, "which", lambda name: m.executables.get(name))
     monkeypatch.setattr(cli, "git_user_name", lambda root: m.git_name)
     monkeypatch.setattr(cli, "os_user_name", lambda: m.os_name)
-    monkeypatch.setattr(cli, "load_service", lambda: service)
+    monkeypatch.setattr(cli_common, "load_service", lambda: service)
     monkeypatch.setattr(
         cli,
         "http_client",

@@ -123,8 +123,8 @@ imports the relay lazily, inside the command, to run one on your machine.
 
 Agents start `hivelane hook <agent>` as a fresh process before and after every
 edit, so every import on that path is paid around every file write. The path
-is `hivelane/cli.py` (module level only), `hivelane/hook_fast.py`,
-`hivelane/hook_json.py`, `hivelane/adapters/__init__.py`,
+is `hivelane/cli.py` and `hivelane/cli_common.py` (module level only),
+`hivelane/hook_fast.py`, `hivelane/hook_json.py`, `hivelane/adapters/__init__.py`,
 `hivelane/adapters/base.py` (its top half) and the one adapter being run.
 
 - No third-party imports there: no pydantic, fastapi, websockets, httpx.

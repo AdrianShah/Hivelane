@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from hivelane import cli
+from hivelane import cli, cli_common
 
 
 def repo(root: Path, **extra: object) -> dict[str, object]:
@@ -54,7 +54,7 @@ def test_status_line_command_prints_and_exits_zero_without_a_daemon(
         def status(port: int, timeout: float) -> None:
             return None
 
-    monkeypatch.setattr(cli, "load_service", lambda: NoDaemon)
+    monkeypatch.setattr(cli_common, "load_service", lambda: NoDaemon)
     assert cli.main(["status", "--line", "--plain"]) == 0
     assert capsys.readouterr().out.strip() == "⬡ ○ hivelane off"
     assert cli.main(["status", "--prompt-snippet"]) == 0

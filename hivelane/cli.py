@@ -15,7 +15,21 @@ from __future__ import annotations
 import os
 import sys
 
-from hivelane import hook_fast
+from hivelane import cli_common, hook_fast
+from hivelane.cli_common import (
+    CommandFailed,
+    ConfigError,
+    display_path,
+    mark,
+    project_root,
+    resolve_port,
+    resolve_root,
+    say,
+    service_errors,
+)
+
+# Still looked up on this module by hivelane.mcp_server.
+from hivelane.cli_common import find_git_root as find_git_root
 from hivelane.hook_fast import DEFAULT_PORT
 
 # Dashboard links live in links.py, so the desktop bee can build them without
@@ -35,7 +49,6 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     import argparse
     from pathlib import Path
-    from types import ModuleType
     from typing import Any, Optional, Sequence
 
     from hivelane.config import HivelaneConfig
@@ -73,148 +86,7 @@ NAME_BLOCKLIST = (
 )
 
 
-class ConfigError(Exception):
-    """Bad local configuration: report it, never guess around it."""
-
-
-class CommandFailed(Exception):
-    """A command ran but could not do its job (exit 1, not a usage error)."""
-
-
-# --- console output ----------------------------------------------------------
-
-MARKS = {"ok": "✔", "fail": "✖", "skip": "-", "info": "•", "warn": "!"}
-ASCII_MARKS = {"ok": "[ok]", "fail": "[x]", "skip": "[-]", "info": "*", "warn": "[!]"}
-# Applied only when the console cannot encode the original.
-ASCII_FALLBACKS = {
-    "\u2014": "-",
-    "–": "-",
-    "…": "...",
-    "→": "->",
-    "✔": "[ok]",
-    "✖": "[x]",
-    "•": "*",
-}
-
-
-def _stream(err: bool) -> Any:
-    return sys.stderr if err else sys.stdout
-
-
-def can_encode(text: str, stream: Any = None) -> bool:
-    encoding = getattr(stream if stream is not None else sys.stdout, "encoding", None) or "ascii"
-    try:
-        text.encode(encoding)
-    except (UnicodeError, LookupError):
-        return False
-    return True
-
-
-def mark(kind: str, *, err: bool = False) -> str:
-    glyph = MARKS[kind]
-    return glyph if can_encode(glyph, _stream(err)) else ASCII_MARKS[kind]
-
-
-def say(text: str = "", *, err: bool = False) -> None:
-    """print() that never dies on a console that cannot encode the text
-    (cp1252 Windows consoles, pipes with an ASCII locale)."""
-    stream = _stream(err)
-    if stream is None:
-        return
-    try:
-        print(text, file=stream)
-        return
-    except UnicodeEncodeError:
-        pass
-    encoding = getattr(stream, "encoding", None) or "ascii"
-    for char, ascii_text in ASCII_FALLBACKS.items():
-        text = text.replace(char, ascii_text)
-    try:
-        print(text.encode(encoding, "replace").decode(encoding, "replace"), file=stream)
-    except (UnicodeError, LookupError):
-        print(text.encode("ascii", "replace").decode("ascii"), file=stream)
-
-
-def confirm(question: str, *, assume_yes: bool, default: bool = True) -> bool:
-    """Ask on a terminal; anywhere else (CI, pipes) take the default."""
-    if assume_yes:
-        return True
-    stdin = sys.stdin
-    if stdin is None or not stdin.isatty():
-        return default
-    suffix = " [Y/n] " if default else " [y/N] "
-    try:
-        answer = input(question + suffix).strip().lower()
-    except EOFError:
-        return default
-    if not answer:
-        return default
-    return answer in ("y", "yes")
-
-
 # --- small resolvers ---------------------------------------------------------
-
-
-def resolve_port(explicit: Optional[int] = None) -> int:
-    if explicit is not None:
-        port = explicit
-    else:
-        raw = os.environ.get("HIVELANE_PORT")
-        if not raw:
-            return DEFAULT_PORT
-        try:
-            port = int(raw)
-        except ValueError:
-            raise ConfigError(f"HIVELANE_PORT is not a number: {raw!r}") from None
-    if not 1 <= port <= 65535:
-        raise ConfigError(f"port out of range: {port}")
-    return port
-
-
-def resolve_root(raw: Optional[str]) -> Optional[str]:
-    """Check --root up front: a typo would otherwise key every path against a
-    directory that does not exist, and no overlap would ever be detected."""
-    if raw is None:
-        return None
-    if not raw.strip():
-        raise ConfigError("--root is empty")
-    expanded = os.path.expanduser(raw)
-    if not os.path.exists(expanded):
-        raise ConfigError(f"--root {raw!r} does not exist")
-    if not os.path.isdir(expanded):
-        raise ConfigError(f"--root {raw!r} is not a directory")
-    return raw
-
-
-def find_git_root(start: Optional[Path] = None) -> Optional[Path]:
-    """Nearest ancestor holding `.git` (a file in worktrees, so test existence)."""
-    from pathlib import Path
-
-    try:
-        current = Path(start).resolve() if start is not None else Path.cwd().resolve()
-    except OSError:
-        return None
-    for candidate in (current, *current.parents):
-        if (candidate / ".git").exists():
-            return candidate
-    return None
-
-
-def project_root(raw: Optional[str]) -> Path:
-    """`--root`, else the git repo around the cwd. Outside git there is no
-    root every teammate agrees on, so refuse rather than guess."""
-    from pathlib import Path
-
-    if raw is not None:
-        return Path(os.path.expanduser(str(resolve_root(raw)))).resolve()
-    root = find_git_root()
-    if root is None:
-        raise ConfigError(
-            "not inside a git repository. Run this from your project's checkout "
-            "(`git init` first for a brand-new project), or pass --root PATH to use a plain directory (then every teammate "
-            "must point --root at the same project)."
-        )
-    return root
 
 
 def normalize_room(raw: str) -> str:
@@ -298,14 +170,6 @@ def same_path(a: Any, b: Any) -> bool:
     return norm(a) == norm(b)
 
 
-def display_path(path: Path, root: Path) -> str:
-    try:
-        relative = os.path.relpath(path, root)
-    except ValueError:  # different drives on Windows
-        return str(path)
-    return str(path) if relative.startswith("..") else relative
-
-
 # --- display names -------------------------------------------------------------
 
 
@@ -384,32 +248,7 @@ def resolve_name(explicit: Optional[str], configured: Optional[str], root: Path)
     )
 
 
-# --- seams: the background service and the relay's HTTP API --------------------
-
-
-def load_service() -> ModuleType:
-    import importlib
-
-    return importlib.import_module("hivelane.service")
-
-
-class service_errors:
-    """`with service_errors(svc, "doing X"):` turns svc.ServiceError into a
-    CommandFailed with context, so every command reports it the same way."""
-
-    def __init__(self, svc: Any, doing: str) -> None:
-        self.svc = svc
-        self.doing = doing
-
-    def __enter__(self) -> service_errors:
-        return self
-
-    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
-        # Typed None, not bool: this never swallows an exception, and saying
-        # so lets mypy see that code after a `with service_errors(...)` runs.
-        error_type = getattr(self.svc, "ServiceError", None)
-        if exc is not None and error_type is not None and isinstance(exc, error_type):
-            raise CommandFailed(f"{self.doing}: {exc}") from exc
+# --- the relay's HTTP API ------------------------------------------------------
 
 
 def http_client(timeout: float = HTTP_TIMEOUT) -> Any:
@@ -877,7 +716,7 @@ def hook_scope(global_scope: bool) -> tuple[str, Optional[Path]]:
 
     if global_scope:
         return "user", None
-    return "project", find_git_root() or Path.cwd()
+    return "project", cli_common.find_git_root() or Path.cwd()
 
 
 def settings_path(global_scope: bool, agent: str = "claude-code") -> Path:
@@ -998,7 +837,7 @@ def setup_hooks(root: Path, *, skip: bool, assume_yes: bool) -> None:
         primary = detect.get_agent(detect.PRIMARY_AGENT)
         if skip:
             targets.append((primary, "not detected"))  # reported as skipped below
-        elif confirm(
+        elif cli_common.confirm(
             f"{primary.label} was not found on this machine. Install its hooks anyway?",
             assume_yes=assume_yes,
         ):
@@ -1073,7 +912,7 @@ def cover_worktrees(root: Path, *, assume_yes: bool) -> bool:
         return False
     if gitinfo.is_tracked(root, rel) is not False:
         return False  # committed (every worktree has it) or not a git repo
-    if not confirm(
+    if not cli_common.confirm(
         f"{rel} is not committed, so agents in other git worktrees of this repo will not have "
         f"Hivelane's hooks. Add them to your user-level {primary.label} settings too?",
         assume_yes=assume_yes,
@@ -1116,7 +955,7 @@ def setup_agent_docs(root: Path, *, skip: bool, assume_yes: bool) -> None:
         say(f"  {mark('ok')} agent instructions: Hivelane section already in {names}")
         return
     names = ", ".join(display_path(p, root) for p in todo)
-    if not confirm(
+    if not cli_common.confirm(
         f"Add a short Hivelane section to {names}, so any teammate's coding agent can connect this repo itself?",
         assume_yes=assume_yes,
     ):
@@ -1175,7 +1014,7 @@ def offer_status_line(root: Path, *, choice: Optional[bool]) -> None:
     if current:
         say(f"  {mark('info')} Claude Code status line: yours is kept; `hivelane status --line` prints Hivelane's")
         return
-    if choice is None and not confirm(
+    if choice is None and not cli_common.confirm(
         "Show the room, agents and held edits in Claude Code's status line?", assume_yes=False, default=False
     ):
         say(f"  {mark('info')} Claude Code status line: not changed (hivelane up --status-line adds it)")
@@ -1329,7 +1168,7 @@ def cmd_up(args: argparse.Namespace) -> int:
     insecure = bool(getattr(args, "insecure", False)) or config.insecure
     check_transport(config.relay, insecure)
     name, name_source = resolve_name(args.name, config.name, root)
-    svc = load_service()
+    svc = cli_common.load_service()
 
     say(f"hivelane: setting up {root}")
 
@@ -1384,7 +1223,7 @@ def cmd_up(args: argparse.Namespace) -> int:
                 if existing_file
                 else f"this repo is remembered in room {existing}"
             )
-            if not confirm(f"{source_desc}. Switch this repo to {room}?", assume_yes=args.yes):
+            if not cli_common.confirm(f"{source_desc}. Switch this repo to {room}?", assume_yes=args.yes):
                 raise CommandFailed(f"kept room {existing}; nothing else changed")
         say(f"  {mark('ok')} joining room {room}" + (f" (was {existing})" if existing and existing != room else ""))
         # A pasted invite link: its secrets go to the personal config only,
@@ -1417,7 +1256,7 @@ def cmd_up(args: argparse.Namespace) -> int:
             # a team room: joining it streams this repo's activity to whoever
             # owns it. Only a person at a terminal may say yes; --yes, agents
             # and scripts never auto-join it.
-            if not confirm(
+            if not cli_common.confirm(
                 f"The relay has room {looked_up} registered for this repo's remote. Anyone on "
                 "the relay can register a repo, and its owner sees your prompts and diffs. "
                 "Join it only if a teammate told you this code. Ask its owner to let you in?",
@@ -1682,11 +1521,11 @@ def cmd_join(args: argparse.Namespace) -> int:
     insecure = bool(getattr(args, "insecure", False)) or config.insecure
     check_transport(config.relay, insecure)
     name, name_source = resolve_name(args.name, config.name, root)
-    svc = load_service()
+    svc = cli_common.load_service()
 
     on_file = project_file_values(root)
     existing_file = cfg.canonical_room(config.room) if config.room else None
-    if existing_file and existing_file != room and not confirm(
+    if existing_file and existing_file != room and not cli_common.confirm(
         f"{cfg.PROJECT_FILE} says room {existing_file}. Join {room} instead?",
         assume_yes=args.yes,
     ):
@@ -1901,7 +1740,7 @@ def run_foreground(
 
 def cmd_down(args: argparse.Namespace) -> int:
     port = resolve_port(args.port)
-    svc = load_service()
+    svc = cli_common.load_service()
     was_running = svc.is_running(port)
     # Called even when nothing answers: stop() also clears a hung daemon that
     # still holds the port.
@@ -1924,7 +1763,7 @@ def cmd_leave(args: argparse.Namespace) -> int:
 
     root = project_root(args.root)
     port = resolve_port(args.port)
-    svc = load_service()
+    svc = cli_common.load_service()
     if svc.is_running(port):
         with service_errors(svc, "could not disconnect this repo"):
             removed = svc.disconnect_repo(port, root)
@@ -1994,7 +1833,7 @@ def cmd_open(args: argparse.Namespace) -> int:
 
 def cmd_serve(args: argparse.Namespace) -> int:
     port = resolve_port(args.port)
-    svc = load_service()
+    svc = cli_common.load_service()
     try:
         with service_errors(svc, "the daemon failed"):
             return int(svc.serve(port) or 0)
@@ -2005,7 +1844,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 def cmd_service_install(args: argparse.Namespace) -> int:
     port = resolve_port(args.port)
-    svc = load_service()
+    svc = cli_common.load_service()
     with service_errors(svc, "could not install autostart"):
         message = svc.install_autostart(port)
     say(f"hivelane: {message}")
@@ -2013,7 +1852,7 @@ def cmd_service_install(args: argparse.Namespace) -> int:
 
 
 def cmd_service_uninstall(args: argparse.Namespace) -> int:
-    svc = load_service()
+    svc = cli_common.load_service()
     with service_errors(svc, "could not remove autostart"):
         message = svc.uninstall_autostart()
     say(f"hivelane: {message}")
@@ -2240,7 +2079,7 @@ def cmd_status(args: argparse.Namespace) -> int:
         say(PROMPT_SNIPPET)
         return 0
     port = resolve_port(args.port)
-    svc = load_service()
+    svc = cli_common.load_service()
     if getattr(args, "line", False):
         # Runs on every prompt or status refresh: never fails, never slow.
         try:
@@ -2451,7 +2290,7 @@ def run_doctor_checks(root_arg: Optional[str], port: int) -> list[Check]:
 
     checks.append(_token_check())
 
-    svc = load_service()
+    svc = cli_common.load_service()
     auth_error = getattr(svc, "DaemonAuthError", None)
     try:
         status = svc.status(port)
@@ -2926,33 +2765,17 @@ def cmd_key(args: argparse.Namespace) -> int:
     return 0
 
 
-def _daemon_call(port: int, path: str, body: dict[str, Any], timeout: Optional[float] = None) -> dict[str, Any]:
-    import urllib.error
-
-    svc = load_service()
-    if not svc.is_running(port):
-        raise CommandFailed(f"no daemon running on port {port}; run `hivelane up` first")
-    with service_errors(svc, "the daemon refused"):
-        try:
-            reply = svc._request(port, "POST", path, body, timeout=timeout or svc.REGISTER_TIMEOUT)
-        except urllib.error.HTTPError as exc:
-            raise CommandFailed(svc._error_detail(exc)) from None
-        except OSError as exc:
-            raise CommandFailed(f"could not reach the daemon on port {port} ({exc})") from None
-    return reply if isinstance(reply, dict) else {}
-
-
 def cmd_room(args: argparse.Namespace) -> int:
     port = resolve_port(args.port)
     action = args.room_command
     if action in ("approve", "deny"):
-        reply = _daemon_call(port, "/rooms/decide", {"request_id": args.request_id, "approve": action == "approve"})
+        reply = cli_common.daemon_call(port, "/rooms/decide", {"request_id": args.request_id, "approve": action == "approve"})
         verb = "approved" if action == "approve" else "denied"
         say(f"hivelane: {verb} join request {args.request_id} in room {reply.get('room', '?')}")
         return 0
     root = project_root(args.root)
     on = args.state == "on"
-    reply = _daemon_call(port, "/rooms/policy", {"root": str(root), "require_approval": on})
+    reply = cli_common.daemon_call(port, "/rooms/policy", {"root": str(root), "require_approval": on})
     if on:
         say(f"hivelane: room {reply.get('room', '?')} now holds newcomers until you approve them (`hivelane status` lists them)")
     else:
@@ -2967,7 +2790,7 @@ def cmd_task(args: argparse.Namespace) -> int:
     port = resolve_port(args.port)
     return tasks_cli.cmd_task(
         args,
-        call=lambda body: _daemon_call(port, "/tasks", body, timeout=tasks_cli.REQUEST_TIMEOUT),
+        call=lambda body: cli_common.daemon_call(port, "/tasks", body, timeout=tasks_cli.REQUEST_TIMEOUT),
         say=say,
     )
 
@@ -2979,9 +2802,9 @@ def cmd_kickoff(args: argparse.Namespace) -> int:
     port = resolve_port(args.port)
     return kickoff_cli.cmd_kickoff(
         args,
-        post=lambda path, body: _daemon_call(port, path, body, timeout=kickoff_cli.REQUEST_TIMEOUT),
+        post=lambda path, body: cli_common.daemon_call(port, path, body, timeout=kickoff_cli.REQUEST_TIMEOUT),
         say=say,
-        confirm=lambda question: confirm(question, assume_yes=False, default=False),
+        confirm=lambda question: cli_common.confirm(question, assume_yes=False, default=False),
     )
 
 
@@ -2993,7 +2816,7 @@ def cmd_order(args: argparse.Namespace) -> int:
     port = resolve_port(args.port)
     return order_cli.cmd_order(
         args,
-        call=lambda body: _daemon_call(port, "/order", body, timeout=order_cli.REQUEST_TIMEOUT),
+        call=lambda body: cli_common.daemon_call(port, "/order", body, timeout=order_cli.REQUEST_TIMEOUT),
         say=say,
     )
 
@@ -3006,7 +2829,7 @@ def cmd_landing(args: argparse.Namespace) -> int:
     port = resolve_port(args.port)
     return landing_cli.cmd_landing(
         args,
-        call=lambda body: _daemon_call(port, "/landing", body, timeout=landing_cli.REQUEST_TIMEOUT),
+        call=lambda body: cli_common.daemon_call(port, "/landing", body, timeout=landing_cli.REQUEST_TIMEOUT),
         say=say,
     )
 
@@ -3018,7 +2841,7 @@ def cmd_github(args: argparse.Namespace) -> int:
     port = resolve_port(args.port)
     return github_cli.cmd_github(
         args,
-        call=lambda body: _daemon_call(port, "/github", body, timeout=github_cli.REQUEST_TIMEOUT),
+        call=lambda body: cli_common.daemon_call(port, "/github", body, timeout=github_cli.REQUEST_TIMEOUT),
         say=say,
     )
 
@@ -3030,7 +2853,7 @@ def cmd_explore(args: argparse.Namespace) -> int:
     port = resolve_port(args.port)
     return explore_cli.cmd_explore(
         args,
-        call=lambda body: _daemon_call(port, "/exploration", body, timeout=explore_cli.REQUEST_TIMEOUT),
+        call=lambda body: cli_common.daemon_call(port, "/exploration", body, timeout=explore_cli.REQUEST_TIMEOUT),
         say=say,
     )
 
@@ -3042,9 +2865,9 @@ def cmd_negotiate(args: argparse.Namespace) -> int:
     port = resolve_port(args.port)
     return negotiate_cli.cmd_negotiate(
         args,
-        call=lambda body: _daemon_call(port, "/negotiate", body, timeout=negotiate_cli.REQUEST_TIMEOUT),
+        call=lambda body: cli_common.daemon_call(port, "/negotiate", body, timeout=negotiate_cli.REQUEST_TIMEOUT),
         say=say,
-        decide=lambda body: _daemon_call(port, "/approvals", body, timeout=negotiate_cli.REQUEST_TIMEOUT),
+        decide=lambda body: cli_common.daemon_call(port, "/approvals", body, timeout=negotiate_cli.REQUEST_TIMEOUT),
     )
 
 
@@ -3055,7 +2878,7 @@ def cmd_autopilot(args: argparse.Namespace) -> int:
     port = resolve_port(args.port)
     return autopilot_cli.cmd_autopilot(
         args,
-        call=lambda path, body: _daemon_call(port, path, body, timeout=autopilot_cli.REQUEST_TIMEOUT),
+        call=lambda path, body: cli_common.daemon_call(port, path, body, timeout=autopilot_cli.REQUEST_TIMEOUT),
         say=say,
     )
 
@@ -3070,7 +2893,7 @@ def cmd_wait(args: argparse.Namespace) -> int:
 
     port = resolve_port(args.port)
     timeout = max(0.0, float(args.timeout))
-    svc = load_service()
+    svc = cli_common.load_service()
     if not svc.is_running(port):
         say(f"hivelane: no daemon on port {port}, so edits are not being checked; go ahead")
         return 0

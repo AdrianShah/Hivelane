@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from hivelane import __version__, cli
+from hivelane import __version__, cli, cli_common
 from hivelane.adapters import claude_code
 from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
 
@@ -168,7 +168,7 @@ def test_doctor_with_nothing_set_up(
     plain = tmp_path / "plain"
     plain.mkdir()
     monkeypatch.chdir(plain)
-    monkeypatch.setattr(cli, "find_git_root", lambda start=None: None)
+    monkeypatch.setattr(cli_common, "find_git_root", lambda start=None: None)
     machine.relay.error = lambda request: httpx.ConnectError("refused", request=request)
 
     assert cli.main(["doctor"]) == 1

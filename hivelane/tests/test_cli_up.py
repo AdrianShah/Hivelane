@@ -10,7 +10,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from hivelane import cli
+from hivelane import cli, cli_common
 from hivelane.config import DEFAULT_RELAY
 from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
 
@@ -145,7 +145,7 @@ def test_room_flag_switch_can_be_declined(
     machine: Machine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     machine.project_file().write_text('room = "OLD123"\n', encoding="utf-8")
-    monkeypatch.setattr(cli, "confirm", lambda question, **kw: "Switch" not in question)
+    monkeypatch.setattr(cli_common, "confirm", lambda question, **kw: "Switch" not in question)
 
     assert cli.main(["up", "--room", "NEW456"]) == 1
 
@@ -324,7 +324,7 @@ def test_outside_git_is_a_helpful_error(
     plain = tmp_path / "plain"
     plain.mkdir()
     monkeypatch.chdir(plain)
-    monkeypatch.setattr(cli, "find_git_root", lambda start=None: None)
+    monkeypatch.setattr(cli_common, "find_git_root", lambda start=None: None)
 
     assert cli.main(["up"]) == 2
 
@@ -461,7 +461,7 @@ def test_claude_code_is_hooked_even_when_not_detected(
 def test_declining_the_undetected_primary_adapter(
     machine: Machine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(cli, "confirm", lambda question, **kw: False)
+    monkeypatch.setattr(cli_common, "confirm", lambda question, **kw: False)
     assert cli.main(["up"]) == 0
     assert not machine.settings().exists()
     assert "Claude Code: hooks not installed" in capsys.readouterr().out
@@ -472,9 +472,9 @@ def test_confirm_never_prompts_without_a_tty(monkeypatch: pytest.MonkeyPatch) ->
         raise AssertionError("prompted")
 
     monkeypatch.setattr("builtins.input", explode)
-    assert cli.confirm("ok?", assume_yes=False) is True
-    assert cli.confirm("ok?", assume_yes=False, default=False) is False
-    assert cli.confirm("ok?", assume_yes=True, default=False) is True
+    assert cli_common.confirm("ok?", assume_yes=False) is True
+    assert cli_common.confirm("ok?", assume_yes=False, default=False) is False
+    assert cli_common.confirm("ok?", assume_yes=True, default=False) is True
 
 
 # --- foreground --------------------------------------------------------------------------
@@ -737,7 +737,7 @@ def test_teammate_finds_bound_room_by_repo_and_requests_approval(
     lookup_key = gitinfo.repo_lookup_key(repo_id)
     machine.relay.repo_bindings[lookup_key] = "APQEJN5W"
     monkeypatch.setattr(gitinfo, "compute_repo_id", lambda root: repo_id)
-    monkeypatch.setattr(cli, "confirm", lambda question, **kw: "APQEJN5W" in question)
+    monkeypatch.setattr(cli_common, "confirm", lambda question, **kw: "APQEJN5W" in question)
 
     assert cli.main(["up"]) == 0
 

@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from hivelane import cli
+from hivelane import cli, cli_common
 
 
 @pytest.fixture
@@ -30,7 +30,7 @@ def daemon(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         state["bodies"].append(body)
         return state["reply"]
 
-    monkeypatch.setattr(cli, "_daemon_call", fake_call)
+    monkeypatch.setattr(cli_common, "daemon_call", fake_call)
     return state
 
 
