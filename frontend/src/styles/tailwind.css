@@ -1,0 +1,84 @@
+/* Tailwind's setup: the forms plugin, `dark:`, the theme it builds utilities
+   from (colours read tokens.css), and what its preflight must not change. */
+
+@plugin '@tailwindcss/forms';
+
+/* `dark:` follows <html class="dark">, which theme.ts keeps in step with data-theme. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Theme colours read the --c-* channels below, so bg-primary/10 and the other
+   opacity modifiers keep working in both themes. `inline` makes each utility
+   use the token itself, so a subtree can re-theme. */
+@theme inline {
+  --color-background: rgb(var(--c-background));
+  --color-surface: rgb(var(--c-surface));
+  --color-surface-card: rgb(var(--c-surface-card));
+  --color-surface-raised: rgb(var(--c-surface-raised));
+  --color-surface-deep: rgb(var(--c-surface-deep));
+  --color-primary: rgb(var(--c-primary));
+  --color-lavender: rgb(var(--c-lavender));
+  --color-lavender-bright: rgb(var(--c-lavender-bright));
+  --color-indigo: rgb(var(--c-indigo));
+  --color-emerald: rgb(var(--c-emerald));
+  --color-amber: rgb(var(--c-amber));
+  --color-error: rgb(var(--c-error));
+  --color-error-deep: rgb(var(--c-error-deep));
+  --color-on-surface: rgb(var(--c-on-surface));
+  --color-on-muted: rgb(var(--c-on-muted));
+  --color-on-dim: rgb(var(--c-on-dim));
+  --color-on-accent: rgb(var(--c-on-accent));
+  --color-outline: rgb(var(--c-outline));
+  --color-outline-soft: rgb(var(--c-outline-soft));
+  --color-ink: rgb(var(--c-ink));
+  --color-shade: rgb(var(--c-shade));
+  --color-scrim: rgb(var(--c-scrim));
+
+  --shadow-live: var(--elev-live);
+  --shadow-card: var(--elev-card);
+  --shadow-card-hover: var(--elev-card-hover);
+  --shadow-conflict: var(--elev-conflict);
+  --shadow-fab: var(--fab-shadow);
+}
+
+@theme {
+  --font-sans: 'Geist', system-ui, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, monospace;
+
+  --animate-fade-up: fade-up 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-pulse-dot: pulse-dot 2s ease-in-out infinite;
+
+  @keyframes fade-up {
+    0% {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  @keyframes pulse-dot {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.45;
+    }
+  }
+}
+
+/* Tailwind v4 preflight differs from v3 in two ways this code relied on. */
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: rgb(var(--c-outline));
+  }
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+}

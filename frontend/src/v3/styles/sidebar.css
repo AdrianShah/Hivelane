@@ -1,0 +1,90 @@
+/* Sidebar (components/Sidebar.tsx). */
+
+@layer components {
+
+.v3-sidebar {
+  width: 224px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 10px 0 12px;
+  overflow-y: auto;
+}
+
+.v3-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 450;
+  color: var(--v3-ink-2);
+  text-align: left;
+  transition:
+    background-color var(--v3-dur-fast) var(--v3-ease),
+    color var(--v3-dur-fast) var(--v3-ease),
+    box-shadow var(--v3-dur-fast) var(--v3-ease);
+}
+
+.v3-nav-item:hover {
+  color: var(--v3-ink);
+  background: var(--v3-hover);
+}
+
+.v3-nav-item[aria-current='page'] {
+  color: var(--v3-ink);
+  background: var(--v3-sheet);
+  box-shadow: var(--v3-shadow-pill);
+}
+
+.v3-nav-badge {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: 'Geist Mono', ui-monospace, monospace;
+  font-size: 11px;
+  color: var(--v3-ink-2);
+}
+
+.v3-nav-sep {
+  height: 1px;
+  margin: 10px 10px;
+  background: var(--v3-hairline-strong);
+}
+
+.v3-side-foot {
+  margin: auto 0 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--v3-sheet);
+  box-shadow: var(--v3-shadow-pill);
+  font-size: 12px;
+  display: grid;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.v3-side-foot__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--v3-ink-2);
+}
+
+.v3-side-foot__row strong {
+  color: var(--v3-ink);
+  font-weight: 500;
+}
+
+.v3-side-foot__row .v3-mono {
+  margin-left: auto;
+  color: var(--v3-ink-3);
+  font-size: 11px;
+}
+
+} /* @layer components */

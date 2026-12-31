@@ -1,0 +1,50 @@
+/* Toasts (Toasts in Overlays.tsx). */
+
+@layer components {
+
+.v3-toasts {
+  position: fixed;
+  z-index: 120;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  pointer-events: none;
+}
+
+.v3-toast {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 0 8px 0 14px;
+  border-radius: 12px;
+  background: var(--v3-notch-bg);
+  color: var(--v3-notch-fg);
+  font-size: 13px;
+  box-shadow: 0 12px 32px -10px rgba(0, 0, 0, 0.4);
+  animation: v3-toast-in var(--v3-dur) var(--v3-ease) both;
+}
+
+.v3-toast .v3-icon-btn {
+  width: 26px;
+  height: 26px;
+  color: inherit;
+  opacity: 0.6;
+}
+
+@keyframes v3-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+} /* @layer components */

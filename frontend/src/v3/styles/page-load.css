@@ -1,0 +1,35 @@
+/* Page load: content blurs up once. */
+
+@layer components {
+
+.v3-enter > * {
+  animation: v3-blur-up var(--v3-dur-slow) var(--v3-ease) both;
+}
+
+.v3-enter > *:nth-child(2) {
+  animation-delay: 50ms;
+}
+.v3-enter > *:nth-child(3) {
+  animation-delay: 100ms;
+}
+.v3-enter > *:nth-child(4) {
+  animation-delay: 150ms;
+}
+.v3-enter > *:nth-child(n + 5) {
+  animation-delay: 200ms;
+}
+
+@keyframes v3-blur-up {
+  from {
+    opacity: 0;
+    filter: blur(6px);
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    filter: none;
+    transform: none;
+  }
+}
+
+} /* @layer components */

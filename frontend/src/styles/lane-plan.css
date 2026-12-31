@@ -1,0 +1,53 @@
+/* An agent's plan and branch inside its lane (Lane.tsx). */
+
+@layer components {
+
+.plan-panel {
+  border: 1px dashed var(--plan-border);
+  background: var(--plan-bg);
+}
+
+.plan-marker {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  border: 1.5px solid var(--plan-mark);
+  background: transparent;
+}
+
+.plan-marker.is-edited {
+  background: var(--plan-mark);
+}
+
+.plan-check {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1.5px solid var(--plan-mark);
+  color: rgb(var(--c-surface-card));
+  font-size: 11px;
+}
+
+.plan-check.is-edited {
+  background: var(--plan-mark);
+}
+
+.branch-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  max-width: 40%;
+  padding: 0.2rem 0.45rem;
+  border-radius: 0.375rem;
+  font-family: ui-monospace, monospace;
+  font-size: 10px;
+  color: var(--branch-fg);
+  border: 1px solid var(--branch-border);
+  background: var(--branch-bg);
+}
+
+} /* @layer components */

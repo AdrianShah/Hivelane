@@ -1,5 +1,5 @@
 /* Public pages: landing, /start, about, updates, legal. Colours come from the
-   theme tokens in index.css, so these pages follow light/dark with the app. */
+   theme tokens in styles/tokens.css, so these pages follow light/dark with the app. */
 
 .site {
   min-height: 100vh;

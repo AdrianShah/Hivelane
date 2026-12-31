@@ -1,0 +1,36 @@
+/* Theme toggle (ThemeToggle.tsx). */
+
+@layer components {
+
+.theme-toggle {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--panel-border-strong);
+  background: var(--panel-bg);
+}
+
+.theme-toggle button {
+  display: inline-grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.5rem;
+  border-radius: 999px;
+  color: rgb(var(--c-on-dim));
+}
+
+.theme-toggle button:hover {
+  color: rgb(var(--c-on-surface));
+}
+
+.theme-toggle button[aria-checked='true'] {
+  color: rgb(var(--c-on-surface));
+  background: var(--control-bg-hover);
+}
+
+.theme-toggle .v3-icon {
+  width: 16px;
+  height: 16px;
+}
+
+} /* @layer components */
