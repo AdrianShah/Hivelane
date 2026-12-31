@@ -184,6 +184,42 @@ test('owner actions: released holds, a new order and pings reach the lanes and t
   ]);
 });
 
+/** A question from ben to ada, as the relay sends it live and again in every catch-up. */
+const asked = (id: string, updated_at: number, extra: object = {}) =>
+  ({
+    type: 'negotiation_update',
+    thread: {
+      thread_id: id,
+      from_user: 'ben',
+      to_user: 'ada',
+      file_path: `${id}.ts`,
+      state: 'open',
+      updated_at,
+      expires_at: updated_at + 600,
+      ...extra,
+    },
+  }) as never;
+
+test('a reconnect repeats nothing in the activity list and adds what was missed', () => {
+  const before = run([event(asked('a', T0)), event(joined('cy'), { seconds: 30 })]);
+  const texts = ['cy joined', 'ben asked ada about a.ts'];
+  assert.deepEqual(before.activity.map((a) => a.text), texts);
+
+  const replay = [event(asked('a', T0), { live: false, seconds: 60 })];
+  const again = run([{ type: 'catch_up' }, ...replay, { type: 'catch_up' }, ...replay], before);
+  assert.deepEqual(again.activity.map((a) => a.text), texts);
+  assert.equal(new Set(again.activity.map((a) => a.id)).size, again.activity.length);
+
+  const missed = run([event(asked('a', T0 + 40, { state: 'answered' }), { live: false, seconds: 60 })], again);
+  assert.deepEqual(missed.activity.map((a) => a.text), ['ada answered ben about a.ts', ...texts]);
+});
+
+test('old requests from a catch-up do not push newer activity off the list', () => {
+  const recent = run(Array.from({ length: 40 }, (_, i) => event(joined(`u${i}`), { seconds: 100 + i })));
+  const old = Array.from({ length: 5 }, (_, i) => event(asked(`q${i}`, T0 + i), { live: false, seconds: 200 }));
+  assert.deepEqual(run(old, recent).activity, recent.activity);
+});
+
 test('a frame without its payload, or of a kind this build does not know, is ignored', () => {
   const state = createRoomState();
   assert.equal(run([event({ type: 'negotiation_update' } as never)], state), state);

@@ -124,8 +124,16 @@ function capRecord<T>(prev: Record<string, T>, max: number): Record<string, T> {
   return Object.fromEntries(keys.slice(keys.length - max).map((k) => [k, prev[k]]));
 }
 
+/** Newest first. After a reconnect the relay sends its open and recent requests
+ * again: what is listed already is not listed twice, and what was missed goes
+ * where its time puts it, so it cannot push newer entries off the list. */
 function addActivity(prev: ActivityItem[], kind: ActivityItem['kind'], text: string, timestamp: number): ActivityItem[] {
-  return [{ id: `${kind}:${timestamp}:${text}`, kind, text, timestamp }, ...prev].slice(0, MAX_ACTIVITY);
+  const id = `${kind}:${timestamp}:${text}`;
+  if (prev.some((item) => item.id === id)) return prev;
+  const older = prev.findIndex((item) => item.timestamp <= timestamp);
+  const at = older === -1 ? prev.length : older;
+  if (at >= MAX_ACTIVITY) return prev;
+  return [...prev.slice(0, at), { id, kind, text, timestamp }, ...prev.slice(at)].slice(0, MAX_ACTIVITY);
 }
 
 /** `state` after one decoded feed frame. */
