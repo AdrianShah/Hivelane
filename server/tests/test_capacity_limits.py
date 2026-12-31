@@ -248,14 +248,14 @@ def test_a_configured_room_cap_is_enforced(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def test_a_zero_rate_limit_allows_everything() -> None:
-    limiter = limits.FixedWindowLimiter(limit=0, window_seconds=60, max_keys=1)
+    limiter = limits.SlidingWindowLimiter(limit=0, window_seconds=60, max_keys=1)
 
     assert all(limiter.check("1.2.3.4").allowed for _ in range(1000))
     assert limiter.tracked_keys == 0
 
 
 def test_zero_tracked_ips_does_not_evict() -> None:
-    limiter = limits.FixedWindowLimiter(limit=5, window_seconds=60, max_keys=0)
+    limiter = limits.SlidingWindowLimiter(limit=5, window_seconds=60, max_keys=0)
     for index in range(100):
         limiter.check(f"10.0.0.{index}")
 

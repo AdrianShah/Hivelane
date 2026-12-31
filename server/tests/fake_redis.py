@@ -3,10 +3,9 @@
 Implements the slice of redis-py (with decode_responses=True) those two use,
 with Redis's semantics for it: keys expiring at their PX deadline, sorted-set
 score ranges with exclusive "(" bounds, hashes, MULTI/EXEC pipelines applied
-all-or-nothing, and the directory's Lua scripts, replayed here in Python.
-Time comes from `clock` (seconds) so tests can step it.
-
-test_rate_limits.py keeps its own smaller double for the limiter.
+all-or-nothing, and the Lua scripts of the directory and the rate limiter,
+replayed here in Python. Time comes from `clock` (seconds) so tests can step
+it. test_rate_limit_script.py runs the limiter's script on a real Redis.
 """
 
 from __future__ import annotations
@@ -17,8 +16,10 @@ from typing import Any, Optional
 
 try:
     from server.directory import CLAIM_SCRIPT, RELEASE_SCRIPT, RENEW_SCRIPT, TAKE_OVER_SCRIPT
+    from server.limits import HIT_SCRIPT
 except ImportError:  # Render rootDir=server
     from directory import CLAIM_SCRIPT, RELEASE_SCRIPT, RENEW_SCRIPT, TAKE_OVER_SCRIPT
+    from limits import HIT_SCRIPT
 
 
 class RedisDown(ConnectionError):
@@ -152,12 +153,31 @@ class FakeRedis:
             return -1
         return round((self.expires_at[name] - self.clock()) * 1000)
 
+    # --- the rate limiter's script ---
+
+    def _hit(self, key: str, window: int, limit: int) -> list[int]:
+        parts = (self.strings.get(key) or "").split(" ")
+        previous, current = (int(part) for part in parts) if len(parts) == 2 else (0, 0)
+        previous, current = min(previous, limit), min(current, limit)
+        ttl = self._pttl(key)
+        if ttl < 0 or ttl > 2 * window:
+            ttl = 2 * window
+        elapsed = 2 * window - ttl
+        if elapsed >= window:
+            previous, current, elapsed = current, 0, elapsed - window
+        spare = (limit - current) * window
+        allowed = int(current < limit and previous * (window - elapsed) <= spare)
+        self._set(key, f"{previous} {current + allowed}", px=2 * window - elapsed)
+        return [allowed, previous, current, elapsed]
+
     # --- the directory's scripts ---
 
     def _eval(self, script: str, numkeys: int, *keys_and_args: Any) -> Any:
         keys = [str(key) for key in keys_and_args[:numkeys]]
         args = [str(arg) for arg in keys_and_args[numkeys:]]
         key = keys[0]
+        if script == HIT_SCRIPT:
+            return self._hit(key, int(args[0]), int(args[1]))
         owner = self.strings.get(key)
         if script == CLAIM_SCRIPT:
             me, ttl = args

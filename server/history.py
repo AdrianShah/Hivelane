@@ -330,7 +330,7 @@ class RequestThrottle:
 request_throttle = RequestThrottle()
 
 # Per client address, across every socket it opens.
-ip_limiter = limits.FixedWindowLimiter(
+ip_limiter = limits.SlidingWindowLimiter(
     limit=HISTORY_REQUESTS_PER_IP_PER_MINUTE,
     window_seconds=60,
     max_keys=config.RATE_LIMIT_MAX_TRACKED_IPS,
