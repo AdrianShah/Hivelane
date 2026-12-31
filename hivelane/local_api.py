@@ -1,22 +1,27 @@
-"""The daemon's loopback HTTP API: what callers may send, and who may call.
+"""The daemon's loopback HTTP API, for the hooks, the CLI, the MCP server and
+the desktop bee: what callers may send, who may call, and the routes.
 
-The request bodies of the CLI, the hooks and the MCP server, and the guard in
-front of every route (hivelane/auth.py has the token's own rules).
+Only the HTTP side is here. A route hands the body to the Daemon it was built
+for and returns its answer. The token itself is hivelane/auth.py's.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
+import os
 from typing import TYPE_CHECKING, Any, Literal, Optional
 
-from fastapi import HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from hivelane import auth
 from hivelane.config import DEFAULT_SHELL_EDITS
 from hivelane.constants import DEFAULT_SERVER
+from hivelane.events import EventAck, NormalizedEvent
+from hivelane.hook_wait import while_connected
 from hivelane.protocol import AgentKind, RoomSettings
-from hivelane.room_connection import WAIT_SLICE_MAX
+from hivelane.room_connection import WAIT_SLICE_MAX, will_ask_again
 
 if TYPE_CHECKING:
     from hivelane.daemon import Daemon
@@ -238,3 +243,182 @@ async def _plain_reply(send: Any, status: int, detail: str) -> None:
         }
     )
     await send({"type": "http.response.body", "body": body})
+
+
+def build_app(daemon: "Daemon") -> FastAPI:
+    """The daemon's routes, behind LocalGuard. What a call means is decided in
+    the daemon, not here."""
+    app = FastAPI(title="hivelane-daemon", docs_url=None, redoc_url=None)
+    app.add_middleware(LocalGuard, daemon=daemon)
+
+    @app.get("/health")
+    async def health(nonce: Optional[str] = None) -> dict[str, Any]:
+        # Unauthenticated, so it says nothing beyond "a hivelane daemon is
+        # here": enough for `is_running` and for a client to tell a token
+        # problem from a dead port. With a nonce it also proves this is the
+        # install's daemon (auth.daemon_proof), so clients never hand their
+        # token or content to another process on this port.
+        body: dict[str, Any] = {"ok": True, "service": "hivelane-daemon"}
+        if nonce is not None and auth.NONCE_RE.fullmatch(nonce):
+            body["proof"] = auth.daemon_proof(daemon.current_token(), nonce)
+        return body
+
+    @app.get("/status")
+    async def status() -> dict[str, Any]:
+        return daemon.status()
+
+    @app.get("/bee")
+    async def bee() -> dict[str, Any]:
+        # The desktop bee's whole view (hivelane/bee.py): small, so the
+        # badge can poll it every couple of seconds.
+        from hivelane.bee import bee_state
+
+        # The snapshot is taken here, on the loop; building the view may
+        # probe a local relay for its dashboard (hivelane/links.py), so
+        # that runs off the loop and never stalls a hook.
+        return await asyncio.to_thread(bee_state, daemon.status())
+
+    @app.post("/events")
+    async def events(event: NormalizedEvent, request: Request) -> EventAck:
+        if event.kind == "turn_end":
+            ack = await while_connected(request.is_disconnected, daemon.handle_event(event)) or EventAck()
+        else:
+            ack = await daemon.handle_event(event)
+        if not will_ask_again(event, ack):
+            daemon.text_budget.charge(event, ack)
+        return ack
+
+    @app.post("/repos")
+    async def add_repo(body: RepoRegistration, request: Request) -> dict[str, Any]:
+        reject_cross_origin(request)
+        try:
+            binding = await daemon.register(
+                body.root,
+                body.room,
+                relay=body.relay,
+                name=body.name,
+                agent=body.agent,
+                settings=body.settings,
+                ignore=body.ignore,
+                share_diffs=body.share_diffs,
+                plan_tasks=body.plan_tasks,
+                shell_edits=body.shell_edits,
+                exploration=body.exploration,
+                negotiation_context=body.negotiation_context,
+                redact=body.redact,
+                redact_patterns=body.redact_patterns,
+                room_key=body.room_key,
+                owner_token=body.owner_token,
+                via_repo_lookup=body.via_repo_lookup,
+                invite_secret=body.invite_secret,
+                member_token=body.member_token,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+        return daemon.binding_status(binding)
+
+    @app.post("/repos/remove")
+    async def remove_repo(body: RepoRef, request: Request) -> dict[str, Any]:
+        reject_cross_origin(request)
+        return {"removed": await daemon.unregister(body.root)}
+
+    @app.post("/rooms/decide")
+    async def decide(body: JoinAnswer, request: Request) -> dict[str, Any]:
+        reject_cross_origin(request)
+        for conn in daemon._connections():
+            if body.request_id in conn.join_requests:
+                if not conn.decide_join(body.request_id, body.approve):
+                    break
+                return {"sent": True, "room": conn.room, "approve": body.approve}
+        raise HTTPException(
+            status_code=404,
+            detail=f"no pending join request {body.request_id!r} in a room this machine owns "
+            "(see `hivelane status`; requests expire)",
+        )
+
+    @app.post("/rooms/policy")
+    async def policy(body: PolicyChange, request: Request) -> dict[str, Any]:
+        reject_cross_origin(request)
+        binding = await daemon.binding_for(body.root)
+        if binding is None:
+            raise HTTPException(status_code=404, detail=f"{body.root} is not connected to a room")
+        conn = binding.connection
+        if not conn.owner_token:
+            raise HTTPException(
+                status_code=409,
+                detail=f"this machine has no owner token for room {conn.room} "
+                "(only the machine that created the room holds one)",
+            )
+        if not conn.live:
+            raise HTTPException(status_code=409, detail=f"room {conn.room} is not connected right now")
+        conn.set_policy(body.require_approval)
+        return {"sent": True, "room": conn.room, "require_approval": body.require_approval}
+
+    @app.post("/tasks")
+    async def tasks(body: TaskOp, request: Request) -> dict[str, Any]:
+        reject_cross_origin(request)
+        return await daemon.task_op(body)
+
+    @app.post("/brief")
+    async def brief(body: dict[str, Any], request: Request) -> dict[str, Any]:
+        reject_cross_origin(request)
+        return await daemon.briefs.op(body)
+
+    @app.post("/landing")
+    async def landing(body: dict[str, Any], request: Request) -> dict[str, Any]:
+        reject_cross_origin(request)
+        return await daemon.landing.op(body)
+
+    @app.post("/autopilot")
+    async def autopilot(body: dict[str, Any], request: Request) -> dict[str, Any]:
+        reject_cross_origin(request)
+        return await daemon.autopilot.op(body)
+
+    @app.post("/github")
+    async def github(body: dict[str, Any], request: Request) -> dict[str, Any]:
+        reject_cross_origin(request)
+        return await daemon.github.op(body)
+
+    @app.post("/order")
+    async def order(body: OrderQuery, request: Request) -> dict[str, Any]:
+        reject_cross_origin(request)
+        return await daemon.merge_order(body)
+
+    @app.post("/exploration")
+    async def exploration(body: ExplorationOp, request: Request) -> dict[str, Any]:
+        reject_cross_origin(request)
+        return await daemon.exploration_op(body)
+
+    @app.post("/negotiate")
+    async def negotiate(body: NegotiateOp, request: Request) -> dict[str, Any]:
+        reject_cross_origin(request)
+        return await daemon.negotiate_op(body)
+
+    @app.post("/approvals")
+    async def approvals(body: ApprovalOp, request: Request) -> dict[str, Any]:
+        reject_cross_origin(request)
+        return await daemon.approval_op(body)
+
+    @app.post("/wait")
+    async def wait(body: WaitRequest, request: Request) -> dict[str, Any]:
+        reject_cross_origin(request)
+        return await daemon.wait_for_file(body.cwd, body.file_path, body.timeout)
+
+    @app.post("/outcomes/feedback")
+    async def outcome_feedback(body: OutcomeFeedback, request: Request) -> dict[str, Any]:
+        reject_cross_origin(request)
+        return daemon.outcomes.feedback(body.ref, body.useful, body.root or None)
+
+    @app.post("/outcomes/probe")
+    async def outcome_probe(body: RepoRef, request: Request) -> dict[str, Any]:
+        reject_cross_origin(request)
+        return await daemon.outcomes.probe_now(body.root)
+
+    @app.post("/shutdown")
+    async def shutdown(request: Request) -> dict[str, Any]:
+        reject_cross_origin(request)
+        # After this response is on its way, not before.
+        asyncio.get_running_loop().call_soon(daemon.stop)
+        return {"stopping": True, "pid": os.getpid()}
+
+    return app
