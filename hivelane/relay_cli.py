@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Any, Optional
 
 from hivelane.cli_common import CommandFailed, ConfigError, say
-from hivelane.links import DASHBOARD_ENV
 
 RELAY_EXTRA_INSTALL = 'pip install "hivelane[relay]"'
 RELAY_DEFAULT_HOST = "0.0.0.0"
@@ -100,6 +99,8 @@ def find_dashboard_build(explicit: Optional[str]) -> Optional[Path]:
 
 
 def cmd_relay(args: argparse.Namespace) -> int:
+    from hivelane.links import DASHBOARD_ENV
+
     missing = relay_missing_module()
     if missing is not None:
         raise CommandFailed(

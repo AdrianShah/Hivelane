@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from hivelane import adapters, cli, hook_fast, hook_wait, turn_end_hooks
+from hivelane import adapters, agent_setup, cli, hook_fast, hook_wait, turn_end_hooks
 from hivelane.adapters import base, claude_code, codex
 from hivelane.events import EventAck
 from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
@@ -304,23 +304,23 @@ def test_up_upgrades_an_older_entry_in_place(
     path.write_text(json.dumps({"hooks": {"Stop": [old]}}), encoding="utf-8")
     assert turn_end_hooks.states() == {"claude-code": "old"}
 
-    cli.setup_hooks(machine.repo, skip=False, assume_yes=False)
+    agent_setup.setup_hooks(machine.repo, skip=False, assume_yes=False)
     assert "end-of-turn hook" in capsys.readouterr().out
     (entry,) = stop_hooks(path)
     assert (entry["command"], entry["timeout"]) == (after, base.TURN_END_TIMEOUT)
-    cli.setup_hooks(machine.repo, skip=False, assume_yes=False)
+    agent_setup.setup_hooks(machine.repo, skip=False, assume_yes=False)
     assert "end-of-turn hook" not in capsys.readouterr().out
     assert len(stop_hooks(path)) == 1
 
 
 def test_up_gives_it_to_an_agent_added_later(machine: Machine) -> None:  # noqa: F811
     (machine.home / ".codex").mkdir()
-    cli.setup_hooks(machine.repo, skip=False, assume_yes=True)
+    agent_setup.setup_hooks(machine.repo, skip=False, assume_yes=True)
     assert not stop_hooks(machine.home / FILES["codex"])
     turn_end_hooks.install(["claude-code"])
-    cli.setup_hooks(machine.repo, skip=True, assume_yes=True)  # --no-hooks
+    agent_setup.setup_hooks(machine.repo, skip=True, assume_yes=True)  # --no-hooks
     assert not stop_hooks(machine.home / FILES["codex"])
-    cli.setup_hooks(machine.repo, skip=False, assume_yes=True)
+    agent_setup.setup_hooks(machine.repo, skip=False, assume_yes=True)
     assert len(stop_hooks(machine.home / FILES["codex"])) == 1
 
 

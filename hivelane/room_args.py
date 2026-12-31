@@ -5,13 +5,10 @@ good one looks like.
 
 from __future__ import annotations
 
+from typing import Any, Optional
+
 from hivelane.cli_common import ConfigError
 from hivelane.links import parse_invite_link
-
-# Type checkers treat any name TYPE_CHECKING as True.
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from typing import Any, Optional
 
 
 def normalize_room(raw: str) -> str:

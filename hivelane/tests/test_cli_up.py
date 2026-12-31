@@ -10,7 +10,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from hivelane import cli, cli_common, display_name, links, relay_rooms, room_args, room_config
+from hivelane import cli, cli_common, display_name, doctor, links, links_cli, relay_rooms, room_args, room_config
 from hivelane.config import DEFAULT_RELAY
 from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
 
@@ -584,7 +584,7 @@ def test_invite_copy_uses_clipboard_without_failing(
     machine: Machine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     copied: list[str] = []
-    monkeypatch.setattr(cli, "_copy_to_clipboard", lambda text: copied.append(text) or True)
+    monkeypatch.setattr(links_cli, "_copy_to_clipboard", lambda text: copied.append(text) or True)
     machine.project_file().write_text('room = "TEAM42"\n', encoding="utf-8")
 
     assert cli.main(["invite", "--copy"]) == 0
@@ -667,7 +667,7 @@ def test_open_leave_key_and_doctor_work_with_remembered_room(
 
     # doctor recognises remembered room cleanly
     auth.ensure_token()
-    checks = {c.label: c for c in cli.run_doctor_checks(None, 4600)}
+    checks = {c.label: c for c in doctor.run_doctor_checks(None, 4600)}
     assert checks[".hivelane.toml / room"].status == "ok"
     assert "remembered room K7Q2XM" in checks[".hivelane.toml / room"].detail
 

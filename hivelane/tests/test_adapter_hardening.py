@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from hivelane import adapters, auth, cli, detect, hook_fast, hook_json, mcp_server
+from hivelane import adapters, agent_setup, auth, cli, detect, hook_fast, hook_json, mcp_server
 from hivelane.adapters import base, claude_code, codex, cursor, gemini_cli
 from hivelane.tests.test_adapter_conformance import ACKS, ODD_BLOCKS, _approves, _denies, _pre_edit
 
@@ -351,7 +351,7 @@ def test_up_reports_one_agents_bad_config_and_carries_on(
     root = tmp_path / "repo"
     (root / ".gemini").mkdir(parents=True)
     (root / ".gemini" / "settings.json").write_text("{ // c\n}", encoding="utf-8")
-    cli.setup_hooks(root, skip=False, assume_yes=True)
+    agent_setup.setup_hooks(root, skip=False, assume_yes=True)
     out = capsys.readouterr().out
     assert "Gemini CLI" in out and "hooks not installed" in out
     assert claude_code.ADAPTER.is_installed("project", root)

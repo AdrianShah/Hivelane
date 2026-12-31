@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from hivelane import cli, relay_cli, room_args
+from hivelane import cli, relay_cli, repo_connect, room_args
 from hivelane import config as cfg
 
 UNSAFE = [
@@ -72,7 +72,7 @@ def test_normalize_relay_keeps_plain_relays(raw: str, expected: str) -> None:
 
 def test_share_command_quotes_every_value() -> None:
     relay = "wss://relay.example.com/ws;touch /tmp/pwned"
-    line = cli.share_command("K7M2PQ2X", relay)
+    line = repo_connect.share_command("K7M2PQ2X", relay)
     tail = line.split(" && ", 1)[1]
     assert shlex.split(tail) == ["hivelane", "up", "--room", "K7M2PQ2X", "--relay", relay]
 

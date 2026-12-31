@@ -16,7 +16,7 @@ from typing import Any, Callable, Optional
 import httpx
 import pytest
 
-from hivelane import cli, cli_common, detect, display_name, links, relay_rooms
+from hivelane import cli_common, detect, display_name, links, relay_rooms, repo_connect
 from hivelane.protocol import PROTOCOL_VERSION
 
 
@@ -278,8 +278,8 @@ def machine(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Machine:
             transport=httpx.MockTransport(relay.handler), timeout=timeout
         ),
     )
-    monkeypatch.setattr(cli, "CONNECT_WAIT", 0.3)
-    monkeypatch.setattr(cli, "POLL_INTERVAL", 0.01)
+    monkeypatch.setattr(repo_connect, "CONNECT_WAIT", 0.3)
+    monkeypatch.setattr(repo_connect, "POLL_INTERVAL", 0.01)
     monkeypatch.setattr("sys.stdin", io.StringIO(""))  # not a TTY: never prompt
     monkeypatch.chdir(repo)
     return m

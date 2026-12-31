@@ -9,14 +9,10 @@ Tests replace http_client here; callers in other modules reach it as
 
 from __future__ import annotations
 
+from typing import Any, Optional
+
 from hivelane.cli_common import ConfigError
 from hivelane.room_args import normalize_room
-
-# Type checkers treat any name TYPE_CHECKING as True.
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from typing import Any, Optional
-
 
 # Relay HTTP calls (room creation, doctor's probes).
 HTTP_TIMEOUT = 10.0

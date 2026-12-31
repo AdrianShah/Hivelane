@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from hivelane import adapters, cli, hook_fast, turn_end_hooks
+from hivelane import adapters, agent_setup, cli, hook_fast, turn_end_hooks
 from hivelane.adapters import base, cursor, gemini_cli
 from hivelane.events import EventAck
 from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
@@ -200,7 +200,7 @@ def test_nobody_gets_it_without_asking(agent: str, machine: Machine) -> None:  #
     assert cli.main(["hook", "install", agent]) == 0
     assert cli.main(["hook", "install", agent, "--global"]) == 0
     (machine.home / Path(FILES[agent]).parent).mkdir(exist_ok=True)
-    cli.setup_hooks(machine.repo, skip=False, assume_yes=True)
+    agent_setup.setup_hooks(machine.repo, skip=False, assume_yes=True)
     for root in (machine.repo, machine.home):
         assert (root / FILES[agent]).is_file() and not stop_entries(agent, root / FILES[agent])
     assert turn_end_hooks.states() == {}
@@ -270,14 +270,14 @@ def test_up_upgrades_an_older_entry_in_place(
     path.write_text(json.dumps({"version": 1, "hooks": {STOP_EVENT[agent]: [theirs(agent), old]}}), encoding="utf-8")
     assert turn_end_hooks.states() == {agent: "old"}
 
-    cli.setup_hooks(machine.repo, skip=False, assume_yes=False)
+    agent_setup.setup_hooks(machine.repo, skip=False, assume_yes=False)
     assert turn_end_hooks.states()[agent] == "ok"
     mine, ours = stop_entries(agent, path)
     assert mine["command"] == "./audit.sh"
     assert ours["command"] == after.format(agent, HOLD[agent])
     assert ours["timeout"] == TIMEOUT[agent]
     text = path.read_text(encoding="utf-8")
-    cli.setup_hooks(machine.repo, skip=False, assume_yes=False)
+    agent_setup.setup_hooks(machine.repo, skip=False, assume_yes=False)
     assert path.read_text(encoding="utf-8") == text
 
 

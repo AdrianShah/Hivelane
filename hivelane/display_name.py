@@ -4,14 +4,10 @@ operating system, and put in the form the relay keeps.
 
 from __future__ import annotations
 
+from pathlib import Path
+from typing import Optional
+
 from hivelane.cli_common import ConfigError
-
-# Type checkers treat any name TYPE_CHECKING as True.
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from pathlib import Path
-    from typing import Optional
-
 
 # Mirrors server/sanitize.py, which is authoritative: a display name the relay
 # keeps is lowercase [a-z0-9_-], 1..MAX_LENGTH long, with no blocked substring.

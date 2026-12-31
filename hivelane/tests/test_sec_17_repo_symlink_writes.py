@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from hivelane import adapters, agent_docs, cli
+from hivelane import adapters, agent_docs, agent_setup
 from hivelane.adapters import base
 
 
@@ -67,7 +67,7 @@ def test_setup_agent_docs_warns_about_a_skipped_symlink(home: Path, capsys: pyte
     link(repo / "CLAUDE.md", "../../dummy.md")
     (repo / "AGENTS.md").write_text("# Repo\n", encoding="utf-8")
 
-    cli.setup_agent_docs(repo, skip=False, assume_yes=True)
+    agent_setup.setup_agent_docs(repo, skip=False, assume_yes=True)
 
     assert "CLAUDE.md is a symlink" in capsys.readouterr().out
     assert outside.read_text(encoding="utf-8") == "keep\n"
@@ -112,6 +112,6 @@ def test_status_line_is_not_written_through_a_symlink(home: Path) -> None:
     outside.write_text('{"keep": 1}', encoding="utf-8")
     link(repo / ".claude" / "settings.json", "../../../dummy_user_settings.json")
 
-    cli.offer_status_line(repo, choice=True)
+    agent_setup.offer_status_line(repo, choice=True)
 
     assert json.loads(outside.read_text(encoding="utf-8")) == {"keep": 1}

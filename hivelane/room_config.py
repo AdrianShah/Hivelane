@@ -8,15 +8,13 @@ them. Callers in other modules reach repo_id_for_root as
 
 from __future__ import annotations
 
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Optional
+
 from hivelane.cli_common import ConfigError, mark, say
 from hivelane.relay_rooms import fetch_invite_secret
 
-# Type checkers treat any name TYPE_CHECKING as True.
-TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from pathlib import Path
-    from typing import Any, Optional
-
     from hivelane.config import HivelaneConfig
 
 

@@ -425,9 +425,9 @@ def test_status_carries_the_mode_and_counters(repo: Path) -> None:
 
 
 def test_status_lines_print_the_value() -> None:
-    from hivelane import cli
+    from hivelane import status_cli
 
-    lines = cli._format_repo({
+    lines = status_cli._format_repo({
         "root": "/r", "room": "R", "relay": "x", "name": "n", "agent": "claude-code", "connected": True,
         "exploration": {"mode": "summaries", "notes": 3, "reads_avoided": 2, "tokens_saved": 1234, "duplicate_reads": 9},
     })

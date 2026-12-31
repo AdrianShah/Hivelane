@@ -12,7 +12,7 @@ import tomllib
 
 import pytest
 
-from hivelane import cli, room_config
+from hivelane import cli, doctor, repo_connect, room_config, status_cli
 from hivelane import config as cfg
 from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
 
@@ -197,7 +197,7 @@ def test_status_shows_requests_waits_and_encryption() -> None:
             "join_requests": [{"request_id": "abc", "name": "eve", "agent": "cursor"}],
         }],
     }
-    text = "\n".join(cli.format_status(status, 4600) or [])
+    text = "\n".join(status_cli.format_status(status, 4600) or [])
     assert "end-to-end encrypted" in text
     assert "joins need your approval" in text
     assert "waiting for the owner to let you in" in text
@@ -213,7 +213,7 @@ def test_up_returns_at_once_while_a_join_is_held(machine: Machine, capsys: pytes
     machine.service.outcome = {"connected": False, "awaiting_approval": {"request_id": "r", "reason": ""}}
     started = time.monotonic()
     assert cli.main(["up"]) == 0
-    assert time.monotonic() - started < cli.CONNECT_WAIT
+    assert time.monotonic() - started < repo_connect.CONNECT_WAIT
     out = capsys.readouterr().out
     assert out.count("waiting for the owner of room K7Q2XM to let you in") == 1
     assert "the daemon joins in the background" in out
@@ -229,7 +229,7 @@ def test_doctor_checks_token_transport_and_key(machine: Machine, capsys: pytest.
         'room = "K7Q2XM"\nrelay = "ws://relay.lan:8000/ws"\ne2e = true\n', encoding="utf-8"
     )
     auth.ensure_token()
-    checks = {c.label: c for c in cli.run_doctor_checks(None, 4600)}
+    checks = {c.label: c for c in doctor.run_doctor_checks(None, 4600)}
     assert checks["Daemon token readable"].status == "ok"
     assert checks["Relay transport encrypted"].status == "fail"
     assert checks["End-to-end room key"].status == "fail"
@@ -238,10 +238,10 @@ def test_doctor_checks_token_transport_and_key(machine: Machine, capsys: pytest.
     machine.project_file().write_text(
         'room = "K7Q2XM"\nrelay = "ws://relay.lan:8000/ws"\ninsecure = true\n', encoding="utf-8"
     )
-    checks = {c.label: c for c in cli.run_doctor_checks(None, 4600)}
+    checks = {c.label: c for c in doctor.run_doctor_checks(None, 4600)}
     assert checks["Relay transport encrypted"].status == "warn"
     assert not checks["Relay transport encrypted"].failed
 
     auth.token_path().write_text("bad", encoding="ascii")
-    checks = {c.label: c for c in cli.run_doctor_checks(None, 4600)}
+    checks = {c.label: c for c in doctor.run_doctor_checks(None, 4600)}
     assert checks["Daemon token readable"].status == "fail"
