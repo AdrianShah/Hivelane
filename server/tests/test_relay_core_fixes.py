@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from server import file_queue, main, metrics, room as room_module, room_manager as rm_module
+from server.decision import ranges_near
 from server.file_queue import FileQueues
 from server.limits import TokenBucket
 from server.main import _edit_check_reason, app
@@ -28,7 +29,7 @@ from server.models import (
     PlanMessage,
     RoomSettings,
 )
-from server.room import FileTouch, Room, feed_frames, fit_e2e, ranges_near
+from server.room import FileTouch, Room, feed_frames, fit_e2e
 from server.room_manager import RoomManager
 from server.store import MemoryRoomStore
 
