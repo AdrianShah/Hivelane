@@ -11,11 +11,10 @@ import pytest
 from starlette import testclient
 
 try:
-    from server import limits
-    from server import room as room_module
+    from server import delivery, limits
 except ImportError:  # Render rootDir=server
+    import delivery  # type: ignore[no-redef]
     import limits
-    import room as room_module  # type: ignore[no-redef]
 
 # The feed debounce the suite runs with. The production value (0.5 s) is what
 # most server tests spent their time waiting on; tests that check the debounce
@@ -30,7 +29,7 @@ def _fast_feed_debounce(
 ) -> None:
     if request.node.get_closest_marker("real_feed_debounce") is None:
         monkeypatch.setattr(
-            room_module, "BROADCAST_FLUSH_SECONDS", TEST_BROADCAST_FLUSH_SECONDS
+            delivery, "BROADCAST_FLUSH_SECONDS", TEST_BROADCAST_FLUSH_SECONDS
         )
 
 

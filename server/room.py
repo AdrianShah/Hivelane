@@ -7,7 +7,6 @@ touch older than the conflict window would be ignored anyway."""
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import re
 import time
@@ -40,6 +39,7 @@ try:
         is_always_warn_file,
         symbols_intersect,
     )
+    from .delivery import Delivery, fit_e2e
     from .file_queue import (
         CLAIM_MAX_SECONDS,
         MAX_QUEUED_PATH_CHARS,
@@ -104,6 +104,7 @@ except ImportError:  # Render rootDir=server
         is_always_warn_file,
         symbols_intersect,
     )
+    from delivery import Delivery, fit_e2e  # type: ignore[no-redef]
     from file_queue import (  # type: ignore[no-redef]
         CLAIM_MAX_SECONDS,
         MAX_QUEUED_PATH_CHARS,
@@ -207,8 +208,6 @@ ACTIVITY_PRUNE_INTERVAL_SECONDS = 60.0
 # how close two edits may land.
 INTENT_WINDOW_SECONDS = 300.0
 
-# Debounce room-wide broadcasts into a single Hivelane feed frame.
-BROADCAST_FLUSH_SECONDS = 0.5
 
 # A passed edit_check stands in for the edit until the editor's activity
 # reports it (normally within a batch, ~1.5 s), so a second agent asking about
@@ -219,16 +218,6 @@ MAX_PENDING_CHECKS = 2000
 # Hashed files whose directory hashes a room remembers (Room.note_requester).
 MAX_REMEMBERED_AREAS = 1000
 
-
-# How long one outbound frame may take to reach one socket. A socket that
-# does not drain in time is dropped (closed) rather than allowed to hold up
-# the rest of the room. HIVELANE_SEND_TIMEOUT_SECONDS.
-SEND_TIMEOUT_SECONDS = env_number("HIVELANE_SEND_TIMEOUT_SECONDS", 2.0)
-
-# Byte budget for one outbound frame. The daemon's websockets client refuses
-# frames over 1 MiB (and reconnects into the same traffic), so feeds are split
-# and derived e2e copies trimmed to stay under this.
-OUTBOUND_FRAME_BUDGET = int(env_number("HIVELANE_OUTBOUND_FRAME_BYTES", 768 * 1024))
 
 # Per-room bounds on the touch table (files x members), so no member can grow
 # relay memory without limit: at most this many touches (oldest evicted), and
@@ -445,11 +434,6 @@ def _mention_pattern(needles: tuple[str, ...]) -> re.Pattern[str]:
     return pattern
 
 
-def _dumps(payload: object) -> str:
-    """One frame's text, exactly as Starlette's send_json would write it."""
-    return json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
-
-
 class Room:
     def __init__(self, settings: Optional[RoomSettings] = None) -> None:
         # Conflict windows in force. Never None and always valid: callers that
@@ -460,12 +444,10 @@ class Room:
         # Who last changed the settings, and when (for room_settings frames).
         self._settings_set_by: Optional[str] = None
         self._settings_updated_at = time.time()
-        self._members: dict[str, WebSocket] = {}
         self._member_agents: dict[str, AgentKind] = {}
         # Display-only lane metadata per member (parent, subagent_type,
         # worktree), as declared on join or member_update.
         self._member_meta: dict[str, dict[str, str]] = {}
-        self._spectators: set[WebSocket] = set()
         # file_path -> {(repo_id, user_id): FileTouch}, latest edit per user
         # per file per repo. Together the two keys make a touch's identity
         # (repo_id, file_path): the same relative path in two different repos
@@ -494,20 +476,6 @@ class Room:
         # limited independently, bounded by MAX_RATE_KEYS_PER_ROOM (see
         # is_activity_rate_limited).
         self._last_activity_at: OrderedDict[tuple[str, str, str], float] = OrderedDict()
-        # Queued room broadcasts → flushed as one hivelane_feed every 500ms.
-        # Appending never awaits; deliveries are serialized by _deliver_lock
-        # (so each socket sees feeds in order), which no broadcast() waits on.
-        self._broadcast_queue: list[dict] = []
-        # ids of queued payloads only dashboards get (see broadcast).
-        self._spectator_only: set[int] = set()
-        self._flush_task: Optional[asyncio.Task] = None
-        self._deliver_lock = asyncio.Lock()
-        # Sockets that missed a send deadline: skipped by every later send
-        # and being closed; their handler's own cleanup removes them.
-        self._stalled: set[WebSocket] = set()
-        # Sockets still receiving their catch-up: feed frames for them are
-        # held here and sent, in order, once the catch-up is done.
-        self._catching_up: dict[WebSocket, list[str]] = {}
         # Connections inside websocket_endpoint that are not (yet) members or
         # spectators: mid-handshake, or waiting for approval. A room with any
         # is not empty, so it is not evicted from under them.
@@ -534,6 +502,8 @@ class Room:
         self.code = ""
         # Opt-in replay buffer of broadcast feed events (history_hours > 0).
         self.history = RoomHistory(self._settings.history_hours)
+        # The room's sockets and the feed on its way to them (server/delivery.py).
+        self.delivery = Delivery(record=self.history.record, on_drop=self.access.drop_owner)
         # Who waits for which file (see file_queue.py), the task sweeping
         # them while any exist, and the paths seen here (suggestions).
         self.file_queues = FileQueues()
@@ -578,7 +548,7 @@ class Room:
     # --- membership ----------------------------------------------------------
 
     def is_taken(self, user_id: str) -> bool:
-        return user_id in self._members
+        return self.delivery.is_member(user_id)
 
     def is_active(self, user_id: str) -> bool:
         """True if user_id is still connected. Intentionally the same check as
@@ -587,19 +557,19 @@ class Room:
         happened moments ago, there's no point flagging a conflict with
         someone who already left. Not a bug; do not "fix" by tracking a grace
         period unless product behavior changes."""
-        return user_id in self._members
+        return self.delivery.is_member(user_id)
 
     @property
     def member_ids(self) -> list[str]:
-        return list(self._members)
+        return self.delivery.member_ids
 
     @property
     def member_count(self) -> int:
-        return len(self._members)
+        return self.delivery.member_count
 
     @property
     def spectator_count(self) -> int:
-        return len(self._spectators)
+        return self.delivery.spectator_count
 
     @property
     def is_empty(self) -> bool:
@@ -607,8 +577,8 @@ class Room:
         joiners waiting for approval remain, safe to evict from the
         RoomManager."""
         return (
-            not self._members
-            and not self._spectators
+            not self.member_count
+            and not self.spectator_count
             and self.connecting <= 0
             and not self.access.pending_count
         )
@@ -620,7 +590,7 @@ class Room:
         agent: AgentKind = "unknown",
         meta: Optional[dict[str, str]] = None,
     ) -> None:
-        self._members[user_id] = socket
+        self.delivery.add_member(user_id, socket)
         self._member_agents[user_id] = agent
         self._member_meta[user_id] = {k: v for k, v in (meta or {}).items() if v}
         self._bound_names.discard(user_id)
@@ -630,7 +600,7 @@ class Room:
         """Record whether user_id's name is bound to who it is (see
         name_binding in server/main.py); negotiation threads carry it so
         each daemon can cap its trust in names the relay cannot vouch for."""
-        if bound and user_id in self._members:
+        if bound and self.is_active(user_id):
             self._bound_names.add(user_id)
         else:
             self._bound_names.discard(user_id)
@@ -657,7 +627,7 @@ class Room:
     def update_member(self, user_id: str, agent: AgentKind, worktree: str) -> bool:
         """Apply a member_update; True when anything a dashboard shows changed.
         An unknown agent never overwrites a known one."""
-        if user_id not in self._members:
+        if not self.is_active(user_id):
             return False
         changed = False
         if agent != "unknown" and self._member_agents.get(user_id) != agent:
@@ -673,7 +643,7 @@ class Room:
         return changed
 
     def member_socket(self, user_id: str) -> Optional[WebSocket]:
-        return self._members.get(user_id)
+        return self.delivery.member_socket(user_id)
 
     def remove_member(self, user_id: str, socket: Optional[WebSocket] = None) -> bool:
         """Deregister user_id and everything it left behind. With `socket`,
@@ -681,16 +651,13 @@ class Room:
         handler whose connection was replaced must not evict its successor.
         Returns True when the member was removed."""
         if socket is not None:
-            self._stalled.discard(socket)
-            self._catching_up.pop(socket, None)
-            if self._members.get(user_id) is not socket:
+            self.delivery.forget(socket)
+            if self.delivery.member_socket(user_id) is not socket:
                 return False
-        current = self._members.pop(user_id, None)
+        current = self.delivery.remove_member(user_id)
         self._bound_names.discard(user_id)
         if current is not None:
             self.access.forget_socket(current)
-            self._stalled.discard(current)
-            self._catching_up.pop(current, None)
         self._member_agents.pop(user_id, None)
         self._member_meta.pop(user_id, None)
         for store in (self._latest_updates, self._latest_intents, self._plans):
@@ -786,42 +753,21 @@ class Room:
         return self.settings_update()
 
     def add_spectator(self, socket: WebSocket) -> None:
-        self._spectators.add(socket)
+        self.delivery.add_spectator(socket)
         self.ever_joined = True
 
     def remove_spectator(self, socket: WebSocket) -> None:
-        self._spectators.discard(socket)
+        self.delivery.remove_spectator(socket)
         self.access.forget_socket(socket)
-        self._stalled.discard(socket)
-        self._catching_up.pop(socket, None)
         # handle_dashboard_task throttles each spectator socket under this key.
         self._last_activity_at.pop((f"dashboard:{id(socket)}", "task", ""), None)
 
-    # --- catch-up ------------------------------------------------------------
-    #
-    # A socket added to the room starts receiving feeds at once, but its
-    # catch-up (a snapshot taken right after it was added) is still being
-    # sent. Feeds for it are held until the catch-up is out, so the snapshot
-    # never lands after newer state.
-
     def begin_catch_up(self, socket: WebSocket) -> None:
-        self._catching_up.setdefault(socket, [])
+        self.delivery.begin_catch_up(socket)
 
     async def finish_catch_up(self, socket: WebSocket) -> None:
         """Send the feeds held during the catch-up, then go live."""
-        while True:
-            held = self._catching_up.get(socket)
-            if not held:
-                # Nothing held (or the socket is gone): live from here, with
-                # no await between this check and the switch.
-                self._catching_up.pop(socket, None)
-                return
-            self._catching_up[socket] = []
-            for text in held:
-                if not await self._send_text_with_timeout(socket, text):
-                    self._catching_up.pop(socket, None)
-                    self._drop_socket(None, socket)
-                    return
+        await self.delivery.finish_catch_up(socket)
 
     # --- access (server/access.py) -------------------------------------------
     #
@@ -963,13 +909,9 @@ class Room:
         payload = message.model_dump()
         if payload.get("type") == "join_request":
             self._emit(payload)
-        text = _dumps(payload)
-        owners = [s for s in self.access.owner_sockets if s not in self._stalled]
-        results = await self._send_to_all(owners, text)
-        for socket, ok in zip(owners, results):
-            if not ok:
-                log.warning("Dropping unreachable owner socket")
-                self.access.drop_owner(socket)
+        for socket in await self.delivery.send_to(self.access.owner_sockets, payload):
+            log.warning("Dropping unreachable owner socket")
+            self.access.drop_owner(socket)
 
     async def announce_resolved(self, request_id: str, outcome: str) -> None:
         """Tell every owner a request is settled, so no other owner's screen
@@ -2140,14 +2082,7 @@ class Room:
                 )
 
     async def send_to_member(self, user_id: str, message: BaseModel) -> bool:
-        socket = self._members.get(user_id)
-        if socket is None or socket in self._stalled:
-            return False
-        if await self._send_text_with_timeout(socket, _dumps(message.model_dump())):
-            return True
-        log.warning("Could not reach %s for a point-to-point frame", user_id)
-        self._drop_socket(user_id, socket)
-        return False
+        return await self.delivery.send_to_member(user_id, message)
 
     def ensure_queue_sweeper(self) -> None:
         """Run the once-a-second sweep while any line or claim exists. The
@@ -2427,38 +2362,7 @@ class Room:
         """
         payload = message.model_dump()
         self._emit(payload)
-        self._broadcast_queue.append(payload)
-        if spectators_only:
-            self._spectator_only.add(id(payload))
-        if self._flush_task is None or self._flush_task.done():
-            self._flush_task = asyncio.create_task(self._flush_broadcast_queue())
-
-    async def _flush_broadcast_queue(self) -> None:
-        await asyncio.sleep(BROADCAST_FLUSH_SECONDS)
-        # Deliveries run one at a time, so every socket gets feeds in order.
-        # Each is bounded (SEND_TIMEOUT_SECONDS per socket, all sockets at
-        # once), so a flush waiting here waits at most that long.
-        async with self._deliver_lock:
-            events = self._broadcast_queue
-            self._broadcast_queue = []
-            dashboards_only = self._spectator_only
-            self._spectator_only = set()
-            if self._flush_task is asyncio.current_task():
-                self._flush_task = None
-            if not events:
-                return
-            log.debug("Flushing Hivelane feed (%d event(s))", len(events))
-            # Kept exactly as spectators get them (a no-op while history is off).
-            self.history.record(events)
-            if not dashboards_only:
-                for text in feed_frames(events):
-                    await self._deliver_text(text)
-                return
-            for text in feed_frames(events):
-                await self._deliver_text(text, members=False)
-            shared = [event for event in events if id(event) not in dashboards_only]
-            for text in feed_frames(shared):
-                await self._deliver_text(text, spectators=False)
+        self.delivery.queue(payload, spectators_only=spectators_only)
 
     def _emit(self, payload: dict) -> None:
         for sink in list(_event_sinks):
@@ -2467,157 +2371,7 @@ class Room:
             except Exception:
                 log.exception("Room event sink failed")
 
-    async def _deliver(self, payload: dict) -> None:
-        """Send one frame to every member and spectator (see _deliver_text)."""
-        await self._deliver_text(_dumps(payload))
-
-    async def _deliver_text(self, text: str, *, members: bool = True, spectators: bool = True) -> None:
-        """Send one serialized frame to every member and spectator at once.
-
-        Serialized once, sent concurrently, each send bounded by
-        SEND_TIMEOUT_SECONDS. A socket that misses the deadline (or fails) is
-        dropped: skipped from then on and closed, so one stalled dashboard
-        or sleeping laptop cannot hold up the room. Membership itself is
-        left to the member's own handler, which removes it on disconnect
-        (removing by name here could evict a reconnected successor).
-        Sockets still receiving their catch-up get the frame afterwards."""
-        targets: list[tuple[Optional[str], WebSocket]] = []
-        if members:
-            targets.extend((user_id, socket) for user_id, socket in self._members.items())
-        if spectators:
-            targets.extend((None, socket) for socket in self._spectators)
-        live: list[tuple[Optional[str], WebSocket]] = []
-        for user_id, socket in targets:
-            if socket in self._stalled:
-                continue
-            held = self._catching_up.get(socket)
-            if held is not None:
-                held.append(text)
-                continue
-            live.append((user_id, socket))
-        if not live:
-            return
-        results = await self._send_to_all([socket for _, socket in live], text)
-        for (user_id, socket), ok in zip(live, results):
-            if not ok:
-                self._drop_socket(user_id, socket)
-
-    async def _send_to_all(self, sockets: list[WebSocket], text: str) -> list[bool]:
-        """Send to every socket at once (one slow socket costs at most
-        SEND_TIMEOUT_SECONDS, not one per socket). A single target is sent to
-        in the calling task: no extra task is needed, and a caller already
-        being cancelled (a handler's cleanup) still gets its frame out."""
-        if not sockets:
-            return []
-        if len(sockets) == 1:
-            return [await self._send_text_with_timeout(sockets[0], text)]
-        return list(
-            await asyncio.gather(
-                *(self._send_text_with_timeout(socket, text) for socket in sockets)
-            )
-        )
-
-    async def _send_text_with_timeout(self, socket: WebSocket, text: str) -> bool:
-        try:
-            if SEND_TIMEOUT_SECONDS > 0:
-                await asyncio.wait_for(_send_text(socket, text), SEND_TIMEOUT_SECONDS)
-            else:
-                await _send_text(socket, text)
-        except Exception:
-            return False
-        return True
-
-    def _drop_socket(self, user_id: Optional[str], socket: WebSocket) -> None:
-        """Stop sending to a socket that failed or stalled, and close it."""
-        if socket in self._stalled:
-            return
-        log.warning(
-            "Dropping unreachable or slow socket (%s)",
-            "spectator" if user_id is None else f"user={user_id}",
-        )
-        self._stalled.add(socket)
-        self.access.drop_owner(socket)
-        if user_id is None:
-            self._spectators.discard(socket)
-        try:
-            asyncio.get_running_loop().create_task(_close_stalled(socket))
-        except RuntimeError:
-            pass
-
     async def send(self, socket: WebSocket, message: BaseModel) -> None:
         await socket.send_json(message.model_dump())
 
 
-async def _send_text(socket: WebSocket, text: str) -> None:
-    send_text = getattr(socket, "send_text", None)
-    if send_text is not None:
-        await send_text(text)
-    else:  # test doubles that only implement send_json
-        await socket.send_json(json.loads(text))
-
-
-# Close code for a socket dropped for missing a send deadline: "try again
-# later" (RFC 6455 1013). Clients reconnect as after any other drop.
-WS_CLOSE_TOO_SLOW = 1013
-
-
-async def _close_stalled(socket: WebSocket) -> None:
-    try:
-        await asyncio.wait_for(
-            socket.close(code=WS_CLOSE_TOO_SLOW, reason="Too slow to keep up"),
-            max(SEND_TIMEOUT_SECONDS, 1.0),
-        )
-    except Exception:
-        pass
-
-
-_FEED_HEAD = '{"type":"hivelane_feed","events":['
-_FEED_TAIL = "]}"
-
-
-def feed_frames(events: list[dict], budget: Optional[int] = None) -> list[str]:
-    """The hivelane_feed frame(s) for a batch of events, serialized once.
-
-    Split so that no frame exceeds `budget` bytes (OUTBOUND_FRAME_BUDGET): a
-    burst of large e2e activity would otherwise make one feed bigger than a
-    daemon accepts, and it would reconnect into the same feed. An event that
-    alone exceeds the budget goes in a frame of its own."""
-    limit = OUTBOUND_FRAME_BUDGET if budget is None else budget
-    frames: list[str] = []
-    chunk: list[str] = []
-    empty = len(_FEED_HEAD) + len(_FEED_TAIL)
-    size = empty
-    for event in events:
-        text = _dumps(event)
-        cost = len(text.encode("utf-8")) + 1
-        if chunk and limit > 0 and size + cost > limit:
-            frames.append(_FEED_HEAD + ",".join(chunk) + _FEED_TAIL)
-            chunk, size = [], empty
-        chunk.append(text)
-        size += cost
-    if chunk:
-        frames.append(_FEED_HEAD + ",".join(chunk) + _FEED_TAIL)
-    return frames
-
-
-def fit_e2e(records: list, base_bytes: int, budget: Optional[int] = None) -> int:
-    """Blank the e2e copies on derived records (PeerTouch, PlanConflict),
-    from the last one back, until the frame fits the outbound budget.
-
-    Each record otherwise carries a full copy of its peer's blob, so a reply
-    about many files can grow far past what a daemon accepts. Returns how
-    many copies were dropped; the records stay, with their plain fields."""
-    limit = OUTBOUND_FRAME_BUDGET if budget is None else budget
-    if limit <= 0:
-        return 0
-    total = base_bytes + sum(len(getattr(r, "e2e", "") or "") for r in records)
-    dropped = 0
-    for record in reversed(records):
-        if total <= limit:
-            break
-        blob = getattr(record, "e2e", "")
-        if blob:
-            total -= len(blob)
-            record.e2e = ""
-            dropped += 1
-    return dropped
