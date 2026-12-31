@@ -211,7 +211,7 @@ class FileQueues:
                     if symbols is not None:
                         entry.symbols = list(symbols)
                     if line_ranges is not None:
-                        entry.line_ranges = [tuple(r) for r in line_ranges]
+                        entry.line_ranges = [(start, end) for start, end in line_ranges]
                     entry.branch = branch or entry.branch
                     return index + 1
             if self.max_length > 0 and len(queue) >= self.max_length:
@@ -228,7 +228,7 @@ class FileQueues:
                 refreshed_at=now,
                 e2e=e2e,
                 symbols=list(symbols or []),
-                line_ranges=[tuple(r) for r in (line_ranges or [])],
+                line_ranges=[(start, end) for start, end in line_ranges or []],
                 branch=branch,
             )
         )

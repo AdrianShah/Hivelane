@@ -659,8 +659,8 @@ class RoomManager:
                     self._directory.owner(code) or "?",
                 )
         for code, seen in list(self._claimed.items()):
-            room = self._rooms.get(code)
-            if (room is None or room.is_empty) and moment - seen >= RENEW_GRACE_SECONDS:
+            live = self._rooms.get(code)
+            if (live is None or live.is_empty) and moment - seen >= RENEW_GRACE_SECONDS:
                 # Claimed for a connection that never revived the room (it was
                 # rate-limited, say), or a room everyone here has left.
                 del self._claimed[code]
