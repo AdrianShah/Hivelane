@@ -125,7 +125,9 @@ Agents start `hivelane hook <agent>` as a fresh process before and after every
 edit, so every import on that path is paid around every file write. The path
 is `hivelane/cli.py` (module level only), `hivelane/hook_fast.py`,
 `hivelane/hook_json.py`, `hivelane/adapters/__init__.py`,
-`hivelane/adapters/base.py` (its top half) and the one adapter being run.
+`hivelane/adapters/base.py` and the one adapter being run. Installing hooks is
+not on it: that code is in `hivelane/adapters/hook_install.py`, which no hook
+may load.
 
 - No third-party imports there: no pydantic, fastapi, websockets, httpx.
 - Not even the slower parts of the standard library: `json`, `re`, `enum`,
@@ -133,7 +135,7 @@ is `hivelane/cli.py` (module level only), `hivelane/hook_fast.py`,
   `hivelane.hook_json` for JSON, `open()` and `os.path` for files, and
   `TYPE_CHECKING = False` / `if TYPE_CHECKING:` for type-only imports.
 - Import heavier modules inside the function that needs them, as the install
-  helpers in `hivelane/adapters/base.py` do.
+  methods in `hivelane/adapters/base.py` do with `hook_install`.
 
 `hivelane/tests/test_hook_fast.py` and `hivelane/tests/test_adapter_hook_path.py`
 run the hook in a subprocess and fail if any forbidden module shows up in

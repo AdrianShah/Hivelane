@@ -14,7 +14,7 @@ from typing import Any, Callable, Optional
 import pytest
 
 from hivelane import hook_fast
-from hivelane.adapters import base, claude_code, codex
+from hivelane.adapters import base, claude_code, codex, hook_install
 from hivelane.protocol import RoomSettings
 
 BLOCK = {
@@ -120,7 +120,7 @@ def _edit_entry(settings: dict[str, Any]) -> dict[str, Any]:
 
 def test_the_wait_always_fits_the_timeout_installed_with_it() -> None:
     entry = _edit_entry(claude_code.ADAPTER.settings_for(base.USER_SCOPE))
-    _, hold = base.split_hold(entry["command"])
+    _, hold = hook_install.split_hold(entry["command"])
     # First check, then the wait and the last check, and a slow interpreter.
     worst = hook_fast.HOOK_TOTAL_BUDGET + int(hold) + hook_fast.HOOK_POST_TIMEOUT
     assert int(hold) <= hook_fast.MAX_HOLD_SECONDS
@@ -152,9 +152,9 @@ def test_upgrading_an_installed_hook(before: str, after: str) -> None:
     old = {"matcher": "Edit", "hooks": [{"type": "command", "command": before, "timeout": 5}]}
     settings: dict[str, Any] = {"hooks": {"PreToolUse": [old]}}
     wanted = claude_code.hook_settings(hold=True)
-    base.merge_hooks(settings, wanted)
+    hook_install.merge_hooks(settings, wanted)
     assert _edit_entry(settings["hooks"])["command"] == after
     others = [g["hooks"][0]["command"] for g in settings["hooks"]["PreToolUse"] if g["matcher"] != claude_code.EDIT_MATCHER]
     assert not any("--hold" in c for c in others)
     # And a second `hivelane up` changes nothing.
-    assert base.merge_hooks(settings, wanted) == []
+    assert hook_install.merge_hooks(settings, wanted) == []

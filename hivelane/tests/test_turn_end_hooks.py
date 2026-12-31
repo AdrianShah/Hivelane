@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 
 from hivelane import adapters, cli, hook_fast, hook_wait, turn_end_hooks
-from hivelane.adapters import base, claude_code, codex
+from hivelane.adapters import base, claude_code, codex, hook_install
 from hivelane.events import EventAck
 from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
 from hivelane.tests.test_adapter_conformance import load_fixture
@@ -238,7 +238,7 @@ def stop_hooks(path: Path) -> list[dict[str, Any]]:
 @pytest.mark.parametrize("module", [claude_code, codex])
 def test_the_wait_fits_the_timeout_installed_with_it(module: Any) -> None:
     entry = module.ADAPTER.turn_end_settings()["Stop"][0]["hooks"][0]
-    _, hold = base.split_hold(entry["command"])
+    _, hold = hook_install.split_hold(entry["command"])
     assert 0 < int(hold) <= hook_fast.MAX_HOLD_SECONDS
     assert int(hold) + hook_fast.TURN_END_GRACE + 4 <= entry["timeout"]
 
