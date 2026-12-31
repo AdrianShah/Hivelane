@@ -32,6 +32,7 @@ from hivelane import exploration as explore_mod
 from hivelane import merge_order as merge_order_view
 from hivelane import pending as pending_work
 from hivelane.adapters import base as adapter_base
+from hivelane.brief import open_brief, seal_request
 from hivelane.config import DEFAULT_SHELL_EDITS, ConfigFileError, room_key_env_name
 from hivelane.constants import DEFAULT_SERVER
 from hivelane.depgraph import DepTracker
@@ -458,8 +459,6 @@ class RoomConnection:
         if isinstance(message, NegotiateRequest):
             return self.negotiation.seal(key, message)
         if isinstance(message, BriefRequest):
-            from hivelane.brief import seal_request  # circular at import time
-
             return seal_request(self, key, message)
         return self.cipher.seal(message)
 
@@ -921,8 +920,6 @@ class RoomConnection:
 
     def _open_brief(self, brief: Optional[Brief]) -> Optional[Brief]:
         """brief readable: in an e2e room its text comes out of the blob."""
-        from hivelane.brief import open_brief  # circular at import time
-
         return open_brief(self, brief)
 
     def _on_brief_update(self, data: dict[str, Any]) -> None:
