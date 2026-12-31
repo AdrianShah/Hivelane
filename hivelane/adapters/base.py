@@ -1,4 +1,4 @@
-"""The contract every agent hook adapter implements, plus shared install logic.
+"""The contract every agent hook adapter implements, and the run-time half of it.
 
 An adapter is a plain module (registered in hivelane.adapters.REGISTRY) that
 exposes:
@@ -34,8 +34,12 @@ exposes:
         reinstall. An unreadable or unparseable config file raises
         SettingsError and is never overwritten.
 
-The hook path imports only this module's top half (stdlib, no json package,
-no pathlib); the install helpers import json/pathlib lazily.
+`hivelane hook` imports this module around every edit, so it holds what a hook
+needs while it runs: events, reading files, reading an ack and wording the
+answer. Standard library only, and no json package or pathlib. Everything that
+edits a settings file (parse_hook_command and SettingsError too) is in
+hivelane.adapters.hook_install, which the install methods below import when
+they are called, so that no hook ever loads it.
 """
 
 from __future__ import annotations
@@ -46,6 +50,35 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     from pathlib import Path
     from typing import Any, Optional
+
+    from hivelane.adapters.hook_install import (
+        SettingsError as SettingsError,
+        has_hivelane_hooks as has_hivelane_hooks,
+        hivelane_on_path as hivelane_on_path,
+        hook_command_for as hook_command_for,
+        inside_root as inside_root,
+        load_settings as load_settings,
+        merge_hooks as merge_hooks,
+        read_settings as read_settings,
+        remove_hooks as remove_hooks,
+        save_settings as save_settings,
+    )
+else:
+    # Names that moved to hook_install and that cli, detect, agent_docs and
+    # turn_end_hooks still read from here. Looked up on use: importing them
+    # would load the install half around every edit. New code imports
+    # hook_install itself, and a test must patch the name there.
+    _INSTALL_NAMES = frozenset({
+        "SettingsError", "has_hivelane_hooks", "hivelane_on_path", "hook_command_for", "inside_root",
+        "load_settings", "merge_hooks", "read_settings", "remove_hooks", "save_settings",
+    })
+
+    def __getattr__(name):
+        if name not in _INSTALL_NAMES:
+            raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+        from hivelane.adapters import hook_install
+
+        return getattr(hook_install, name)
 
 # Display/back-compat only: ownership is decided by parse_hook_command, never
 # by this substring.
@@ -345,6 +378,34 @@ _SHELL_READERS = ("cat", "head", "tail", "less", "more", "nl", "bat", "sed", "wc
 _SHELL_SEARCHERS = ("rg", "grep", "ag", "ack", "fd", "find", "ls", "tree")
 _SHELL_SEPARATORS = ("|", "||", "&&", ";", "&")
 _VALUE_FLAGS = {"head": ("-n", "-c"), "tail": ("-n", "-c"), "sed": ("-e", "-f"), "wc": ()}
+
+
+def split_command(command: str) -> list[str]:
+    """Whitespace-separated words, honouring '...' and "..." quoting (enough
+    for both sh and cmd command lines; backslashes are kept literally, as
+    Windows paths need)."""
+    words: list[str] = []
+    current: list[str] = []
+    quote = ""
+    started = False
+    for ch in command:
+        if quote:
+            if ch == quote:
+                quote = ""
+            else:
+                current.append(ch)
+        elif ch in "'\"":
+            quote = ch
+            started = True
+        elif ch.isspace():
+            if started or current:
+                words.append("".join(current))
+                current, started = [], False
+        else:
+            current.append(ch)
+    if started or current:
+        words.append("".join(current))
+    return words
 
 
 def _spaced_separators(command: str) -> str:
@@ -837,508 +898,14 @@ def ack_card(ack: dict[str, Any], decision: str, fallback_path: Optional[str]) -
     return "\n".join(lines)
 
 
-# --- shared install logic for Claude-Code-shaped JSON hook configs -------------
-# Claude Code's settings.json and Codex's hooks.json share the same
-# {"hooks": {Event: [{matcher?, hooks: [{type, command, timeout}]}]}} shape.
-
-
-class SettingsError(Exception):
-    """A config file exists but cannot be understood: never overwrite it."""
-
-
-class SettingsFormat:
-    """How a settings file was written, so a rewrite keeps it that way: its
-    encoding and byte-order mark, its line ending, and whether it carried
-    comments (which a rewrite would drop, so such a file is never rewritten)."""
-
-    __slots__ = ("encoding", "bom", "newline", "commented")
-
-    def __init__(self, encoding: str = "utf-8", bom: bytes = b"", newline: str = "\n", commented: bool = False) -> None:
-        self.encoding = encoding
-        self.bom = bom
-        self.newline = newline
-        self.commented = commented
-
-
-_BOMS: tuple[tuple[bytes, str], ...] = (
-    (b"\xef\xbb\xbf", "utf-8"),
-    (b"\xff\xfe", "utf-16-le"),
-    (b"\xfe\xff", "utf-16-be"),
-)
-
-
-def strip_json_comments(text: str) -> str:
-    """`text` with // and /* */ comments outside strings blanked out (the
-    JSONC that Gemini CLI, Cursor and VS Code accept). Line structure is kept
-    so a JSON error still points at the right line."""
-    out: list[str] = []
-    i, n = 0, len(text)
-    in_string = False
-    while i < n:
-        ch = text[i]
-        if in_string:
-            out.append(ch)
-            if ch == "\\" and i + 1 < n:
-                out.append(text[i + 1])
-                i += 2
-                continue
-            if ch == '"':
-                in_string = False
-            i += 1
-            continue
-        if ch == '"':
-            in_string = True
-            out.append(ch)
-            i += 1
-        elif text.startswith("//", i):
-            end = text.find("\n", i)
-            i = n if end < 0 else end
-        elif text.startswith("/*", i):
-            end = text.find("*/", i + 2)
-            chunk = text[i:] if end < 0 else text[i : end + 2]
-            out.append("".join(c if c == "\n" else " " for c in chunk))
-            i = n if end < 0 else end + 2
-        else:
-            out.append(ch)
-            i += 1
-    return "".join(out)
-
-
-def read_settings(path: Path) -> tuple[dict[str, Any], SettingsFormat]:
-    """Parse an existing JSON settings file and how it was written, or raise
-    SettingsError with a message fit for the user (never a traceback).
-
-    Accepts UTF-8 (with or without a BOM), UTF-16 with a BOM (what Windows
-    PowerShell 5.1's `>` writes) and comments. Never returns {} for content it
-    failed to understand: the caller writes this file back, so a silent empty
-    dict would replace the user's own settings.
-    """
-    import json
-
-    fmt = SettingsFormat()
-    try:
-        if not path.exists():
-            return {}, fmt
-        raw = path.read_bytes()
-    except OSError as exc:
-        raise SettingsError(f"cannot read {path} ({exc.strerror or exc}), fix it first") from None
-    for bom, encoding in _BOMS:
-        if raw.startswith(bom):
-            fmt.bom, fmt.encoding = bom, encoding
-            raw = raw[len(bom) :]
-            break
-    try:
-        text = raw.decode(fmt.encoding)
-    except UnicodeDecodeError:
-        raise SettingsError(
-            f"{path} is not UTF-8 or UTF-16 text, re-save it as UTF-8 first (hivelane never rewrites a file it cannot read)"
-        ) from None
-    if "\r\n" in text:
-        fmt.newline = "\r\n"
-    if not text.strip():
-        return {}, fmt
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError as exc:
-        stripped = strip_json_comments(text)
-        if stripped == text:
-            raise SettingsError(f"{path} is not valid JSON ({exc}), fix it first") from None
-        try:
-            data = json.loads(stripped)
-        except json.JSONDecodeError as exc2:
-            raise SettingsError(f"{path} is not valid JSON ({exc2}), fix it first") from None
-        fmt.commented = True
-    if not isinstance(data, dict):
-        raise SettingsError(f"{path} does not contain a JSON object, refusing to overwrite")
-    return data, fmt
-
-
-def load_settings(path: Path) -> dict[str, Any]:
-    """Parse an existing JSON settings file, or raise SettingsError."""
-    return read_settings(path)[0]
-
-
-def inside_root(root: Path, path: Path) -> bool:
-    """Whether `path` can be written without leaving the checkout at `root`:
-    no part of it below `root` is a symlink, and it resolves inside `root`.
-    A repo's files come from whoever committed them, so a committed symlink
-    (AGENTS.md -> ~/.ssh/config) must never be written through."""
-    from pathlib import Path
-
-    root, path = Path(root), Path(path)
-    try:
-        rel = path.relative_to(root)
-    except ValueError:
-        return False
-    current = root
-    for part in rel.parts:
-        current = current / part
-        if current.is_symlink():
-            return False
-    try:
-        return current.resolve().is_relative_to(root.resolve())
-    except (OSError, RuntimeError):
-        return False
-
-
-def check_inside_root(root: Path, path: Path) -> None:
-    """Raise SettingsError unless `path` is safe to write (inside_root)."""
-    if not inside_root(root, path):
-        raise SettingsError(f"{path} is a symlink or leads outside {root}, refusing to write through it")
-
-
-def save_settings(path: Path, settings: dict[str, Any], fmt: Optional[SettingsFormat] = None) -> None:
-    """Write `settings` back atomically (temp file + os.replace, so a crash or a
-    concurrent writer never sees a torn file), keeping the file's encoding,
-    BOM and line ending, and non-ASCII text as written."""
-    import json
-
-    fmt = fmt or SettingsFormat()
-    if fmt.commented:
-        raise SettingsError(f"{path} has comments, which rewriting it would drop, refusing to overwrite")
-    text = json.dumps(settings, indent=2, ensure_ascii=False) + "\n"
-    if fmt.newline != "\n":
-        text = text.replace("\n", fmt.newline)
-    data = fmt.bom + text.encode(fmt.encoding)
-    target = path.resolve() if path.is_symlink() else path
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_name(f".{target.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
-    try:
-        with open(tmp, "xb") as handle:
-            handle.write(data)
-        os.replace(tmp, target)
-    except BaseException:
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
-        raise
-
-
-# --- recognising hivelane's own hook entries --------------------------------------
-# Structured, not a substring: the command is split into words and must invoke
-# hivelane itself (`hivelane`, an absolute path to it, `python -m hivelane[.cli]`,
-# or any of those behind a wrapper such as `uv run`) followed by `hook <id>`
-# for a registered agent. `./lint-hivelane hooks.sh` is not ours.
-
-HIVELANE_EXECUTABLES: tuple[str, ...] = ("hivelane", "hivelane.exe", "hivelane.cmd", "hivelane.bat")
-HIVELANE_MODULES: tuple[str, ...] = ("hivelane", "hivelane.cli")
-
-
-def split_command(command: str) -> list[str]:
-    """Whitespace-separated words, honouring '...' and "..." quoting (enough
-    for both sh and cmd command lines; backslashes are kept literally, as
-    Windows paths need)."""
-    words: list[str] = []
-    current: list[str] = []
-    quote = ""
-    started = False
-    for ch in command:
-        if quote:
-            if ch == quote:
-                quote = ""
-            else:
-                current.append(ch)
-        elif ch in "'\"":
-            quote = ch
-            started = True
-        elif ch.isspace():
-            if started or current:
-                words.append("".join(current))
-                current, started = [], False
-        else:
-            current.append(ch)
-    if started or current:
-        words.append("".join(current))
-    return words
-
-
-def parse_hook_command(command: Any) -> Optional[tuple[str, list[str], list[str]]]:
-    """(agent id, words before the hivelane invocation, words after `hook
-    <id>`) when `command` runs `hivelane hook <registered id>`, else None."""
-    if not isinstance(command, str) or "hook" not in command:
-        return None
-    from hivelane.adapters import REGISTRY
-
-    words = split_command(command)
-    for index, word in enumerate(words):
-        name = _basename(word)
-        if name in HIVELANE_EXECUTABLES:
-            prefix, rest = words[:index], index + 1
-        elif (
-            word == "-m"
-            and index >= 1
-            and _basename(words[index - 1]).startswith(PYTHON_PREFIXES)
-            and index + 1 < len(words)
-            and words[index + 1] in HIVELANE_MODULES
-        ):
-            prefix, rest = words[: index - 1], index + 2
-        else:
-            continue
-        # Only launchers may come first (`uv run`, `env FOO=1`, ...): in
-        # `echo hivelane hook x` hivelane is an argument, not the command.
-        if not all(_launcher_word(w) for w in prefix):
-            return None
-        if rest + 1 < len(words) and words[rest] == "hook" and words[rest + 1] in REGISTRY:
-            return words[rest + 1], prefix, words[rest + 2 :]
-        return None
-    return None
-
-
-PYTHON_PREFIXES: tuple[str, ...] = ("python", "py")
-LAUNCHERS: tuple[str, ...] = (
-    "uv", "uvx", "pipx", "npx", "poetry", "pdm", "rye", "hatch", "run", "exec", "env", "--", "&", "call",
-)
-
-
-def _basename(word: str) -> str:
-    return word.replace("\\", "/").rsplit("/", 1)[-1].lower()
-
-
-def _launcher_word(word: str) -> bool:
-    name = _basename(word)
-    if name.endswith(".exe"):
-        name = name[:-4]
-    return name in LAUNCHERS or word.startswith("-") or ("=" in word and not word.startswith("="))
-
-
-def _is_hivelane(hook: Any) -> bool:
-    return isinstance(hook, dict) and parse_hook_command(hook.get("command")) is not None
-
-
-def is_canonical_command(command: str, agent_id: str) -> bool:
-    """`command` is exactly what hivelane writes by default (bare `hivelane hook
-    <id>`), as opposed to a form the user customised: extra flags such as
-    --port, a wrapper, an absolute path."""
-    return split_command(split_hold(command)[0]) == ["hivelane", "hook", agent_id]
-
-
-HOLD_FLAG = " --hold "
-
-
-def split_hold(command: str) -> tuple[str, str]:
-    """`command` without its trailing `--hold N`, and that N ("" = none)."""
-    head, flag, value = command.rpartition(HOLD_FLAG)
-    return (head, value) if flag and value.isdigit() else (command, "")
-
-
-def _entries(group: Any) -> Optional[list[Any]]:
-    """A group's hook list, or None when the group is not a well-formed one."""
-    if not isinstance(group, dict):
-        return None
-    entries = group.get("hooks")
-    return entries if isinstance(entries, list) else None
-
-
-def has_hivelane(groups: list[Any]) -> bool:
-    return any(any(_is_hivelane(h) for h in _entries(g) or []) for g in groups)
-
-
-def has_hivelane_hooks(settings: dict[str, Any], events: Any) -> bool:
-    """Every one of `events` carries a hivelane hook entry."""
-    hooks = settings.get("hooks")
-    if not isinstance(hooks, dict):
-        return False
-    return all(isinstance(hooks.get(e), list) and has_hivelane(hooks[e]) for e in events)
-
-
-def _existing_command(entries: list[Any]) -> Optional[str]:
-    """The first hivelane hook command among flat hook entries."""
-    for entry in entries:
-        if _is_hivelane(entry):
-            return str(entry["command"])
-    return None
-
-
-def keep_user_command(existing: Optional[str], desired: str) -> str:
-    """The command a reinstall writes: the user's own when they customised
-    hivelane's entry for the same agent (a --port, a wrapper, an absolute
-    path), otherwise hivelane's current default."""
-    if existing is None:
-        return desired
-    mine, theirs = parse_hook_command(desired), parse_hook_command(existing)
-    if mine is None or theirs is None or mine[0] != theirs[0]:
-        return desired
-    # --hold belongs to the timeout of the entry it is installed in, so it
-    # comes from the desired entry, never from another entry of the user's;
-    # only a value they set themselves (`--hold 0` = never wait) is kept.
-    plain, theirs_hold = split_hold(existing)
-    wanted, hold = split_hold(desired)
-    if theirs_hold == "0" and hold:
-        hold = "0"
-    command = wanted if is_canonical_command(existing, theirs[0]) else plain
-    if not hold or not _plain_flags(theirs[2]):
-        return command
-    return f"{command}{HOLD_FLAG}{hold}"
-
-
-def _plain_flags(words: list[str]) -> bool:
-    """Only hivelane's own flags follow the agent id, so one more can be
-    added at the end; after `|| true` it would go to another program."""
-    return all(w in ("--port", "--hold") or w.startswith("--port=") or w.isdigit() for w in words)
-
-
-def _with_command(entries: list[Any], command: str) -> list[Any]:
-    return [{**e, "command": command} if _is_hivelane(e) else e for e in entries]
-
-
-def merge_hooks(settings: dict[str, Any], desired: dict[str, list[dict[str, Any]]]) -> list[str]:
-    """Add hivelane's hook entries without disturbing anything already there.
-
-    An older hivelane entry (a narrower matcher, another timeout) is upgraded
-    in place of being duplicated; a command the user customised is kept.
-    """
-    hooks = settings.get("hooks")
-    if not isinstance(hooks, dict):
-        if hooks is not None:
-            raise SettingsError("the existing `hooks` entry is not an object, refusing to overwrite")
-        hooks = settings["hooks"] = {}
-    for event in desired:
-        # Checked up front, so a refusal leaves `settings` untouched.
-        if hooks.get(event) is not None and not isinstance(hooks[event], list):
-            raise SettingsError(f"hooks.{event} is not a list, refusing to overwrite")
-    changes: list[str] = []
-    for event, groups in desired.items():
-        existing = hooks.get(event)
-        if existing is None:
-            existing = hooks[event] = []
-        current = None
-        for group in existing:
-            current = current or _existing_command(_entries(group) or [])
-        if current is not None:
-            wanted = [
-                {**g, "hooks": _with_command(g["hooks"], keep_user_command(current, _existing_command(g["hooks"]) or current))}
-                for g in groups
-            ]
-            if all(group in existing for group in wanted):
-                continue
-            existing[:] = _without_hivelane(existing)
-            groups = wanted
-        existing.extend(groups)
-        changes.append(event)
-    return changes
-
-
-def _without_hivelane(groups: list[Any]) -> list[Any]:
-    """`groups` minus hivelane's entries; a group hivelane emptied goes, any
-    other group (malformed, or empty to begin with) stays exactly as it was."""
-    kept_groups: list[Any] = []
-    for group in groups:
-        entries = _entries(group)
-        if entries is None:
-            kept_groups.append(group)
-            continue
-        kept = [hook for hook in entries if not _is_hivelane(hook)]
-        if len(kept) == len(entries):
-            kept_groups.append(group)
-        elif kept:
-            kept_groups.append({**group, "hooks": kept})
-    return kept_groups
-
-
-def remove_hooks(settings: dict[str, Any], events: Any = None) -> list[str]:
-    """Take hivelane's entries out of `settings` (of these events, or of all)."""
-    hooks = settings.get("hooks")
-    if not isinstance(hooks, dict):
-        return []
-    changes: list[str] = []
-    for event in list(hooks) if events is None else [e for e in events if e in hooks]:
-        groups = hooks.get(event)
-        if not isinstance(groups, list):
-            continue
-        kept_groups = _without_hivelane(groups)
-        if kept_groups == groups:
-            continue
-        changes.append(event)
-        if kept_groups:
-            hooks[event] = kept_groups
-        else:
-            del hooks[event]
-    if changes and not hooks:
-        settings.pop("hooks", None)
-    return changes
-
-
-def _refuse_commented(path: Path, desired: Optional[dict[str, Any]] = None) -> None:
-    import json
-
-    message = f"{path} has comments, which rewriting it would drop, refusing to overwrite."
-    if desired is not None:
-        message += f" Add hivelane's entries by hand under \"hooks\":\n{json.dumps(desired, indent=2)}"
-    raise SettingsError(message)
-
-
-def install_json_hooks(path: Path, desired: dict[str, list[dict[str, Any]]]) -> list[str]:
-    settings, fmt = read_settings(path)
-    added = merge_hooks(settings, desired)
-    if added:
-        if fmt.commented:
-            _refuse_commented(path, desired)
-        save_settings(path, settings, fmt)
-    return added
-
-
-def uninstall_json_hooks(path: Path, events: Any = None) -> list[str]:
-    if not path.exists():
-        return []
-    settings, fmt = read_settings(path)
-    removed = remove_hooks(settings, events)
-    if removed:
-        if fmt.commented:
-            _refuse_commented(path)
-        save_settings(path, settings, fmt)
-    return removed
-
-
-def json_hooks_installed(path: Path, events: Any) -> bool:
-    try:
-        return has_hivelane_hooks(load_settings(path), events)
-    except (SettingsError, OSError, UnicodeDecodeError):
-        return False
-
-
-# --- the command an installed hook runs ------------------------------------------
-
-
-def hivelane_on_path() -> bool:
-    """Whether a bare `hivelane` resolves on this PATH (a seam for tests). The
-    agent's own PATH may differ; this is the best evidence install has."""
-    import shutil
-
-    return shutil.which("hivelane") is not None
-
-
-def _quoted(path: str) -> str:
-    # Double quotes work in sh and cmd alike, and keep a Windows path's
-    # backslashes literal in sh.
-    return f'"{path}"'
-
-
-def absolute_hivelane() -> str:
-    """This install's hivelane as an absolute command: the console script next
-    to the running interpreter, else `<python> -m hivelane.cli`."""
-    import sys
-
-    scripts = os.path.dirname(os.path.abspath(sys.executable))
-    for name in ("hivelane.exe", "hivelane"):
-        candidate = os.path.join(scripts, name)
-        if os.path.isfile(candidate):
-            return _quoted(candidate)
-    return f"{_quoted(sys.executable)} -m hivelane.cli"
-
-
-def hook_command_for(agent_id: str) -> str:
-    """`hivelane hook <id>` when hivelane is on PATH, else the same through an
-    absolute path, so the agent can run it from wherever it starts hooks."""
-    if hivelane_on_path():
-        return f"hivelane hook {agent_id}"
-    return f"{absolute_hivelane()} hook {agent_id}"
-
-
 # --- the adapter object ----------------------------------------------------------
 
 USER_SCOPE = "user"
 PROJECT_SCOPE = "project"
+
+# How long an installed hook may wait, as a flag of its own command (read by
+# hivelane.cli), so that it always comes with that entry's timeout.
+HOLD_FLAG = " --hold "
 
 # How long an agent that finished its turn waits in the hook for more work.
 # Waiting costs no tokens and nothing can wake a session that went idle, but a
@@ -1376,8 +943,10 @@ class Adapter:
 
     @property
     def hook_command(self) -> str:
-        """The command install writes (see hook_command_for)."""
-        return hook_command_for(self.id)
+        """The command install writes (see hook_install.hook_command_for)."""
+        from hivelane.adapters import hook_install
+
+        return hook_install.hook_command_for(self.id)
 
     def detect(self) -> Any:
         """The hivelane.detect.DetectedAgent for this agent, or None."""
@@ -1465,7 +1034,9 @@ class JsonHooksAdapter(Adapter):
         hivelane's writes to a file elsewhere on the machine."""
         path = self.settings_path(scope, root)
         if scope != USER_SCOPE:
-            check_inside_root(root, path)
+            from hivelane.adapters import hook_install
+
+            hook_install.check_inside_root(root, path)
         return path
 
     def settings_for(self, scope: str) -> dict[str, list[dict[str, Any]]]:
@@ -1473,27 +1044,39 @@ class JsonHooksAdapter(Adapter):
         return self.hook_settings()
 
     def install(self, scope: str, root: Any = None) -> list[str]:
-        return install_json_hooks(self.writable_settings_path(scope, root), self.settings_for(scope))
+        from hivelane.adapters import hook_install
+
+        return hook_install.install_json_hooks(self.writable_settings_path(scope, root), self.settings_for(scope))
 
     def uninstall(self, scope: str, root: Any = None) -> list[str]:
-        return uninstall_json_hooks(self.writable_settings_path(scope, root))
+        from hivelane.adapters import hook_install
+
+        return hook_install.uninstall_json_hooks(self.writable_settings_path(scope, root))
 
     def is_installed(self, scope: str, root: Any = None) -> bool:
-        return json_hooks_installed(self.settings_path(scope, root), tuple(self.hook_settings()))
+        from hivelane.adapters import hook_install
+
+        return hook_install.json_hooks_installed(self.settings_path(scope, root), tuple(self.hook_settings()))
 
     def turn_end_state(self) -> str:
+        from hivelane.adapters import hook_install
+
         wanted = self.turn_end_settings()
         try:
-            settings = load_settings(self.settings_path(USER_SCOPE))
-            if not wanted or not has_hivelane_hooks(settings, tuple(wanted)):
+            settings = hook_install.load_settings(self.settings_path(USER_SCOPE))
+            if not wanted or not hook_install.has_hivelane_hooks(settings, tuple(wanted)):
                 return ""
-            return "old" if merge_hooks(settings, wanted) else "ok"
-        except (SettingsError, OSError):
+            return "old" if hook_install.merge_hooks(settings, wanted) else "ok"
+        except (hook_install.SettingsError, OSError):
             return ""
 
     def install_turn_end(self) -> list[str]:
+        from hivelane.adapters import hook_install
+
         wanted = self.turn_end_settings()
-        return install_json_hooks(self.settings_path(USER_SCOPE), wanted) if wanted else []
+        return hook_install.install_json_hooks(self.settings_path(USER_SCOPE), wanted) if wanted else []
 
     def uninstall_turn_end(self) -> list[str]:
-        return uninstall_json_hooks(self.settings_path(USER_SCOPE), tuple(self.turn_end_settings()))
+        from hivelane.adapters import hook_install
+
+        return hook_install.uninstall_json_hooks(self.settings_path(USER_SCOPE), tuple(self.turn_end_settings()))

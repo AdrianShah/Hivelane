@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from hivelane import adapters, agent_docs, cli
-from hivelane.adapters import base
+from hivelane.adapters import base, hook_install
 
 
 def link(path: Path, target: str) -> None:
@@ -83,9 +83,9 @@ def test_project_hook_install_refuses_a_symlinked_settings_file(home: Path, agen
     outside.write_text('{"keep": 1}', encoding="utf-8")
     link(path, "../../../dummy_user_settings.json")
 
-    with pytest.raises(base.SettingsError):
+    with pytest.raises(hook_install.SettingsError):
         adapter.install(base.PROJECT_SCOPE, repo)
-    with pytest.raises(base.SettingsError):
+    with pytest.raises(hook_install.SettingsError):
         adapter.uninstall(base.PROJECT_SCOPE, repo)
     assert json.loads(outside.read_text(encoding="utf-8")) == {"keep": 1}
     assert path.is_symlink()
@@ -95,7 +95,7 @@ def test_project_hook_install_refuses_a_symlinked_config_dir(home: Path) -> None
     repo = home / "src" / "repo"
     (home / "elsewhere").mkdir()
     link(repo / ".claude", "../../elsewhere")
-    with pytest.raises(base.SettingsError):
+    with pytest.raises(hook_install.SettingsError):
         adapters.load("claude-code").install(base.PROJECT_SCOPE, repo)
     assert list((home / "elsewhere").iterdir()) == []
 

@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from hivelane import adapters, cli, hook_fast, turn_end_hooks
-from hivelane.adapters import base, cursor, gemini_cli
+from hivelane.adapters import base, cursor, gemini_cli, hook_install
 from hivelane.events import EventAck
 from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
 from hivelane.tests.test_adapter_conformance import load_fixture
@@ -189,7 +189,7 @@ def theirs(agent: str) -> dict[str, Any]:
 def test_the_wait_fits_the_timeout_installed_with_it(agent: str) -> None:
     (entry,) = adapters.load(agent).turn_end_settings()[STOP_EVENT[agent]]
     entry = entry["hooks"][0] if "hooks" in entry else entry
-    _, hold = base.split_hold(entry["command"])
+    _, hold = hook_install.split_hold(entry["command"])
     seconds = entry["timeout"] / (1000 if agent == "gemini-cli" else 1)
     assert 0 < int(hold) <= hook_fast.MAX_HOLD_SECONDS
     assert int(hold) + hook_fast.TURN_END_GRACE + 4 <= seconds <= 120

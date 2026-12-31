@@ -193,9 +193,9 @@ def _edit_hints(tool_input: dict[str, Any], cwd: str) -> dict[str, list[dict[str
             hints.setdefault(_absolute(path, cwd), []).extend(found)
     if not hints:
         value = tool_input.get("file_path") or tool_input.get("path")
-        found = base.string_hints(tool_input)
-        if isinstance(value, str) and value and found:
-            hints[_absolute(value, cwd)] = found
+        replaced = base.string_hints(tool_input)
+        if isinstance(value, str) and value and replaced:
+            hints[_absolute(value, cwd)] = replaced
     return hints
 
 

@@ -15,8 +15,12 @@ from typing import Any
 import pytest
 
 from hivelane import adapters, hook_fast
+from hivelane.adapters import base, hook_install
 from hivelane.tests.test_adapter_conformance import ACKS, TURN_END_AGENTS, load_fixture
 from hivelane.tests.test_hook_fast import HEAVY, SLOW_STDLIB, stub_daemon, unused_port  # noqa: F401
+
+# Installing is not the hook's business: nothing on its path may load this.
+INSTALL_HALF = "hivelane.adapters.hook_install"
 
 PROBE = r"""
 import sys
@@ -64,6 +68,7 @@ def test_hook_never_imports_the_daemon_stack(
     assert not roots & SLOW_STDLIB, f"hook imported slow stdlib {sorted(roots & SLOW_STDLIB)}"
     other = {m for a in adapters.ids() if a != agent for m in [adapters.REGISTRY[a]]}
     assert not any(name in other for name in ast.literal_eval(loaded_line.removeprefix("LOADED=")))
+    assert INSTALL_HALF not in ast.literal_eval(loaded_line.removeprefix("LOADED="))
 
     stdout = result.stdout.decode()
     adapter = adapters.load(agent)
@@ -119,10 +124,25 @@ def test_turn_end_hook_is_cheap_and_silent(
     loaded_line = next(line for line in stderr.splitlines() if line.startswith("LOADED="))
     roots = {name.split(".")[0] for name in ast.literal_eval(loaded_line.removeprefix("LOADED="))}
     assert not roots & (HEAVY | SLOW_STDLIB)
+    assert INSTALL_HALF not in ast.literal_eval(loaded_line.removeprefix("LOADED="))
     assert bool(result.stdout) == (scenario == "work")
     assert [e["kind"] for e in state["events"]] == ([] if scenario == "no-daemon" else ["turn_end"])
     # Neither a daemon started nor an offline notice recorded.
     assert sorted(p.name for p in home.iterdir()) == ["token"]
+
+
+def test_base_hands_out_the_install_names_without_loading_them() -> None:
+    """hivelane.cli and others read them from base; base itself must not import
+    the module they live in until one is asked for."""
+    code = (
+        "import sys; from hivelane.adapters import base; "
+        f"assert {INSTALL_HALF!r} not in sys.modules; base.SettingsError; assert {INSTALL_HALF!r} in sys.modules"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=30)
+    for name in base._INSTALL_NAMES:
+        assert getattr(base, name) is getattr(hook_install, name)
+    with pytest.raises(AttributeError, match="no_such_name"):
+        base.no_such_name  # noqa: B018
 
 
 def _run(agent: str, payload: Any, port: int, monkeypatch: pytest.MonkeyPatch, home: Path) -> tuple[int, str]:

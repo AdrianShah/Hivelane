@@ -371,32 +371,34 @@ def render_ack(event: dict[str, Any], ack: Any) -> str:
 
 def merge_hooks(path: Path, settings: dict[str, Any], desired: dict[str, list[dict[str, Any]]]) -> list[str]:
     """Add or upgrade hivelane's entries in `settings`; the events changed."""
+    from hivelane.adapters import hook_install
+
     hooks = settings.get("hooks")
     if not isinstance(hooks, dict):
         if hooks is not None:
-            raise base.SettingsError(f"{path}: `hooks` is not an object, refusing to overwrite")
+            raise hook_install.SettingsError(f"{path}: `hooks` is not an object, refusing to overwrite")
         hooks = {}
     changes: list[str] = []
     for event, entries in desired.items():
         existing = hooks.get(event)
         if existing is not None and not isinstance(existing, list):
-            raise base.SettingsError(f"{path}: hooks.{event} is not a list, refusing to overwrite")
+            raise hook_install.SettingsError(f"{path}: hooks.{event} is not a list, refusing to overwrite")
         existing = existing or []
-        current = base._existing_command(existing)
+        current = hook_install._existing_command(existing)
         if current is not None:
             # Upgrade an older hivelane entry (matcher, timeout), keeping a
             # command the user customised.
             wanted = [
-                {**e, "command": base.keep_user_command(current, e["command"])} if base._is_hivelane(e) else e
+                {**e, "command": hook_install.keep_user_command(current, e["command"])} if hook_install._is_hivelane(e) else e
                 for e in entries
             ]
             # A loop limit is a brake the person may have set: a reinstall
             # must not quietly loosen it.
-            limit = next((e["loop_limit"] for e in existing if base._is_hivelane(e) and "loop_limit" in e), LOOP_LIMIT)
+            limit = next((e["loop_limit"] for e in existing if hook_install._is_hivelane(e) and "loop_limit" in e), LOOP_LIMIT)
             wanted = [{**e, "loop_limit": limit} if "loop_limit" in e else e for e in wanted]
             if all(e in existing for e in wanted):
                 continue
-            existing = [e for e in existing if not base._is_hivelane(e)]
+            existing = [e for e in existing if not hook_install._is_hivelane(e)]
             entries = wanted
         hooks[event] = existing + entries
         changes.append(event)
@@ -407,12 +409,14 @@ def merge_hooks(path: Path, settings: dict[str, Any], desired: dict[str, list[di
 
 
 def install_hooks(path: Path, desired: dict[str, list[dict[str, Any]]]) -> list[str]:
-    settings, fmt = base.read_settings(path)
+    from hivelane.adapters import hook_install
+
+    settings, fmt = hook_install.read_settings(path)
     changes = merge_hooks(path, settings, desired)
     if changes:
         if fmt.commented:
-            base._refuse_commented(path, desired)
-        base.save_settings(path, settings, fmt)
+            hook_install._refuse_commented(path, desired)
+        hook_install.save_settings(path, settings, fmt)
     return changes
 
 
@@ -420,7 +424,9 @@ def uninstall_hooks(path: Path, events: Any = None) -> list[str]:
     """Take hivelane's entries out (of these events, or of all)."""
     if not path.exists():
         return []
-    settings, fmt = base.read_settings(path)
+    from hivelane.adapters import hook_install
+
+    settings, fmt = hook_install.read_settings(path)
     hooks = settings.get("hooks")
     if not isinstance(hooks, dict):
         return []
@@ -429,7 +435,7 @@ def uninstall_hooks(path: Path, events: Any = None) -> list[str]:
         entries = hooks[event]
         if not isinstance(entries, list):
             continue
-        kept = [e for e in entries if not base._is_hivelane(e)]
+        kept = [e for e in entries if not hook_install._is_hivelane(e)]
         if len(kept) == len(entries):
             continue
         changes.append(event)
@@ -439,21 +445,23 @@ def uninstall_hooks(path: Path, events: Any = None) -> list[str]:
             del hooks[event]
     if changes:
         if fmt.commented:
-            base._refuse_commented(path)
+            hook_install._refuse_commented(path)
         if not hooks:
             del settings["hooks"]
-        base.save_settings(path, settings, fmt)
+        hook_install.save_settings(path, settings, fmt)
     return changes
 
 
 def hooks_installed(path: Path, events: Any) -> bool:
+    from hivelane.adapters import hook_install
+
     try:
-        hooks = base.load_settings(path).get("hooks")
-    except (base.SettingsError, OSError, UnicodeDecodeError):
+        hooks = hook_install.load_settings(path).get("hooks")
+    except (hook_install.SettingsError, OSError, UnicodeDecodeError):
         return False
     if not isinstance(hooks, dict):
         return False
-    return all(isinstance(hooks.get(e), list) and any(base._is_hivelane(x) for x in hooks[e]) for e in events)
+    return all(isinstance(hooks.get(e), list) and any(hook_install._is_hivelane(x) for x in hooks[e]) for e in events)
 
 
 class CursorAdapter(base.JsonHooksAdapter):
@@ -510,12 +518,14 @@ class CursorAdapter(base.JsonHooksAdapter):
         return hooks_installed(self.settings_path(scope, root), tuple(self.hook_settings()))
 
     def turn_end_state(self) -> str:
+        from hivelane.adapters import hook_install
+
         path, wanted = self.settings_path(base.USER_SCOPE), self.turn_end_settings()
         try:
             if not hooks_installed(path, tuple(wanted)):
                 return ""
-            return "old" if merge_hooks(path, base.load_settings(path), wanted) else "ok"
-        except (base.SettingsError, OSError):
+            return "old" if merge_hooks(path, hook_install.load_settings(path), wanted) else "ok"
+        except (hook_install.SettingsError, OSError):
             return ""
 
     def install_turn_end(self) -> list[str]:
