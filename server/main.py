@@ -195,7 +195,8 @@ log.info(
     config.MAX_MEMBERS or "unlimited",
 )
 
-room_manager = RoomManager()
+# Annotated because the callbacks above refer to it before this line.
+room_manager: RoomManager = RoomManager()
 
 # --- owner webhooks (server/webhooks.py) ----------------------------------------
 # Looked up through room_manager on every call, so tests can swap it.
