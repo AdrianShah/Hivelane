@@ -413,9 +413,12 @@ def plan_repo(
 def _plan_repo(updates: list[PendingUpdate], repo_id: str, budget: int) -> tuple[MergePlan, int]:
     reports = [u for u in updates if u.files]
     members = sorted((_member(u) for u in reports), key=lambda m: (m.since, m.user_id))
-    # One report per member and repo is what the relay keeps; be safe anyway.
-    seen: set[str] = set()
-    members = [m for m in members if not (m.user_id in seen or seen.add(m.user_id))]
+    # One report per member and repo is what the relay keeps; be safe anyway
+    # and take the earliest of each member.
+    first: dict[str, _Member] = {}
+    for member in members:
+        first.setdefault(member.user_id, member)
+    members = list(first.values())
     extra = members[MAX_MEMBERS:]
     members = members[:MAX_MEMBERS]
     fit, used = _within_budget(members, max(0, budget))

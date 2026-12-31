@@ -84,7 +84,7 @@ log = logging.getLogger(__name__)
 # httpx logs every request's full URL at INFO ("HTTP Request: POST
 # https://hooks.slack.com/services/..."), and a webhook URL is a credential.
 # Keep httpx's own logging to warnings and up (it is process-wide, so the
-# Gemini client's request lines go quiet too).
+# request lines of directory.py's owner health probe go quiet too).
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
 WebhookKind = Literal["slack", "discord", "generic"]
