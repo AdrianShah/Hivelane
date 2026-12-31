@@ -782,7 +782,7 @@ class Daemon:
         if task is None:
             task = asyncio.create_task(self._discover_and_register(cwd))
             self._discovering[cwd] = task
-            task.add_done_callback(lambda _t, cwd=cwd: self._discovering.pop(cwd, None))
+            task.add_done_callback(lambda _t: self._discovering.pop(cwd, None))
         # Shielded: a hook that gives up must not cancel the registration the
         # next hook from the same repo will want.
         return await asyncio.shield(task)
@@ -1074,7 +1074,7 @@ class Daemon:
         conn.brief_desk = self.briefs
         task = conn.start()
         if self._default is None or conn is not self._default.connection:
-            task.add_done_callback(lambda _t, conn=conn: self._report_fatal(conn))
+            task.add_done_callback(lambda _t: self._report_fatal(conn))
 
     @staticmethod
     def _report_fatal(conn: RoomConnection) -> None:

@@ -666,6 +666,7 @@ class RoomConnection:
                 siblings=list(siblings),
                 own_names=list(own_names),
                 base_version=self.cipher.content_version(old) if old is not None else "",
+                area_hashes=[],  # the cipher fills them in, in an e2e room
             )
         )
         if not sent:
@@ -1165,6 +1166,7 @@ class RoomConnection:
         | TaskRequest
         | PendingChanges
         | MemberUpdate
+        | MergeOrderRequest
         | NegotiateRequest
         | BriefRequest,
     ) -> bool:
