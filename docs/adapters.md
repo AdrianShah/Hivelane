@@ -64,7 +64,11 @@ agent ◄─stdout + exit──┘
 ## The contract
 
 The authoritative statement is the docstring at the top of
-[`hivelane/adapters/base.py`](../hivelane/adapters/base.py). In short:
+[`hivelane/adapters/base.py`](../hivelane/adapters/base.py), which holds what an
+adapter needs while a hook runs. Reading, merging and writing the agents'
+settings files is in
+[`hivelane/adapters/hook_install.py`](../hivelane/adapters/hook_install.py).
+In short:
 
 | Member | What it must do |
 |--------|-----------------|
@@ -79,7 +83,7 @@ The authoritative statement is the docstring at the top of
 | `context_events` | The event kinds whose output can carry model-visible context (an ack's `context`: a teammate's [negotiation](negotiation.md) request, or the answer to one). The daemon only attaches context to these kinds. Render it with the agent's own mechanism (`additionalContext`, `agent_message`, ...) and `base.ack_context(ack)`, and never as an approval. Defaults to `()`: the agent sees requests only in `hivelane status`. |
 | `settings_path(scope, root)` | The hook config file for `"user"` scope (`root` ignored) or `"project"` scope under `root`. |
 | `turn_end_settings()` | The end-of-turn hook in the agent's config format, when the agent has one that autopilot can use. Defaults to `{}`. It is kept apart from the hooks `install` writes: `install_turn_end`, `uninstall_turn_end` and `turn_end_state` handle it, in the user's own settings only, because an agent with it in two files would ask for work twice and could be given two tasks. |
-| `install` / `uninstall` / `is_installed` | Idempotent and marker-based: Hivelane's entries are found by `hivelane hook` in their command, everything else in the file is left alone, and a file that does not parse raises `SettingsError` and is never overwritten. |
+| `install` / `uninstall` / `is_installed` | Idempotent and marker-based: Hivelane's entries are found by `hivelane hook` in their command, everything else in the file is left alone, and a file that does not parse raises `hook_install.SettingsError` and is never overwritten. |
 
 The event dict fields:
 
@@ -116,9 +120,10 @@ so your module is imported on every file write. It may import only the
 standard library's cheap modules (`os`, `sys`), `hivelane.hook_json` for JSON,
 and `hivelane.adapters.base`. No pydantic, no `json`, `re`, `typing` or
 `pathlib` at module level; use `TYPE_CHECKING = False` for type-only imports.
-Install-time code can import whatever it needs inside the function.
+Install-time code can import whatever it needs inside the function, starting
+with `hivelane.adapters.hook_install`: never import that one at module level.
 `hivelane/tests/test_adapter_hook_path.py` runs every registered adapter in a
-subprocess and fails if anything heavier shows up in `sys.modules`.
+subprocess and fails if it, or anything heavier, shows up in `sys.modules`.
 
 ### Claude Code and Codex at the end of a turn
 
@@ -423,7 +428,8 @@ Adapt the shape to the agent rather than the agent to the shape:
 - An agent whose config is not Claude-Code-shaped JSON subclasses
   `base.Adapter` and implements `settings_path`, `install`, `uninstall` and
   `is_installed` itself, keeping the same marker and never-overwrite rules
-  (see `cursor.py`, whose `hooks.json` is a flat list per event).
+  with the helpers in `hook_install.py` (see `cursor.py`, whose `hooks.json` is
+  a flat list per event).
 - An agent that cannot deny an edit sets `can_block` to `False` and renders a
   block as a clearly worded warning.
 - One native call that edits several files returns one `pre_edit` per file

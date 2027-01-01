@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from hivelane.adapters import base, claude_code, codex, gemini_cli
+from hivelane.adapters import claude_code, codex, gemini_cli, hook_install
 from hivelane.events import NormalizedEvent
 
 
@@ -76,14 +76,14 @@ def test_hook_settings_match_plan_tools_and_reinstall_upgrades() -> None:
     }
     mine = {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo hi"}]}
     settings = {"hooks": {"PostToolUse": [mine, old_group]}}
-    changes = base.merge_hooks(settings, desired)
+    changes = hook_install.merge_hooks(settings, desired)
     assert "PostToolUse" in changes
     post = settings["hooks"]["PostToolUse"]
     assert mine in post and old_group not in post and desired["PostToolUse"][0] in post
     # Idempotent: a second install changes nothing.
     snapshot = json.dumps(settings, sort_keys=True)
-    base.merge_hooks(settings, desired)
-    base.merge_hooks(settings, desired)
+    hook_install.merge_hooks(settings, desired)
+    hook_install.merge_hooks(settings, desired)
     assert json.dumps(settings, sort_keys=True) == snapshot
 
 

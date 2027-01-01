@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from hivelane import adapters, detect
-from hivelane.adapters import base
+from hivelane.adapters import base, hook_install
 from hivelane.events import EventAck, NormalizedEvent
 
 FIXTURES = Path(__file__).parent / "fixtures" / "adapters"
@@ -367,9 +367,9 @@ def test_install_into_missing_and_unparseable(agent: str, tmp_path: Path) -> Non
     assert path.is_file()
 
     path.write_text("{not json", encoding="utf-8")
-    with pytest.raises(base.SettingsError):
+    with pytest.raises(hook_install.SettingsError):
         adapter.install("project", root)
-    with pytest.raises(base.SettingsError):
+    with pytest.raises(hook_install.SettingsError):
         adapter.uninstall("project", root)
     assert path.read_text(encoding="utf-8") == "{not json"
     assert not adapter.is_installed("project", root)
