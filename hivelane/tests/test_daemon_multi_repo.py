@@ -22,7 +22,11 @@ from websockets.asyncio.server import ServerConnection, serve
 
 from hivelane import auth
 from hivelane import daemon as daemon_module
-from hivelane.daemon import Daemon, IgnoreRules, default_name, sanitize_name
+from hivelane import names
+from hivelane import repos
+from hivelane.daemon import Daemon
+from hivelane.ignore import IgnoreRules
+from hivelane.names import default_name, sanitize_name
 from hivelane.events import NormalizedEvent
 
 TIMEOUT = 5.0
@@ -139,10 +143,11 @@ def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
     monkeypatch.setenv("HIVELANE_HOME", str(tmp_path / "home"))
     monkeypatch.delenv("HIVELANE_NAME", raising=False)
     monkeypatch.delenv("HIVELANE_RELAY", raising=False)
-    monkeypatch.setattr(daemon_module, "_repo_ids", {})
-    monkeypatch.setattr(daemon_module, "_repo_roots", {})
-    monkeypatch.setattr(daemon_module, "compute_repo_id", lambda root: f"id-{root.name}")
+    monkeypatch.setattr(repos, "_repo_ids", {})
+    monkeypatch.setattr(repos, "_repo_roots", {})
+    monkeypatch.setattr(repos, "compute_repo_id", lambda root: f"id-{root.name}")
     monkeypatch.setattr(daemon_module, "default_name", lambda root=None: "ada")
+    monkeypatch.setattr(repos, "default_name", lambda root=None: "ada")
     yield
 
 
@@ -388,7 +393,7 @@ def test_single_room_mode_does_not_adopt_repos(tmp_path: Path, monkeypatch: pyte
     async def scenario() -> list[dict[str, Any]]:
         daemon = Daemon("MAIN", "ada")
         await daemon.handle_event(event("intent", repo, prompt="go"))
-        return [json.loads(daemon._outbox.get_nowait()) for _ in range(daemon._outbox.qsize())]
+        return [json.loads(daemon.outbox.bulk.get_nowait()) for _ in range(daemon.outbox.bulk.qsize())]
 
     assert [m["type"] for m in asyncio.run(scenario())] == ["intent"]
 
@@ -604,12 +609,12 @@ def test_derived_names_are_sanitized(monkeypatch: pytest.MonkeyPatch) -> None:
     # default_name here is the real one, imported before the fixture's stub.
     assert sanitize_name("  Ada   Lovelace <ada@x.org> ") == "Ada Lovelace adaxorg"
     assert sanitize_name("Zoë") == "Zo"
-    assert len(sanitize_name("x" * 100)) == daemon_module.NAME_MAX_LENGTH
+    assert len(sanitize_name("x" * 100)) == names.NAME_MAX_LENGTH
 
-    monkeypatch.setattr(daemon_module, "_git", lambda root, *args: "Grace  Hopper!")
+    monkeypatch.setattr(names, "run_git", lambda root, *args: "Grace  Hopper!")
     assert default_name(Path(".")) == "Grace Hopper"
-    monkeypatch.setattr(daemon_module, "_git", lambda root, *args: "")
-    monkeypatch.setattr(daemon_module.getpass, "getuser", lambda: "ghopper$")
+    monkeypatch.setattr(names, "run_git", lambda root, *args: "")
+    monkeypatch.setattr(names.getpass, "getuser", lambda: "ghopper$")
     assert default_name(Path(".")) == "ghopper"
 
 

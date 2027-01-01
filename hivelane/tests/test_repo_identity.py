@@ -14,14 +14,11 @@ from pathlib import Path
 
 import pytest
 
-from hivelane import daemon as daemon_module
-from hivelane.daemon import (
-    Daemon,
-    compute_repo_id,
-    normalize_remote_url,
-    repo_id_for,
-)
+from hivelane import gitinfo, repos
+from hivelane.daemon import Daemon
+from hivelane.repos import repo_id_for
 from hivelane.events import NormalizedEvent
+from hivelane.gitinfo import compute_repo_id, normalize_remote_url
 
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
 
@@ -29,8 +26,8 @@ needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git not inst
 @pytest.fixture(autouse=True)
 def _fresh_caches(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """The repo caches are process-global; tests must not see each other's."""
-    monkeypatch.setattr(daemon_module, "_repo_ids", {})
-    monkeypatch.setattr(daemon_module, "_repo_roots", {})
+    monkeypatch.setattr(repos, "_repo_ids", {})
+    monkeypatch.setattr(repos, "_repo_roots", {})
     yield
 
 
@@ -69,7 +66,7 @@ def _fake_repo(path: Path) -> Path:
 
 def _drain(daemon: Daemon) -> list[dict]:
     messages: list[dict] = []
-    for queue in (daemon._priority_outbox, daemon._outbox):
+    for queue in (daemon.outbox.urgent, daemon.outbox.bulk):
         while not queue.empty():
             messages.append(json.loads(queue.get_nowait()))
     return messages
@@ -163,7 +160,7 @@ def test_missing_git_means_no_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     def no_git(*_args: object, **_kwargs: object) -> None:
         raise FileNotFoundError("git")
 
-    monkeypatch.setattr(daemon_module.subprocess, "run", no_git)
+    monkeypatch.setattr(gitinfo.subprocess, "run", no_git)
 
     assert compute_repo_id(_fake_repo(tmp_path / "r")) == ""
 
@@ -180,7 +177,7 @@ def test_repo_id_is_computed_once_per_root(
         calls.append(root)
         return "feedfacecafebeef"
 
-    monkeypatch.setattr(daemon_module, "compute_repo_id", fake)
+    monkeypatch.setattr(repos, "compute_repo_id", fake)
     root = _fake_repo(tmp_path / "r").resolve()
 
     for _ in range(5):
@@ -198,7 +195,7 @@ def test_pre_edit_does_not_shell_out_per_call(
         calls.append(root)
         return "feedfacecafebeef"
 
-    monkeypatch.setattr(daemon_module, "compute_repo_id", fake)
+    monkeypatch.setattr(repos, "compute_repo_id", fake)
     repo = _fake_repo(tmp_path / "r")
 
     async def scenario() -> list[dict]:
@@ -227,7 +224,7 @@ def test_messages_carry_the_repo_id_of_their_own_cwd(
     """A daemon serving agents in two repos labels each message by its repo,
     and never mixes their changes in one activity message."""
     ids = {"one": "1111111111111111", "two": "2222222222222222"}
-    monkeypatch.setattr(daemon_module, "compute_repo_id", lambda root: ids[root.name])
+    monkeypatch.setattr(repos, "compute_repo_id", lambda root: ids[root.name])
     one = _fake_repo(tmp_path / "one")
     two = _fake_repo(tmp_path / "two")
 
@@ -268,13 +265,13 @@ def test_messages_carry_the_repo_id_of_their_own_cwd(
 def test_outside_a_repo_the_id_is_empty_without_running_git(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    if daemon_module.repo_root(str(tmp_path)) is not None:
+    if repos.repo_root(str(tmp_path)) is not None:
         pytest.skip("the temp directory is itself inside a git repo")
 
     def boom(root: Path) -> str:
         raise AssertionError("git must not run outside a repo")
 
-    monkeypatch.setattr(daemon_module, "compute_repo_id", boom)
+    monkeypatch.setattr(repos, "compute_repo_id", boom)
 
     async def scenario() -> list[dict]:
         daemon = Daemon("TEAM42", "Ada", port=4697)
@@ -313,7 +310,7 @@ def test_root_override_inside_another_repo_does_not_inherit_its_id(
 ) -> None:
     """--root under, say, a dotfiles repo in $HOME must not pick up that repo's
     identity: teammates' dotfiles differ, so they would never match."""
-    monkeypatch.setattr(daemon_module, "compute_repo_id", lambda root: "dotfiles00000000")
+    monkeypatch.setattr(repos, "compute_repo_id", lambda root: "dotfiles00000000")
     home = _fake_repo(tmp_path / "home")
     project = home / "project"
     project.mkdir()

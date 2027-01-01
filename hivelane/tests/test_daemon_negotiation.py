@@ -17,7 +17,9 @@ from websockets.asyncio.server import ServerConnection
 
 from hivelane import crypto, trust
 from hivelane import daemon as daemon_module
-from hivelane.daemon import ApprovalOp, Daemon, NegotiateOp, RoomConnection
+from hivelane.daemon import Daemon
+from hivelane.local_api import ApprovalOp, NegotiateOp
+from hivelane.room_connection import RoomConnection
 from hivelane.protocol import NegotiateRequest, RoomSettings
 from hivelane.tests.test_daemon_multi_repo import StubRelay, event, isolated, make_repo, wait_for  # noqa: F401
 
@@ -69,7 +71,7 @@ def full_trust(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 def test_an_incoming_request_reaches_the_session_that_edited_the_file(capsys: pytest.CaptureFixture[str], full_trust: None) -> None:
     conn = RoomConnection("ROOM", "ada")
-    conn._last_editor[("", REL)] = "s-editor"
+    conn.waits.last_editor[("", REL)] = "s-editor"
     conn._dispatch_frame(update())
     assert "timeout parameter" in capsys.readouterr().out
     inbox = conn.negotiation
@@ -86,7 +88,7 @@ def test_an_untargeted_request_goes_to_whoever_asks_first_and_retargets_late(ful
     conn = RoomConnection("ROOM", "ada")
     conn._dispatch_frame(update())
     assert conn.negotiation.take_context("any", "") != ""
-    conn._last_editor[("", REL)] = "gone"
+    conn.waits.last_editor[("", REL)] = "gone"
     conn._dispatch_frame(update(thread_id="ffff000011112222"))
     assert conn.negotiation.take_context("s2", "") == ""
     later = time.time() + 31

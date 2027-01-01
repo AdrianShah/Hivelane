@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from hivelane import cli, daemon, gitinfo
+from hivelane import cli, gitinfo, repos
 from hivelane import config as cfg
 from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
 
@@ -53,7 +53,7 @@ def test_the_room_survives_the_first_commit_and_a_new_origin(
 
 def test_the_daemon_finds_the_room_of_a_repo_without_an_identity(machine: Machine, new_repo: Path) -> None:  # noqa: F811
     assert cli.main(["up"]) == 0
-    found = daemon.discover_repo(str(new_repo))
+    found = repos.discover_repo(str(new_repo))
     assert found is not None and found[0].room == "K7Q2XM"
 
 

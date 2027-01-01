@@ -18,7 +18,8 @@ import pytest
 from hivelane import ghost_merge as gm
 from hivelane import gitinfo
 from hivelane.config import ConfigFileError
-from hivelane.daemon import Daemon, unified_diff
+from hivelane.daemon import Daemon
+from hivelane.edit_content import unified_diff
 from hivelane.events import NormalizedEvent
 
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
@@ -424,7 +425,7 @@ def test_status_lines_show_findings_and_an_untrusted_check() -> None:
 def test_e2e_activity_opens_with_the_real_branch_and_commit() -> None:
     crypto = pytest.importorskip("hivelane.crypto")
     pytest.importorskip("cryptography")
-    from hivelane.daemon import RoomConnection
+    from hivelane.room_connection import RoomConnection
 
     key = crypto.derive("correct horse battery staple ghost", "TEAM42")
     conn = RoomConnection("TEAM42", "adrian", e2e_key=key)
@@ -432,7 +433,7 @@ def test_e2e_activity_opens_with_the_real_branch_and_commit() -> None:
         "activity",
         {"v": 1, "prompt": None, "branch": "ada/x", "base_commit": "abc1234", "changes": [{"file_path": "a.py", "diff": "d", "symbols": []}]},
     )
-    opened = conn._open_feed_event(
+    opened = conn.cipher.open_feed_event(
         {"type": "activity_update", "user_id": "ada", "branch": key.hash("ada/x"), "base_commit": key.hash("abc1234"), "changes": [], "e2e": blob}
     )
     assert opened["branch"] == "ada/x" and opened["base_commit"] == "abc1234"

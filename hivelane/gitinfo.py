@@ -1,6 +1,10 @@
-"""Current branch and HEAD commit of a repo, read from .git directly.
+"""What git says about a repo: its branch and HEAD commit, and its identity.
 
-No git subprocess: the daemon asks on every edit check. Handles worktrees and
+Standard library only: the CLI reads the same answers without paying for the
+daemon's imports.
+
+The branch and HEAD commit are read from .git directly, with no git
+subprocess: the daemon asks on every edit check. Handles worktrees and
 submodules (where `.git` is a file pointing at the real git dir, with refs in
 the shared `commondir`), detached HEAD, loose and packed refs. Cached per repo
 root and re-read when `HEAD`'s mtime changes, checked at most every
@@ -22,7 +26,10 @@ from typing import Optional
 from urllib.parse import urlsplit
 
 CHECK_INTERVAL = 2.0
+# Hex characters of repo identity sent on the wire: 64 bits is ample to keep
+# the handful of repos in one room apart, and short enough to read in logs.
 REPO_ID_LENGTH = 16
+GIT_TIMEOUT = 3.0
 LOOKUP_KEY_PREFIX = "hivelane-lookup:"
 
 # scp-like git address: [user@]host:path. The host must be longer than one
@@ -196,7 +203,15 @@ def clear_cache() -> None:
 
 
 def normalize_remote_url(url: str) -> str:
-    """Reduce a git remote URL to host/path so every clone compares equal."""
+    """Reduce a git remote URL to host/path so every way of spelling one
+    repository compares equal.
+
+    Teammates clone the same repo over ssh and https, with and without
+    credentials or a trailing .git; all of those must yield one identity, or
+    the relay would treat one repo as two and never report their overlaps.
+    Scheme, credentials and port are dropped and the host is lowercased; the
+    path keeps its case, since some hosts treat it as significant.
+    """
     url = url.strip()
     if not url:
         return ""
@@ -204,6 +219,7 @@ def normalize_remote_url(url: str) -> str:
     path = url
     if "://" in url:
         parts = urlsplit(url)
+        # .hostname drops credentials and port, and lowercases.
         host = parts.hostname or ""
         path = parts.path
     else:
@@ -217,21 +233,25 @@ def normalize_remote_url(url: str) -> str:
     return f"{host}/{path}" if host else path
 
 
-def _run_git(root: Path, *args: str) -> str:
-    """stdout of a git command run in root, or "" on failure."""
+def run_git(root: Path, *args: str) -> str:
+    """stdout of a git command run in root, or "" on any failure (git missing,
+    not a repo, no such remote, no commits yet)."""
     try:
-        done = subprocess.run(
+        result = subprocess.run(
             ["git", "-C", str(root), *args],
             capture_output=True,
             text=True,
             stdin=subprocess.DEVNULL,
-            timeout=3,
+            timeout=GIT_TIMEOUT,
             check=False,
+            # A daemon started without a console must not flash one per call.
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except (OSError, subprocess.SubprocessError):
         return ""
-    return done.stdout.strip() if done.returncode == 0 else ""
+    if result.returncode != 0:
+        return ""
+    return result.stdout.strip()
 
 
 def is_tracked(root: Path, rel: str) -> Optional[bool]:
@@ -251,22 +271,33 @@ def is_tracked(root: Path, rel: str) -> Optional[bool]:
 
 
 def compute_repo_id(root: Path) -> str:
-    """Identity of the repository at root, shared by every clone of it."""
-    origin = normalize_remote_url(_run_git(root, "remote", "get-url", "origin"))
+    """Identity of the repository at root, shared by every clone of it.
+
+    The normalized origin URL is hashed (the URL itself may name a private
+    project, and only equality matters to the relay). Without an origin, the
+    root commit is used: every clone of a history shares it. A repo with
+    neither, or a directory that is not a repo at all, yields "", which the
+    relay compares equal only to other empty ids, the pre-repo_id behaviour.
+
+    Shells out to git, so the daemon goes through repo_id_for's cache.
+    """
+    origin = normalize_remote_url(run_git(root, "remote", "get-url", "origin"))
     if origin:
         return hashlib.sha256(origin.encode("utf-8")).hexdigest()[:REPO_ID_LENGTH]
-    roots = _run_git(root, "rev-list", "--max-parents=0", "HEAD").split()
+    roots = run_git(root, "rev-list", "--max-parents=0", "HEAD").split()
     if roots:
+        # A history can have several roots (merged unrelated histories); the
+        # smallest is a choice every clone makes identically.
         return min(roots)[:REPO_ID_LENGTH]
     return ""
 
 
 def has_origin(root: Path) -> bool:
-    return bool(_run_git(root, "remote", "get-url", "origin"))
+    return bool(run_git(root, "remote", "get-url", "origin"))
 
 
 def has_commits(root: Path) -> bool:
-    return bool(_run_git(root, "rev-parse", "--verify", "-q", "HEAD"))
+    return bool(run_git(root, "rev-parse", "--verify", "-q", "HEAD"))
 
 
 CHECKOUT_ID_FILE = "hivelane-id"

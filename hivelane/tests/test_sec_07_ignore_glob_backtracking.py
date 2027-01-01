@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from hivelane import config as cfg
-from hivelane.daemon import IgnoreRules
+from hivelane.ignore import IgnoreRules
 
 PATH = "src/components/settings/panel.tsx"
 

@@ -13,7 +13,9 @@ import pytest
 
 from hivelane import config as config_module
 from hivelane import exploration as ex
-from hivelane.daemon import Daemon, ExplorationOp, RoomConnection
+from hivelane.daemon import Daemon
+from hivelane.local_api import ExplorationOp
+from hivelane.room_connection import RoomConnection
 from hivelane.events import NormalizedEvent
 
 AUTH = ("server/auth/session.py", "server/auth/tokens.py", "server/auth/middleware.py", "server/auth/jwt.py")
@@ -38,8 +40,8 @@ def _live(conn: RoomConnection) -> RoomConnection:
 
 def _sent(conn: RoomConnection) -> list[dict]:
     out = []
-    while not conn._outbox.empty():
-        out.append(json.loads(conn._outbox.get_nowait()))
+    while not conn.outbox.bulk.empty():
+        out.append(json.loads(conn.outbox.bulk.get_nowait()))
     return out
 
 

@@ -12,7 +12,8 @@ from typing import Any
 import pytest
 
 from hivelane import areas, crypto
-from hivelane.daemon import Daemon, RoomConnection
+from hivelane.daemon import Daemon
+from hivelane.room_connection import RoomConnection
 from hivelane.mcp_server import TOOLS
 from hivelane.protocol import EditCheckRequest, RoomSettings
 from hivelane.tasks_cli import reserves, task_line

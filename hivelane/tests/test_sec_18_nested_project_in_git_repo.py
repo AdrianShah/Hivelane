@@ -13,8 +13,10 @@ from typing import Any
 import pytest
 
 from hivelane import daemon as daemon_module
+from hivelane import repos
 from hivelane import hook_fast
-from hivelane.daemon import Daemon, find_nested_project
+from hivelane.daemon import Daemon
+from hivelane.repos import find_nested_project
 from hivelane.events import NormalizedEvent
 
 NESTED_PROJECT = 'room = "ABCD2345"\nrelay = "ws://127.0.0.1:9/ws"\n'
@@ -25,10 +27,11 @@ def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
     monkeypatch.setenv("HIVELANE_HOME", str(tmp_path / "home"))
     monkeypatch.delenv("HIVELANE_NAME", raising=False)
     monkeypatch.delenv("HIVELANE_RELAY", raising=False)
-    monkeypatch.setattr(daemon_module, "_repo_ids", {})
-    monkeypatch.setattr(daemon_module, "_repo_roots", {})
-    monkeypatch.setattr(daemon_module, "compute_repo_id", lambda root: f"id-{root.name}")
+    monkeypatch.setattr(repos, "_repo_ids", {})
+    monkeypatch.setattr(repos, "_repo_roots", {})
+    monkeypatch.setattr(repos, "compute_repo_id", lambda root: f"id-{root.name}")
     monkeypatch.setattr(daemon_module, "default_name", lambda root=None: "dummydev")
+    monkeypatch.setattr(repos, "default_name", lambda root=None: "dummydev")
     yield
 
 
