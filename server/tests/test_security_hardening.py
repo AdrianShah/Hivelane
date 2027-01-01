@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import threading
 from pathlib import Path
 from typing import Any
@@ -130,13 +131,32 @@ def test_dashboard_csp_allows_inline_scripts_by_hash_only(tmp_path: Path) -> Non
     csp = response.headers["content-security-policy"]
     script_src = next(p for p in csp.split("; ") if p.startswith("script-src"))
     assert "'unsafe-inline'" not in script_src
-    assert headers.csp_hash(body.replace("\r\n", "\n")) in script_src
+    # The page's own files and that one script, no other host.
+    assert script_src == "script-src 'self' " + headers.csp_hash(body.replace("\r\n", "\n"))
+    style_src = next(p for p in csp.split("; ") if p.startswith("style-src"))
+    assert "'unsafe-inline'" not in style_src
     assert "connect-src 'self' ws: wss: https:" in csp
 
 
 def test_the_real_dashboard_index_has_hashable_inline_scripts() -> None:
     html = (REPO_ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
-    assert dashboard.inline_script_hashes(html)  # theme + Tailwind config
+    assert len(dashboard.inline_script_hashes(html)) == 1  # the theme before first paint
+
+
+def test_the_dashboard_has_no_markup_that_the_style_policy_would_block() -> None:
+    """style-src has no 'unsafe-inline', so a <style> element or a style="..."
+    attribute in markup would silently do nothing on a relay-served dashboard.
+    React's style={...} props are fine: they are set through the DOM."""
+    blocked = re.compile(
+        r"""<style\b|\sstyle=["'`]|createElement\(["'`]style|setAttribute\(["'`]style"""
+    )
+    frontend = REPO_ROOT / "frontend"
+    sources = [p for p in (frontend / "src").rglob("*") if p.suffix in (".ts", ".tsx")]
+    assert sources
+    for path in [frontend / "index.html", *sources]:
+        # The favicon is an image, with styles of its own: no page policy applies.
+        text = path.read_text(encoding="utf-8").split("export function faviconSvg", 1)[0]
+        assert not blocked.search(text), path
 
 
 def test_a_500_still_carries_the_security_headers() -> None:
