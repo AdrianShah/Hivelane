@@ -24,6 +24,14 @@ def _main() -> Any:
     return main
 
 
+def _task_relay() -> Any:
+    try:
+        from server import task_relay
+    except ImportError:  # Render rootDir=server
+        import task_relay  # type: ignore[no-redef]
+    return task_relay
+
+
 def _join(socket: Any, name: str) -> None:
     socket.send_json({"type": "join", "name": name, "agent": "cursor", "protocol_version": PROTOCOL_VERSION})
 
@@ -46,7 +54,7 @@ def test_own_names_cannot_renew_a_teammates_lease(monkeypatch: pytest.MonkeyPatc
     from fastapi.testclient import TestClient
 
     main = _main()
-    monkeypatch.setattr(main, "TASK_MIN_INTERVAL_SECONDS", 0.0)
+    monkeypatch.setattr(_task_relay(), "TASK_MIN_INTERVAL_SECONDS", 0.0)
     client = TestClient(main.app)
     room_id = client.post("/rooms").json()["room_id"]
     with client.websocket_connect(f"/ws/{room_id}") as ada, client.websocket_connect(f"/ws/{room_id}") as ben:
@@ -73,7 +81,7 @@ def test_the_claimers_own_edit_still_renews(monkeypatch: pytest.MonkeyPatch) -> 
     from fastapi.testclient import TestClient
 
     main = _main()
-    monkeypatch.setattr(main, "TASK_MIN_INTERVAL_SECONDS", 0.0)
+    monkeypatch.setattr(_task_relay(), "TASK_MIN_INTERVAL_SECONDS", 0.0)
     client = TestClient(main.app)
     room_id = client.post("/rooms").json()["room_id"]
     with client.websocket_connect(f"/ws/{room_id}") as ada:
