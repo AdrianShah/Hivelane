@@ -16,7 +16,18 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from server import file_queue, join_handshake, main, metrics, room as room_module, room_manager as rm_module, status_routes
+from server import (
+    activity,
+    delivery,
+    file_queue,
+    join_handshake,
+    main,
+    metrics,
+    room_manager as rm_module,
+    status_routes,
+)
+from server.decision import ranges_near
+from server.delivery import feed_frames
 from server.file_queue import FileQueues
 from server.limits import TokenBucket
 from server.main import _edit_check_reason, app
@@ -29,7 +40,7 @@ from server.models import (
     PlanMessage,
     RoomSettings,
 )
-from server.room import FileTouch, Room, feed_frames, fit_e2e, ranges_near
+from server.room import FileTouch, Room, fit_e2e
 from server.room_manager import RoomManager
 from server.store import MemoryRoomStore
 
@@ -104,8 +115,8 @@ def _next_event(socket: Any, type_name: str, frames: int = 30) -> dict:
 
 
 def test_a_slow_socket_does_not_stall_broadcast_or_the_room(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(room_module, "SEND_TIMEOUT_SECONDS", 0.2)
-    monkeypatch.setattr(room_module, "BROADCAST_FLUSH_SECONDS", 0.01)
+    monkeypatch.setattr(delivery, "SEND_TIMEOUT_SECONDS", 0.2)
+    monkeypatch.setattr(delivery, "BROADCAST_FLUSH_SECONDS", 0.01)
 
     async def scenario() -> None:
         room = Room()
@@ -122,7 +133,7 @@ def test_a_slow_socket_does_not_stall_broadcast_or_the_room(monkeypatch: pytest.
         # Both feeds reached the fast socket; the slow ones were dropped once
         # (bounded by the send timeout), not waited on per frame.
         assert len(fast.sent) == 2
-        assert slow.closed == room_module.WS_CLOSE_TOO_SLOW
+        assert slow.closed == delivery.WS_CLOSE_TOO_SLOW
         # 03-9: membership is left to bob's own handler, never popped by name.
         assert room.is_taken("bob")
         assert room.spectator_count == 0
@@ -146,12 +157,12 @@ def test_catch_up_holds_feeds_until_the_snapshot_is_out() -> None:
         dash = FakeSocket()
         room.add_spectator(dash)
         room.begin_catch_up(dash)
-        await room._deliver({"type": "newer"})
+        await room.delivery.deliver({"type": "newer"})
         assert dash.sent == []
         await room.send(dash, room.policy_update())  # the snapshot
         await room.finish_catch_up(dash)
         assert [frame["type"] for frame in dash.sent] == ["room_policy_update", "newer"]
-        await room._deliver({"type": "live"})
+        await room.delivery.deliver({"type": "live"})
         assert dash.sent[-1] == {"type": "live"}
 
     asyncio.run(scenario())
@@ -240,7 +251,7 @@ def test_derived_e2e_copies_are_trimmed_to_the_frame_budget() -> None:
     ]
     main._fit_plan_conflicts(conflicts, "p1")
     frame = PlanConflicts(conflicts=conflicts, request_id="p1").model_dump_json()
-    assert len(frame) <= room_module.OUTBOUND_FRAME_BUDGET
+    assert len(frame) <= delivery.OUTBOUND_FRAME_BUDGET
     assert conflicts[0].e2e  # the most relevant keep theirs
     assert len(conflicts) == 50
     assert fit_e2e([], 10) == 0
@@ -250,7 +261,7 @@ def test_derived_e2e_copies_are_trimmed_to_the_frame_budget() -> None:
 
 
 def test_touch_table_is_bounded_per_room(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(room_module, "MAX_TOUCHES_PER_ROOM", 10)
+    monkeypatch.setattr(activity, "MAX_TOUCHES_PER_ROOM", 10)
     room = Room()
     room.add_member("alice", FakeSocket())
     for i in range(50):
@@ -261,8 +272,8 @@ def test_touch_table_is_bounded_per_room(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 def test_touch_bytes_are_bounded_and_long_paths_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(room_module, "MAX_TOUCH_BYTES_PER_ROOM", 50_000)
-    monkeypatch.setattr(room_module, "MAX_TRACKED_PATH_CHARS", 100)
+    monkeypatch.setattr(activity, "MAX_TOUCH_BYTES_PER_ROOM", 50_000)
+    monkeypatch.setattr(activity, "MAX_TRACKED_PATH_CHARS", 100)
     room = Room()
     for i in range(100):
         room.record_activity(

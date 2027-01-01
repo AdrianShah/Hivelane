@@ -20,8 +20,8 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 try:
-    from server import main, metrics, room_routes
-    from server import room as room_module
+    from server import access, main, metrics, room_routes
+    from server.access import unwrap_invite_secret, wrap_invite_secret
     from server.main import (
         REASON_MEMBER_REVOKED,
         SPECTATOR_DISPLAY_NAME,
@@ -34,8 +34,6 @@ try:
         hash_owner_token,
         new_invite_secret,
         new_owner_token,
-        unwrap_invite_secret,
-        wrap_invite_secret,
     )
     from server.room_manager import RoomManager
     from server.store import MemoryRoomStore, SqliteRoomStore
@@ -43,7 +41,8 @@ except ImportError:  # Render rootDir=server
     import main  # type: ignore[no-redef]
     import room_routes  # type: ignore[no-redef]
     import metrics  # type: ignore[no-redef]
-    import room as room_module  # type: ignore[no-redef]
+    import access  # type: ignore[no-redef]
+    from access import unwrap_invite_secret, wrap_invite_secret  # type: ignore[no-redef]
     from main import (  # type: ignore[no-redef]
         REASON_MEMBER_REVOKED,
         SPECTATOR_DISPLAY_NAME,
@@ -56,8 +55,6 @@ except ImportError:  # Render rootDir=server
         hash_owner_token,
         new_invite_secret,
         new_owner_token,
-        unwrap_invite_secret,
-        wrap_invite_secret,
     )
     from room_manager import RoomManager  # type: ignore[no-redef]
     from store import MemoryRoomStore, SqliteRoomStore  # type: ignore[no-redef]
@@ -223,7 +220,7 @@ def test_a_stored_invite_without_an_owner_is_not_enforced() -> None:
 
 
 def test_remembered_members_are_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(room_module, "MAX_REMEMBERED_MEMBERS", 3)
+    monkeypatch.setattr(access, "MAX_REMEMBERED_MEMBERS", 3)
     room = Room()
     room.set_owner_hash(hash_owner_token(new_owner_token()))
     grants = [room.remember_member(f"m{i}", now=float(i)) for i in range(5)]
