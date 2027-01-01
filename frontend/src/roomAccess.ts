@@ -22,9 +22,9 @@ import {
   relaySource,
   relayWsBase,
   stripInviteFragment,
-} from './relayUrl';
+} from './relayUrl.ts';
 import type { JoinMessage } from './types';
-import { livenessFromResponse, ownedRoomCodes, type RoomLiveness } from './dashboard/roomLife';
+import { livenessFromResponse, ownedRoomCodes, type RoomLiveness } from './dashboard/roomLife.ts';
 
 const OWNER_TOKEN_PREFIX = 'hivelane:owner-token:';
 const MEMBER_TOKEN_PREFIX = 'hivelane:member-token:';
