@@ -23,7 +23,7 @@ import { githubUrl, matchRepos, repoGuesses } from '../dashboard/githubLinks';
 import { relativeTime } from '../dashboard/people';
 import { cleanName, savedTaskName, saveTaskName } from '../taskKey';
 
-/** What the Add task form sends (App.tsx turns it into a task frame). */
+/** What the Add task form sends (useTaskRequests.ts turns it into a task frame). */
 export interface NewTask {
   asName: string;
   title: string;
@@ -36,7 +36,7 @@ export interface NewTask {
 }
 
 interface TasksViewProps {
-  /** The room's tasks by id (task_update frames, App.tsx). */
+  /** The room's tasks by id (task_update frames, roomReducer.ts). */
   tasks: Record<string, Task>;
   nowSeconds: number;
   /** People in the room, for "suggested for". */

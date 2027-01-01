@@ -1,7 +1,7 @@
 /**
  * How one relay feed event changes a lane, shared by the live dashboard
- * (App.tsx) and the replay fold (replay.ts) so the two cannot drift: replay
- * should show what people saw live.
+ * (roomReducer.ts) and the replay fold (replay.ts) so the two cannot drift:
+ * replay should show what people saw live.
  *
  * Pure and erasable TypeScript with type-only imports, so it runs under
  * `node --test` (tests/unit/lane-reducer.test.ts).

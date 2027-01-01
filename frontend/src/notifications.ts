@@ -167,7 +167,7 @@ export function noticeFor(
   return null;
 }
 
-/** App.tsx: called with every decoded live feed event. */
+/** relayConnection.ts: called with every decoded live feed event. */
 export function notifyFeedEvent(roomId: string, event: FeedEvent): void {
   if (event.type !== 'edit_decision' && event.type !== 'conflict_alert') return;
   if (permissionState() !== 'granted') return;

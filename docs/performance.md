@@ -170,8 +170,10 @@ not the in-progress redesign in the working tree.
 | Session-log reducer, 10k / 50k events (at the 3,000-touch cap) | 253 ms / 1.22 s (25 µs/event) |
 | One feed frame on a full log (reducer + prevention + stats + heat-map tree) | 8 ms |
 
-There is no code splitting: every view ships in the first load. First render
-and in-browser frame cost were not measured (the browser automation tools
+There was no code splitting in this build: every view shipped in the first
+load. The room dashboard has since become a chunk of its own, which the
+landing page does not download (`frontend/src/main.tsx`). First render and
+in-browser frame cost were not measured (the browser automation tools
 were unavailable in this run); the Node numbers cover the pure logic React
 re-runs per frame.
 
