@@ -18,7 +18,7 @@ export interface Update {
 export const UPDATES: Update[] = [
   {
     slug: 'faster-site-steadier-plans',
-    date: '2026-12-31',
+    date: '2027-01-01',
     kind: 'changelog',
     title: 'A faster site and steadier plans',
     summary: 'The website loads faster, an agent keeps its tasks when Hivelane restarts, and a few small things are fixed.',
