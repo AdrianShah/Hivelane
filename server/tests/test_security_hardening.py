@@ -1,6 +1,6 @@
 """Regression tests for the relay infrastructure/security review (04): rate-limit
 keys, config refusals, CSP hashes, the 500 path, store reads that fail closed,
-history replay bounds, gauge caching, Gemini hardening and log redaction."""
+history replay bounds, gauge caching and log redaction."""
 
 from __future__ import annotations
 
