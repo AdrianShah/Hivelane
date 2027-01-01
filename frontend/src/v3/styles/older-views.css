@@ -1,0 +1,104 @@
+/* The older views inside the v3 sheet: src/styles/ classes, restyled to match. */
+
+@layer components {
+
+.v3-app .view-page {
+  padding: 28px;
+  max-width: none;
+}
+
+.v3-app .view-title {
+  font-size: clamp(22px, 2.4vw, 28px);
+  font-weight: 450;
+  letter-spacing: -0.03em;
+  color: var(--v3-ink);
+  margin: 0 0 6px;
+}
+
+.v3-app .view-sub {
+  color: var(--v3-ink-2);
+  font-size: 13.5px;
+  margin: 0 0 22px;
+}
+
+.v3-app .section-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--v3-ink-2);
+  text-transform: none;
+  letter-spacing: -0.005em;
+}
+
+.v3-app .lane-shell,
+.v3-app .surface-panel,
+.v3-app .timeline-card,
+.v3-app .prevented-card {
+  background: var(--v3-sheet);
+  border: 0;
+  box-shadow: 0 0 0 1px var(--v3-hairline-strong);
+  border-radius: 12px;
+}
+
+.v3-app .lane-shell.in-conflict {
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--v3-warn) 60%, transparent);
+}
+
+.v3-app .deploy-btn {
+  background: var(--v3-ink);
+  color: var(--v3-on-ink);
+  border-radius: 9px;
+  box-shadow: var(--v3-btn-highlight);
+}
+
+.v3-app .filter-chip,
+.v3-app .feedback-btn {
+  border-radius: 8px;
+}
+
+/* State as a 7 px dot and a word, never a filled chip. */
+.v3-app .agent-status-pill {
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font-size: 12px;
+  font-weight: 450;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--v3-ink-2);
+}
+.v3-app .agent-status-pill .v3-icon {
+  display: none;
+}
+.v3-app .agent-status-pill::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--v3-idle);
+}
+.v3-app .agent-status-pill.is-editing::before,
+.v3-app .agent-status-pill.is-live::before {
+  background: var(--v3-live);
+}
+.v3-app .agent-status-pill.is-conflict::before {
+  background: var(--v3-warn);
+}
+.v3-app .agent-status-pill.is-blocked::before {
+  background: var(--v3-block);
+}
+.v3-app .agent-badge {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--v3-ink-2);
+}
+.v3-app .lane-shell {
+  overflow: hidden;
+}
+.v3-app .lane-shell .lane-header {
+  background: none;
+}
+
+} /* @layer components */

@@ -1,0 +1,21 @@
+/* Reduced motion: all of it off. */
+
+@layer components {
+
+@media (prefers-reduced-motion: reduce) {
+  .v3-app *,
+  .v3-app *::before,
+  .v3-app *::after,
+  .v3-overlay,
+  .v3-cmd,
+  .v3-drawer,
+  .v3-toast {
+    animation: none !important;
+    transition: none !important;
+  }
+  .v3-draw {
+    stroke-dashoffset: 0;
+  }
+}
+
+} /* @layer components */

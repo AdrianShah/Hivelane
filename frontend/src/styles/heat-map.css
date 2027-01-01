@@ -1,0 +1,109 @@
+/* Heat map (HeatMapView.tsx). */
+
+@layer components {
+
+.heat-tree {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.heat-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-width: 0;
+  padding: 0.28rem 0.5rem;
+  border-radius: 0.5rem;
+  text-align: left;
+  color: rgb(var(--c-on-surface));
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.heat-row:hover,
+.heat-row:focus-visible,
+.heat-row.is-active {
+  background: var(--control-bg);
+}
+
+.heat-row.is-dir {
+  color: rgb(var(--c-on-muted));
+  font-weight: 600;
+}
+
+.heat-cell {
+  flex: none;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.1rem;
+  border-radius: 0.3rem;
+  font-family: 'Geist Mono', ui-monospace, monospace;
+  font-size: 8.5px;
+  font-weight: 800;
+  color: #0b1220;
+  background: var(--heat-empty);
+  overflow: hidden;
+}
+
+.heat-cell__fill {
+  position: absolute;
+  inset: 0;
+}
+
+.heat-cell__label {
+  position: relative;
+}
+
+.heat-cell.is-planned {
+  background: transparent;
+  border: 2px dashed currentColor;
+}
+
+.heat-cell.is-decision-only {
+  background: transparent;
+  border: 1.5px solid rgb(var(--c-on-dim));
+  color: rgb(var(--c-on-dim));
+}
+
+.heat-strip {
+  display: inline-flex;
+  gap: 2px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.heat-strip > span {
+  flex: none;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 2px;
+  background: var(--heat-empty);
+}
+
+.heat-scale {
+  width: 7rem;
+  height: 0.55rem;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--heat-empty), rgb(var(--c-primary)));
+}
+
+.heat-tooltip {
+  position: fixed;
+  z-index: 120;
+  max-width: min(22rem, calc(100vw - 2rem));
+  padding: 0.7rem 0.8rem;
+  border-radius: 0.75rem;
+  background: var(--tooltip-bg);
+  border: 1px solid var(--tooltip-border);
+  box-shadow: var(--tooltip-shadow);
+  pointer-events: none;
+  font-size: 12px;
+  color: rgb(var(--c-on-surface));
+}
+
+} /* @layer components */

@@ -1,0 +1,88 @@
+/* The plain panel, the filter bar (FilterBar.tsx) and a person's dot. */
+
+@layer components {
+
+.surface-panel {
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+}
+
+.filter-bar {
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+}
+
+.filter-input {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  padding: 0.35rem 0.55rem;
+  border-radius: 0.6rem;
+  background: rgb(var(--c-surface-deep) / 0.7);
+  border: 1px solid var(--control-border);
+  color: rgb(var(--c-on-surface));
+}
+
+.filter-input:focus-within {
+  border-color: rgb(var(--c-primary) / 0.55);
+  box-shadow: 0 0 0 3px rgb(var(--c-primary) / 0.12);
+}
+
+.filter-input input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: inherit;
+  font-size: 12.5px;
+}
+
+.filter-input input::placeholder {
+  color: rgb(var(--c-on-dim));
+}
+
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgb(var(--c-on-muted));
+  border: 1px solid var(--control-border);
+  background: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.filter-chip:hover {
+  color: rgb(var(--c-on-surface));
+  background: var(--control-bg);
+}
+
+.filter-chip[aria-pressed='true'] {
+  color: var(--chosen-fg);
+  border-color: var(--chosen-border);
+  background: var(--chosen-bg);
+}
+
+.filter-chip .chip-check {
+  font-size: 13px;
+}
+
+.person-dot {
+  flex: none;
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 999px;
+}
+
+} /* @layer components */
