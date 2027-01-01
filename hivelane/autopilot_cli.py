@@ -486,7 +486,8 @@ def _cmd_on(args: argparse.Namespace, cwd: str, *, call: Call, say: Say) -> int:
     if why:
         raise _Stop(f"this plan cannot be approved: {why}")
     store = approval.Approvals()
-    shown, left_out = [], []
+    shown: list[Item] = []
+    left_out: list[Item] = []
     for item in plan.items:
         # An outside task you already approved by its ID stays approved.
         fits = not item.problem and (not item.source or store.task_ok(relay, room, item.digest))

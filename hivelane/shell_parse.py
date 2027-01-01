@@ -181,9 +181,9 @@ def _skip_dollar(text: str, i: int) -> int:
     return j + 1  # $?, $1, $@, ...
 
 
-def tokenize(text: str) -> list[tuple[int, object]]:
+def tokenize(text: str) -> list[tuple[int, _Word | str]]:
     """[(WORD, _Word) | (OP, str)]. Heredoc bodies and comments are dropped."""
-    tokens: list[tuple[int, object]] = []
+    tokens: list[tuple[int, _Word | str]] = []
     n = len(text)
     i = 0
     buf: list[str] = []
@@ -886,21 +886,20 @@ def _analyze_into(command: str, res: _Result, depth: int) -> None:
     i = 0
     n = len(tokens)
     while i < n:
-        kind, value = tokens[i]
+        value = tokens[i][1]
         i += 1
-        if kind == WORD:
-            words.append(value)  # type: ignore[arg-type]
+        if isinstance(value, _Word):
+            words.append(value)
             continue
         op = value
         if op in WRITE_REDIRECTS or op == DUP_REDIRECT:
-            if i < n and tokens[i][0] == WORD:
-                word = tokens[i][1]
+            if i < n and isinstance(word := tokens[i][1], _Word):
                 i += 1
-                if op == DUP_REDIRECT and (word.value.isdigit() or word.value == "-"):  # type: ignore[union-attr]
+                if op == DUP_REDIRECT and (word.value.isdigit() or word.value == "-"):
                     continue
-                if not _is_device(word):  # type: ignore[arg-type]
+                if not _is_device(word):
                     res.read_only = False
-                    res.add(word)  # type: ignore[arg-type]
+                    res.add(word)
             continue
         if op in READ_REDIRECTS:
             if i < n and tokens[i][0] == WORD:

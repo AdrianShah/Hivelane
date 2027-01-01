@@ -314,11 +314,9 @@ class RoomKey:
             raise DecryptError(f"not a base64url blob ({exc})") from None
         if len(raw) < NONCE_BYTES + 16:
             raise DecryptError("blob too short")
-        try:
-            from cryptography.exceptions import InvalidTag
-        except ImportError:  # pragma: no cover - _cipher() raises first
-            InvalidTag = ValueError  # noqa: N806
-        cipher = self._cipher()
+        cipher = self._cipher()  # E2EUnavailable without the package, so the import below works
+        from cryptography.exceptions import InvalidTag
+
         try:
             return cipher.decrypt(raw[:NONCE_BYTES], raw[NONCE_BYTES:], message_type.encode("utf-8"))
         except InvalidTag:
