@@ -2,7 +2,7 @@
 holds it (GET /health?nonce, hivelane.auth.daemon_proof). Another local
 user's process that took the daemon port gets nothing, on every platform's
 bee: the Windows tray (bee_win), the Linux edge tab (bee.fetch_view) and the
-macOS menu bar (the JXA in bee.MAC_SCRIPT)."""
+macOS menu bar (the JXA in bee_mac.js)."""
 
 from __future__ import annotations
 
@@ -159,8 +159,8 @@ def test_linux_bee_talks_to_a_daemon_that_proves_itself(daemon: Listener, token_
 
 
 def _run_mac_fetch(port: int, token_file: str) -> str:
-    """The menu bar's fetchView (from MAC_SCRIPT) under osascript."""
-    script = bee.MAC_SCRIPT
+    """The menu bar's fetchView (from bee_mac.js) under osascript."""
+    script = bee.mac_script()
     body = script[script.index("function readText") : script.index("function dark() {")]
     js = (
         "ObjC.import('Cocoa');\nlet args = [];\n"
