@@ -49,7 +49,7 @@ def test_ipv6_clients_share_a_budget_per_64() -> None:
 
 
 def test_one_64_cannot_rotate_past_the_limit() -> None:
-    limiter = limits.FixedWindowLimiter(limit=3, window_seconds=60, max_keys=100)
+    limiter = limits.SlidingWindowLimiter(limit=3, window_seconds=60, max_keys=100)
     results = [
         limiter.check(limits.ip_rate_key(f"2001:db8::{n:x}"), now=0.0).allowed for n in range(10)
     ]
@@ -69,9 +69,9 @@ def test_redis_limiter_checks_run_off_the_event_loop() -> None:
     seen: list[threading.Thread] = []
 
     class Client(FakeRedis):
-        def pipeline(self, transaction: bool = True):  # type: ignore[override]
+        def eval(self, *args: Any) -> Any:
             seen.append(threading.current_thread())
-            return super().pipeline(transaction)
+            return self._eval(*args)
 
     store = limits.RedisCounterStore(Client())
     limiter = limits.build_limiter("t", limit=5, window_seconds=60, max_keys=10, store=store)

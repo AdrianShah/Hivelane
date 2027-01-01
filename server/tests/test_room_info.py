@@ -88,7 +88,7 @@ def test_room_info_is_rate_limited(relay: RoomManager, monkeypatch: pytest.Monke
     monkeypatch.setattr(
         limits,
         "repo_lookup_limiter",
-        limits.FixedWindowLimiter(limit=1, window_seconds=60, max_keys=16),
+        limits.SlidingWindowLimiter(limit=1, window_seconds=60, max_keys=16),
     )
     assert client.get(f"/rooms/{room_id}", headers={HEADER: token}).status_code == 200
     limited = client.get(f"/rooms/{room_id}", headers={HEADER: token})
