@@ -7,7 +7,7 @@ import { PLAN_STATES, planSummary, type PlanLink, type PlanRow, type PlanSummary
 import { leaseLabel } from '../dashboard/taskReducer';
 import { LOCKED_TEXT, UNREADABLE_TEXT, isHashed } from '../e2e';
 import type { Brief, BriefState, Task } from '../types';
-import { PageHead } from './Views';
+import PageHead from './PageHead';
 import './plan.css';
 
 interface PlanViewProps {
