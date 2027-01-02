@@ -55,8 +55,21 @@ Add `-e ".[dev,symbols]"` to work on tree-sitter symbol extraction.
 `./setup.sh` (or `setup.ps1` on Windows) creates the venv and installs the CLI
 in one step.
 
-To run the whole stack locally (relay, dashboard, CLI against a test repo),
-follow [Development](README.md#development) in the README.
+### Run the whole stack locally
+
+Hivelane needs no API keys: the relay builds captions and conflict alerts from
+room state. Start each part in its own terminal, with the venv active.
+
+```bash
+# Relay (cp .env.example .env first to change its settings)
+uvicorn server.main:app --host 0.0.0.0 --port 8000 --reload
+
+# Dashboard, on http://localhost:5173
+cd frontend && npm install && npm run dev
+
+# CLI, in some other git repo; it uses the local relay by default
+cd path/to/a/test-repo && hivelane up
+```
 
 ## Run the checks
 
@@ -64,8 +77,9 @@ Run what CI runs for the parts you touched before you open a pull request.
 
 | Check | Command | When |
 |-------|---------|------|
-| Python tests | `pytest -q` | Any Python change. About 2,100 tests across `hivelane/tests`, `server/tests` and `tests/e2e`; CI runs them on Linux, macOS and Windows with Python 3.12 and 3.13. |
+| Python tests | `pytest -q` | Any Python change. About 3,900 tests across `hivelane/tests`, `server/tests` and `tests/e2e`; CI runs them on Linux, macOS and Windows with Python 3.12 and 3.13. |
 | Cross-cwd smoke test | `./scripts/smoke.sh` | Daemon, hook or relay changes. Needs bash, and `hivelane` and `uvicorn` on PATH (the venv above). CI runs it on Ubuntu. |
+| Python style and types | `ruff check . && ruff format --check . && mypy` | Any Python change. `ruff format .` fixes the second; CI runs mypy for Linux, macOS and Windows. |
 | Schema is current | `python protocol/generate.py --check` | Any change to `hivelane/protocol.py` (the contract tests also check it). |
 | Dashboard | `cd frontend && npm ci && npm run lint && npm run build` | Any change under `frontend/`. |
 | Extension | `cd editors/vscode && npm ci && npm test` | Any change under `editors/vscode/`. Runs against a mock daemon and a mock relay. |
@@ -123,9 +137,11 @@ imports the relay lazily, inside the command, to run one on your machine.
 
 Agents start `hivelane hook <agent>` as a fresh process before and after every
 edit, so every import on that path is paid around every file write. The path
-is `hivelane/cli.py` (module level only), `hivelane/hook_fast.py`,
-`hivelane/hook_json.py`, `hivelane/adapters/__init__.py`,
-`hivelane/adapters/base.py` (its top half) and the one adapter being run.
+is `hivelane/cli.py` and `hivelane/cli_common.py` (module level only),
+`hivelane/hook_fast.py`, `hivelane/hook_json.py`, `hivelane/adapters/__init__.py`,
+`hivelane/adapters/base.py` and the one adapter being run. Installing hooks is
+not on it: that code is in `hivelane/adapters/hook_install.py`, which no hook
+may load.
 
 - No third-party imports there: no pydantic, fastapi, websockets, httpx.
 - Not even the slower parts of the standard library: `json`, `re`, `enum`,
@@ -133,7 +149,7 @@ is `hivelane/cli.py` (module level only), `hivelane/hook_fast.py`,
   `hivelane.hook_json` for JSON, `open()` and `os.path` for files, and
   `TYPE_CHECKING = False` / `if TYPE_CHECKING:` for type-only imports.
 - Import heavier modules inside the function that needs them, as the install
-  helpers in `hivelane/adapters/base.py` do.
+  methods in `hivelane/adapters/base.py` do with `hook_install`.
 
 `hivelane/tests/test_hook_fast.py` and `hivelane/tests/test_adapter_hook_path.py`
 run the hook in a subprocess and fail if any forbidden module shows up in

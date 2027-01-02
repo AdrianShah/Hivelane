@@ -27,9 +27,7 @@ if TYPE_CHECKING:
 # miss a tight wall-clock budget for reasons unrelated to the code.
 EDIT_CHECK_BUDGET_SECONDS = 1.0
 
-pytestmark = pytest.mark.skipif(
-    shutil.which("git") is None, reason="needs git: path keys hang off the repo root"
-)
+pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git: path keys hang off the repo root")
 
 
 def _repo(tmp_path: Path) -> Path:
@@ -63,9 +61,7 @@ def _event(
     return event
 
 
-def test_teammates_are_kept_out_of_each_others_files(
-    cluster: Cluster, tmp_path: Path
-) -> None:
+def test_teammates_are_kept_out_of_each_others_files(cluster: Cluster, tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     room_py = repo / "server" / "room.py"
     room = cluster.create_room()
@@ -80,27 +76,29 @@ def test_teammates_are_kept_out_of_each_others_files(
     )
 
     # adrian edits server/room.py, running from the repo root.
-    first = adrian.post(
-        _event("pre_edit", session="s-adrian", cwd=repo, file_path=room_py,
-               old_content="# room.py\n")
-    )
+    first = adrian.post(_event("pre_edit", session="s-adrian", cwd=repo, file_path=room_py, old_content="# room.py\n"))
     assert first["decision"] == "allow"
     adrian.post(
-        _event("post_edit", session="s-adrian", cwd=repo, file_path=room_py,
-               new_content="# room.py\ndef broadcast():\n    return 2\n")
+        _event(
+            "post_edit",
+            session="s-adrian",
+            cwd=repo,
+            file_path=room_py,
+            new_content="# room.py\ndef broadcast():\n    return 2\n",
+        )
     )
     spectator.wait_for(
-        lambda e: e.get("type") == "activity_update"
-        and e.get("user_id") == "adrian"
-        and any(c["file_path"] == "server/room.py" for c in e.get("changes", [])),
+        lambda e: (
+            e.get("type") == "activity_update"
+            and e.get("user_id") == "adrian"
+            and any(c["file_path"] == "server/room.py" for c in e.get("changes", []))
+        ),
         what="adrian's edit to server/room.py",
     )
 
     # sam, running from repo/server, reaches for the same file.
     started = time.perf_counter()
-    blocked = sam.post(
-        _event("pre_edit", session="s-sam", cwd=repo / "server", file_path=room_py)
-    )
+    blocked = sam.post(_event("pre_edit", session="s-sam", cwd=repo / "server", file_path=room_py))
     elapsed = time.perf_counter() - started
 
     assert blocked["decision"] == "block", blocked
@@ -108,29 +106,19 @@ def test_teammates_are_kept_out_of_each_others_files(
     assert [peer["user_id"] for peer in blocked["others"]] == ["adrian"]
     assert "server/room.py" in blocked["reason"]
     assert elapsed < EDIT_CHECK_BUDGET_SECONDS, (
-        f"edit check took {elapsed * 1000:.0f} ms; the hook budget is "
-        f"{EDIT_CHECK_BUDGET_SECONDS * 1000:.0f} ms"
+        f"edit check took {elapsed * 1000:.0f} ms; the hook budget is {EDIT_CHECK_BUDGET_SECONDS * 1000:.0f} ms"
     )
 
     # A file nobody is in stays open.
-    other = sam.post(
-        _event("pre_edit", session="s-sam", cwd=repo / "server",
-               file_path=repo / "server" / "other.py")
-    )
+    other = sam.post(_event("pre_edit", session="s-sam", cwd=repo / "server", file_path=repo / "server" / "other.py"))
     assert other["decision"] == "allow", other
 
     # A declared intent naming a file warns before anyone has touched it.
-    sam.post(
-        _event("intent", session="s-sam", cwd=repo / "server",
-               prompt="Rework the helpers in utils.py")
-    )
+    sam.post(_event("intent", session="s-sam", cwd=repo / "server", prompt="Rework the helpers in utils.py"))
     spectator.wait_for(
         lambda e: e.get("type") == "intent_update" and e.get("user_id") == "sam",
         what="sam's intent",
     )
-    warned = adrian.post(
-        _event("pre_edit", session="s-adrian", cwd=repo,
-               file_path=repo / "server" / "utils.py")
-    )
+    warned = adrian.post(_event("pre_edit", session="s-adrian", cwd=repo, file_path=repo / "server" / "utils.py"))
     assert warned["decision"] == "warn", warned
     assert [peer["user_id"] for peer in warned["others"]] == ["sam"]

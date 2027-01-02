@@ -16,7 +16,7 @@ from typing import Any, Callable, Optional
 import httpx
 import pytest
 
-from hivelane import cli, detect
+from hivelane import cli_common, detect, display_name, links, relay_rooms, repo_connect
 from hivelane.protocol import PROTOCOL_VERSION
 
 
@@ -73,9 +73,7 @@ class FakeService:
         return 0
 
     # repos
-    def connect_repo(
-        self, port: int, root: Path, config: Any, *, via_repo_lookup: bool = False
-    ) -> dict[str, Any]:
+    def connect_repo(self, port: int, root: Path, config: Any, *, via_repo_lookup: bool = False) -> dict[str, Any]:
         self.calls.append(("connect_repo", port, Path(root), config))
         entry: dict[str, Any] = {
             "root": str(root),
@@ -142,6 +140,8 @@ class FakeRelay:
     # POST .../invite/rotate replaces it with each of `rotations` in turn.
     invite_secret: Optional[str] = None
     rotations: list[str] = field(default_factory=list)
+    # Rooms the relay lost in a restart: GET /rooms/<code> says so.
+    gone: set[str] = field(default_factory=set)
     create_status: int = 200
     create_headers: dict[str, str] = field(default_factory=dict)
     health_status: int = 200
@@ -222,6 +222,8 @@ class FakeRelay:
                 json={"room_id": path.split("/")[2], "invite_required": True, "invite_secret": self.invite_secret},
                 headers=headers,
             )
+        if request.method == "GET" and path.startswith("/rooms/") and path.removeprefix("/rooms/") in self.gone:
+            return httpx.Response(404, json={"detail": "Room not found", "alive": False}, headers=headers)
         if request.method == "GET" and path == "/health":
             return httpx.Response(self.health_status, json={"status": "ok", "rooms": 1}, headers=headers)
         if request.method == "GET" and path == "/readyz":
@@ -259,23 +261,23 @@ def machine(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Machine:
     relay = FakeRelay()
     m = Machine(home=home, repo=repo, executables={}, service=service, relay=relay)
 
-    for var in ("HIVELANE_RELAY", "HIVELANE_NAME", "HIVELANE_PORT", cli.DASHBOARD_ENV):
+    for var in ("HIVELANE_RELAY", "HIVELANE_NAME", "HIVELANE_PORT", links.DASHBOARD_ENV):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("HIVELANE_HOME", str(home / ".hivelane"))
     monkeypatch.setattr(detect, "home", lambda: home)
     monkeypatch.setattr(detect, "which", lambda name: m.executables.get(name))
-    monkeypatch.setattr(cli, "git_user_name", lambda root: m.git_name)
-    monkeypatch.setattr(cli, "os_user_name", lambda: m.os_name)
-    monkeypatch.setattr(cli, "load_service", lambda: service)
+    monkeypatch.setattr(display_name, "git_user_name", lambda root: m.git_name)
+    monkeypatch.setattr(display_name, "os_user_name", lambda: m.os_name)
+    monkeypatch.setattr(cli_common, "load_service", lambda: service)
     monkeypatch.setattr(
-        cli,
+        relay_rooms,
         "http_client",
-        lambda timeout=cli.HTTP_TIMEOUT: httpx.Client(
+        lambda timeout=relay_rooms.HTTP_TIMEOUT: httpx.Client(
             transport=httpx.MockTransport(relay.handler), timeout=timeout
         ),
     )
-    monkeypatch.setattr(cli, "CONNECT_WAIT", 0.3)
-    monkeypatch.setattr(cli, "POLL_INTERVAL", 0.01)
+    monkeypatch.setattr(repo_connect, "CONNECT_WAIT", 0.3)
+    monkeypatch.setattr(repo_connect, "POLL_INTERVAL", 0.01)
     monkeypatch.setattr("sys.stdin", io.StringIO(""))  # not a TTY: never prompt
     monkeypatch.chdir(repo)
     return m

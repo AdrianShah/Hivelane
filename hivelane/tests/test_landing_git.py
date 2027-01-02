@@ -26,8 +26,13 @@ def commit(root: Path, path: str, text: str = "x\n", *, email: str = "ada@x", wh
     git(root, "add", "-A")
     stamp = f"{int(when if when is not None else time.time())} +0000"
     env = {
-        **os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": email, "GIT_COMMITTER_NAME": "t",
-        "GIT_COMMITTER_EMAIL": email, "GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp,
+        **os.environ,
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": email,
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": email,
+        "GIT_AUTHOR_DATE": stamp,
+        "GIT_COMMITTER_DATE": stamp,
     }
     subprocess.run(["git", "-C", str(root), "commit", "-q", "-m", f"edit {path}"], check=True, env=env)
     return git(root, "rev-parse", "HEAD")
@@ -57,10 +62,32 @@ def task(**fields: Any) -> dict[str, Any]:
     return {"claimed_at": time.time() - 60, "files": [], "areas": ["api"], **fields}
 
 
-@pytest.mark.parametrize("value", [
-    "-rf", "--upload-pack=x", "a..b", "a b", "a:b", "h:0123", "x\u202ey", "x\x1b[1m", "a@{1}", "a//b", "a/.b",
-    "x.lock", "HEAD", "@", "a\\b", "/a", "a/", "", None, 7, "a" * 201,
-])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "-rf",
+        "--upload-pack=x",
+        "a..b",
+        "a b",
+        "a:b",
+        "h:0123",
+        "x\u202ey",
+        "x\x1b[1m",
+        "a@{1}",
+        "a//b",
+        "a/.b",
+        "x.lock",
+        "HEAD",
+        "@",
+        "a\\b",
+        "/a",
+        "a/",
+        "",
+        None,
+        7,
+        "a" * 201,
+    ],
+)
 def test_odd_branch_names_are_refused(value: Any) -> None:
     assert lg.clean_branch(value) == ""
 

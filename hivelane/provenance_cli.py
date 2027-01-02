@@ -14,8 +14,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 
-def register(sub: Any, root_help: str, project_root: Callable[[Optional[str]], Path],
-             failed: type[Exception]) -> None:
+def register(sub: Any, root_help: str, project_root: Callable[[Optional[str]], Path], failed: type[Exception]) -> None:
     """Add `hivelane blame` and `hivelane notes` to the CLI's parser.
     project_root (cli.project_root) resolves --root; `failed` is the CLI's
     CommandFailed, raised for a reported failure."""
@@ -61,8 +60,7 @@ def register(sub: Any, root_help: str, project_root: Callable[[Optional[str]], P
         p.set_defaults(func=run_notes)
 
 
-def cmd_blame(args: argparse.Namespace, project_root: Callable[[Optional[str]], Path],
-              failed: type[Exception]) -> int:
+def cmd_blame(args: argparse.Namespace, project_root: Callable[[Optional[str]], Path], failed: type[Exception]) -> int:
     import json
 
     from hivelane import provenance
@@ -95,8 +93,7 @@ def _install_hint(root: Path) -> Optional[str]:
     return "hint: run `hivelane githook install` so your commits get prompt-blame notes"
 
 
-def cmd_notes(args: argparse.Namespace, project_root: Callable[[Optional[str]], Path],
-              failed: type[Exception]) -> int:
+def cmd_notes(args: argparse.Namespace, project_root: Callable[[Optional[str]], Path], failed: type[Exception]) -> int:
     import json
 
     from hivelane import provenance

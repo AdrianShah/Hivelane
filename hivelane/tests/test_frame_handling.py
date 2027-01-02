@@ -25,9 +25,7 @@ def test_malformed_known_frame_is_ignored() -> None:
         daemon = _daemon()
         future = asyncio.get_running_loop().create_future()
         daemon._pending["r1"] = future
-        daemon._handle_frame(
-            '{"type": "edit_check_response", "request_id": "r1", "decision": "nonsense"}'
-        )
+        daemon._handle_frame('{"type": "edit_check_response", "request_id": "r1", "decision": "nonsense"}')
         resolved_by_garbage = future.done()
         still_pending = "r1" in daemon._pending
         daemon._handle_frame(
@@ -76,8 +74,6 @@ def test_rate_limited_frame_is_not_fatal_and_sets_retry_after() -> None:
     """Throttling is the relay asking us to wait, not refusing us: the daemon
     must back off rather than exit, and must not keep the limiter pinned."""
     daemon = _daemon()
-    daemon._handle_frame(
-        '{"type":"rate_limited","reason":"Too many attempts","retry_after":45}'
-    )
+    daemon._handle_frame('{"type":"rate_limited","reason":"Too many attempts","retry_after":45}')
     assert daemon.fatal is None
     assert daemon.retry_after == 45.0

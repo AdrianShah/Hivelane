@@ -22,9 +22,9 @@ import {
   relaySource,
   relayWsBase,
   stripInviteFragment,
-} from './relayUrl';
+} from './relayUrl.ts';
 import type { JoinMessage } from './types';
-import { livenessFromResponse, ownedRoomCodes, type RoomLiveness } from './dashboard/roomLife';
+import { livenessFromResponse, ownedRoomCodes, type RoomLiveness } from './dashboard/roomLife.ts';
 
 const OWNER_TOKEN_PREFIX = 'hivelane:owner-token:';
 const MEMBER_TOKEN_PREFIX = 'hivelane:member-token:';
@@ -186,13 +186,13 @@ export function spectatorJoin(roomId: string): JoinMessage {
   };
 }
 
-/** room_rejected reason when an owner revoked this browser's grant (server/main.py REASON_MEMBER_REVOKED). */
+/** room_rejected reason when an owner revoked this browser's grant (server/owner_relay.py REASON_MEMBER_REVOKED). */
 export const MEMBER_REVOKED_REASON = 'an owner removed you from this room';
 
 /**
  * Whether a room_rejected means "not let in" (approval-required room) rather
  * than "room gone". A refusal after join_pending always is; the one refusal
- * that comes without join_pending is a full waiting queue (server/main.py
+ * that comes without join_pending is a full waiting queue (server/join_handshake.py
  * REASON_APPROVAL_QUEUE_FULL).
  */
 export function isApprovalRefusal(reason: string, wasWaiting: boolean): boolean {

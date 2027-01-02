@@ -1,38 +1,24 @@
-import { useCallback, useEffect, useReducer, useRef, useState, type RefObject } from 'react';
-import {
-  ANSWER_TIMEOUT_MS,
-  historyWaitMs,
-  isLatestRequest,
-  onHistoryChunk,
-  sendHistoryRequest,
-} from '../replay';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { serverNowSeconds } from '../serverClock';
-import type { FeedEvent } from '../types';
 import { loadLastSeen, saveLastSeen } from './lastSeen';
 import {
-  HISTORY_LEAD_SECONDS,
   clipRange,
-  foldHistory,
   rangeWindow,
   reduceAway,
   restoreAway,
   type AwayAction,
   type AwayState,
   type AwayWindow,
-  type RecapHistory,
   type RecapRange,
-} from './recap';
+} from './away';
+import { foldHistory, type RecapHistory } from './recapHistory';
+import { useHistoryRequest, type HistoryAccess } from './useHistoryRequest';
 
 /** How stale "last seen" can be after a crash, and how sleep is noticed. */
 const SEEN_INTERVAL_MS = 15_000;
 
-interface Options {
+interface Options extends HistoryAccess {
   roomId: string;
-  connected: boolean;
-  /** The room's history_hours; null until the relay's room_settings arrived. */
-  historyHours: number | null;
-  /** App's spectator socket; the history request goes out on it. */
-  socketRef: RefObject<WebSocket | null>;
 }
 
 /** What the recap card is about. */
@@ -83,12 +69,8 @@ export function useAwayRecap({ roomId, connected, historyHours, socketRef }: Opt
 
   /** Since when this tab has received everything. */
   const completeSince = useRef(openedAt);
-  /** Stretches of time already answered on this connection. */
-  const answered = useRef(new Set<string>());
   useEffect(() => {
-    if (!connected) return;
-    completeSince.current = serverNowSeconds();
-    answered.current.clear();
+    if (connected) completeSince.current = serverNowSeconds();
   }, [connected]);
 
   // Offline, the screen shows old news: that is not seeing the room.
@@ -132,60 +114,22 @@ export function useAwayRecap({ roomId, connected, historyHours, socketRef }: Opt
     };
   }, [remember]);
 
-  // Ask for what this tab missed, and again after a reconnect: the drop may
-  // have cut the answer short, and a new room key decodes it afresh.
-  useEffect(() => {
-    if (!shown?.partial || !connected || historyHours == null) return;
-    const key = `${shown.from}|${shown.to}`;
-    if (answered.current.has(key)) return;
-    const giveUp = () => {
-      if (shown === state.window) dispatch({ type: 'no-history', openedAt });
-      else setPicked((prev) => prev && { ...prev, window: clipRange(prev.window, completeSince.current) });
-    };
-    if (historyHours <= 0) {
-      giveUp();
-      return;
-    }
-    let request: number | null = null;
-    let timer: number | undefined;
-    const events: FeedEvent[] = [];
-    const awaitAnswer = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        request = null;
-        giveUp();
-      }, ANSWER_TIMEOUT_MS);
-    };
-    const ask = () => {
-      const ws = socketRef.current;
-      if (!ws || ws.readyState !== WebSocket.OPEN) return;
-      const wait = historyWaitMs();
-      if (wait > 0) {
-        timer = window.setTimeout(ask, wait + 50);
-        return;
-      }
-      request = sendHistoryRequest(ws, Math.max(0, shown.from - HISTORY_LEAD_SECONDS));
-      awaitAnswer();
-    };
-    const unsubscribe = onHistoryChunk((chunk) => {
-      if (request == null || !isLatestRequest(request)) return;
-      events.push(...chunk.events);
-      if (!chunk.done) {
-        awaitAnswer();
-        return;
-      }
-      window.clearTimeout(timer);
-      request = null;
-      answered.current.add(key);
-      const folded = foldHistory(events, shown);
-      setHistories((prev) => [folded, ...prev.filter((h) => h.from !== folded.from)].slice(0, 2));
-    });
-    ask();
-    return () => {
-      window.clearTimeout(timer);
-      unsubscribe();
-    };
-  }, [shown, state.window, connected, historyHours, openedAt, socketRef]);
+  // Ask for what this tab missed.
+  useHistoryRequest(
+    shown?.partial ? shown : null,
+    { connected, historyHours, socketRef },
+    {
+      onAnswer: (events) => {
+        if (!shown) return;
+        const folded = foldHistory(events, shown, serverNowSeconds());
+        setHistories((prev) => [folded, ...prev.filter((h) => h.from !== folded.from)].slice(0, 2));
+      },
+      onNone: () => {
+        if (shown === state.window) dispatch({ type: 'no-history', openedAt });
+        else setPicked((prev) => prev && { ...prev, window: clipRange(prev.window, completeSince.current) });
+      },
+    },
+  );
 
   const pickRecap = useCallback(
     (range: RecapRange | null) =>

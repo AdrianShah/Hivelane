@@ -1,0 +1,89 @@
+/* An agent's status pill (PersonBits.tsx) and a decision's chip (Lane.tsx). */
+
+@layer components {
+
+.agent-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.15rem 0.5rem 0.15rem 0.4rem;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border: 1px solid var(--panel-border-strong);
+  background: var(--panel-bg-strong);
+  backdrop-filter: blur(8px);
+  white-space: nowrap;
+}
+
+.agent-status-pill .v3-icon {
+  width: 13px;
+  height: 13px;
+}
+
+.agent-status-pill.is-live,
+.agent-status-pill.is-editing {
+  color: var(--ok-fg);
+  border-color: var(--ok-border);
+  background: var(--ok-bg);
+}
+
+.agent-status-pill.is-conflict {
+  color: var(--conflict-fg);
+  border-color: var(--conflict-border);
+  background: var(--conflict-bg);
+}
+
+.agent-status-pill.is-blocked {
+  color: var(--block-fg);
+  border-color: var(--block-border);
+  background: var(--block-bg);
+}
+
+.agent-status-pill.is-idle {
+  color: var(--neutral-fg);
+  border-color: var(--neutral-border);
+}
+
+.agent-status-pill.is-offline {
+  color: var(--neutral-fg);
+  border-style: dashed;
+  border-color: var(--neutral-border);
+  background: var(--neutral-bg);
+}
+
+.decision-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  max-width: 100%;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-size: 10.5px;
+  white-space: nowrap;
+  border: 1px solid var(--panel-border);
+  background: var(--panel-bg-strong);
+}
+
+.decision-chip.is-warn {
+  color: var(--warn-fg);
+  border-color: var(--warn-border);
+  background: var(--warn-bg);
+}
+
+.decision-chip.is-block {
+  color: var(--block-fg);
+  border-color: var(--block-border);
+  background: var(--block-bg);
+}
+
+.decision-chip code {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+} /* @layer components */

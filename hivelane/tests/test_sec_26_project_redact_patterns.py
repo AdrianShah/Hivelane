@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from hivelane import config
-from hivelane.daemon import discover_repo
+from hivelane.repos import discover_repo
 from hivelane.redact import MAX_REDACT_PATTERN_CHARS, MAX_REDACT_PATTERNS
 
 EVIL = "(a+)+$"

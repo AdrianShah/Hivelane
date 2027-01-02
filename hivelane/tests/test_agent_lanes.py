@@ -20,9 +20,12 @@ import pytest
 from websockets.asyncio.server import ServerConnection, serve
 
 from hivelane import daemon as daemon_module
+from hivelane import repos
 from hivelane import hook_fast
 from hivelane.adapters import claude_code
-from hivelane.daemon import Daemon, find_nested_project, lane_name, lane_suffix
+from hivelane.daemon import Daemon
+from hivelane.names import lane_name, lane_suffix
+from hivelane.repos import find_nested_project
 from hivelane.events import NormalizedEvent
 
 TIMEOUT = 5.0
@@ -70,7 +73,9 @@ class MemberRelay:
                             "request_id": data["request_id"],
                             "decision": "block" if blocked else "allow",
                             "file_path": path,
-                            "others": [{"user_id": holder, "agent": "claude-code", "seconds_ago": 1.0}] if blocked else [],
+                            "others": [{"user_id": holder, "agent": "claude-code", "seconds_ago": 1.0}]
+                            if blocked
+                            else [],
                             "reason": f"{holder} is in {path}" if blocked else "",
                         }
                     )
@@ -118,10 +123,11 @@ def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
     monkeypatch.setenv("HIVELANE_HOME", str(tmp_path / "home"))
     monkeypatch.delenv("HIVELANE_NAME", raising=False)
     monkeypatch.delenv("HIVELANE_RELAY", raising=False)
-    monkeypatch.setattr(daemon_module, "_repo_ids", {})
-    monkeypatch.setattr(daemon_module, "_repo_roots", {})
-    monkeypatch.setattr(daemon_module, "compute_repo_id", lambda root: f"id-{root.name}")
+    monkeypatch.setattr(repos, "_repo_ids", {})
+    monkeypatch.setattr(repos, "_repo_roots", {})
+    monkeypatch.setattr(repos, "compute_repo_id", lambda root: f"id-{root.name}")
     monkeypatch.setattr(daemon_module, "default_name", lambda root=None: "ada")
+    monkeypatch.setattr(repos, "default_name", lambda root=None: "ada")
     yield
 
 
@@ -131,9 +137,13 @@ def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
 def test_subagent_tool_events_carry_the_subagent(tmp_path: Path) -> None:
     target = tmp_path / "a.py"
     payload = {
-        "hook_event_name": "PreToolUse", "session_id": "s", "cwd": str(tmp_path),
-        "agent_id": "agent-abc123", "agent_type": "Explore",
-        "tool_name": "Edit", "tool_input": {"file_path": str(target), "old_string": "a", "new_string": "b"},
+        "hook_event_name": "PreToolUse",
+        "session_id": "s",
+        "cwd": str(tmp_path),
+        "agent_id": "agent-abc123",
+        "agent_type": "Explore",
+        "tool_name": "Edit",
+        "tool_input": {"file_path": str(target), "old_string": "a", "new_string": "b"},
     }
     (event_,) = claude_code.ADAPTER.normalize(payload)
     assert event_["kind"] == "pre_edit"
@@ -150,8 +160,15 @@ def test_subagent_tool_events_carry_the_subagent(tmp_path: Path) -> None:
 def test_agent_tool_launch_is_a_delegate_event(tmp_path: Path) -> None:
     for tool in ("Agent", "Task"):
         payload = {
-            "hook_event_name": "PreToolUse", "session_id": "s", "cwd": str(tmp_path), "tool_name": tool,
-            "tool_input": {"prompt": "find every caller of parse()", "description": "Find callers", "subagent_type": "Explore"},
+            "hook_event_name": "PreToolUse",
+            "session_id": "s",
+            "cwd": str(tmp_path),
+            "tool_name": tool,
+            "tool_input": {
+                "prompt": "find every caller of parse()",
+                "description": "Find callers",
+                "subagent_type": "Explore",
+            },
         }
         (event_,) = claude_code.ADAPTER.normalize(payload)
         assert event_["kind"] == "delegate"
@@ -178,7 +195,9 @@ def test_hook_settings_cover_subagents() -> None:
     assert {"SubagentStart", "SubagentStop"} <= set(settings)
     matchers = [group["matcher"] for group in settings["PreToolUse"]]
     assert matchers == [
-        claude_code.EDIT_MATCHER, claude_code.DELEGATE_MATCHER, claude_code.SHELL_MATCHER,
+        claude_code.EDIT_MATCHER,
+        claude_code.DELEGATE_MATCHER,
+        claude_code.SHELL_MATCHER,
         claude_code.EXPLORE_MATCHER,
     ]
 
@@ -230,7 +249,7 @@ def test_agent_started_above_its_repo_is_still_coordinated(tmp_path: Path) -> No
             # The intent arrives before the project exists at all.
             await daemon.handle_event(event("intent", outer, prompt="build the mongo api"))
             inner = make_repo(outer / "MONGODB", project=f'room = "ROOMN"\nrelay = "{relay.url}"\n')
-            ack =await daemon.handle_event(event("pre_edit", outer, inner / "src" / "db.py"))
+            ack = await daemon.handle_event(event("pre_edit", outer, inner / "src" / "db.py"))
             assert ack.file_path == "src/db.py"
             await wait_for(lambda: daemon.status().get("connected"), "the adopted repo's link")
             await daemon.handle_event(event("pre_edit", outer, inner / "src" / "db.py"))
@@ -282,9 +301,7 @@ def test_parallel_agents_each_get_a_lane(tmp_path: Path) -> None:
 
             first = await daemon.handle_event(event("pre_edit", repo, repo / "src" / "a.py"))
             assert first.decision == "allow"
-            other_chat = await daemon.handle_event(
-                event("pre_edit", repo, repo / "src" / "a.py", session_id="chat2")
-            )
+            other_chat = await daemon.handle_event(event("pre_edit", repo, repo / "src" / "a.py", session_id="chat2"))
             assert other_chat.decision == "block"
             assert other_chat.others[0].user_id == "ada"
             cursor = await daemon.handle_event(
@@ -314,9 +331,7 @@ def test_first_session_takes_the_main_lane_whatever_its_tool(tmp_path: Path) -> 
             await daemon.start()
             await registered(daemon, repo, relay, agent="claude-code")
             await wait_for(lambda: daemon.status()["repos"][0]["connected"], "the primary")
-            await daemon.handle_event(
-                event("pre_edit", repo, repo / "src" / "a.py", agent="cursor", session_id="conv")
-            )
+            await daemon.handle_event(event("pre_edit", repo, repo / "src" / "a.py", agent="cursor", session_id="conv"))
             await wait_for(lambda: relay.of_type("ada", "edit_check"), "the check on the main lane")
             assert relay.members() == ["ada"]
             await daemon.aclose()
@@ -336,12 +351,20 @@ def test_subagent_gets_a_lane_with_its_task_as_intent(tmp_path: Path) -> None:
 
             await daemon.handle_event(event("intent", repo, prompt="refactor the parser"))
             await daemon.handle_event(
-                event("delegate", repo, prompt="find every caller of parse()", summary="Find callers", subagent_type="Explore")
+                event(
+                    "delegate",
+                    repo,
+                    prompt="find every caller of parse()",
+                    summary="Find callers",
+                    subagent_type="Explore",
+                )
             )
             sub = {"subagent_id": "agent-abc123", "subagent_type": "Explore"}
             await daemon.handle_event(event("subagent_start", repo, **sub))
             await wait_for(lambda: relay.of_type("ada-explore-c123", "intent"), "the subagent's intent")
-            assert relay.of_type("ada-explore-c123", "intent")[0]["prompt"] == "Find callers: find every caller of parse()"
+            assert (
+                relay.of_type("ada-explore-c123", "intent")[0]["prompt"] == "Find callers: find every caller of parse()"
+            )
             assert [f["prompt"] for f in relay.of_type("ada", "intent")] == ["refactor the parser"]
 
             # Parent edits a file, then hands it to the subagent: a hand-off,
@@ -364,16 +387,14 @@ def test_subagent_gets_a_lane_with_its_task_as_intent(tmp_path: Path) -> None:
             assert (check["same_chat"], check["siblings"]) == (["ada"], ["ada-explore-c123"])
 
             # Another chat in the parent's file still gets the relay's block.
-            stranger = await daemon.handle_event(
-                event("pre_edit", repo, repo / "src" / "p.py", session_id="chat2")
-            )
+            stranger = await daemon.handle_event(event("pre_edit", repo, repo / "src" / "p.py", session_id="chat2"))
             assert stranger.decision == "block"
             other_chat = relay.of_type("ada-claude", "edit_check")[-1]
             assert (other_chat["same_chat"], other_chat["siblings"]) == ([], [])
 
             # The subagent finishes: its lane closes after the grace period.
             await daemon.handle_event(event("subagent_stop", repo, **sub))
-            daemon._sweep_lanes(now=10**9)
+            daemon.lanes.sweep(now=10**9)
             names = {lane["name"] for lane in daemon.status()["repos"][0]["lanes"]}
             assert "ada-explore-c123" not in names
             await daemon.aclose()
@@ -387,7 +408,7 @@ def test_lanes_can_be_turned_off(tmp_path: Path) -> None:
     async def scenario() -> None:
         async with MemberRelay() as relay:
             daemon = Daemon(batch_seconds=0.05)
-            daemon.lanes_enabled = False
+            daemon.lanes.enabled = False
             await daemon.start()
             await registered(daemon, repo, relay)
             await wait_for(lambda: daemon.status()["repos"][0]["connected"], "the primary")

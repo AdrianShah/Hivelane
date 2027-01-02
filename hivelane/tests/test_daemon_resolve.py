@@ -9,9 +9,9 @@ from typing import Any
 
 import pytest
 
-from hivelane import daemon as daemon_module
+from hivelane import room_connection
 from hivelane import desktop
-from hivelane.daemon import ANY_SESSION, RoomConnection
+from hivelane.room_connection import ANY_SESSION, RoomConnection
 from hivelane.events import EventAck
 
 REL = "src/app.py"
@@ -20,7 +20,7 @@ REL = "src/app.py"
 @pytest.fixture
 def shown(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
     calls: list[tuple[str, str]] = []
-    monkeypatch.setattr(daemon_module.desktop, "notify", lambda title, body: calls.append((title, body)) or True)
+    monkeypatch.setattr(room_connection.desktop, "notify", lambda title, body: calls.append((title, body)) or True)
     return calls
 
 
@@ -51,14 +51,14 @@ def test_an_owner_release_reads_as_go_first(capsys: pytest.CaptureFixture[str]) 
         {"type": "file_released", "file_path": REL, "repo_id": "", "timestamp": 1.0, "reason": "owner"}
     )
     assert "the room owner let you go first" in capsys.readouterr().out
-    note = conn._release_note(conn._local_repo_id(""), REL, "chat-1", EventAck())
+    note = conn.waits.release_note(conn._local_repo_id(""), REL, "chat-1", EventAck())
     assert note == f"the room owner let you go first on {REL}, it's your turn"
 
 
 def test_an_ordinary_release_reads_as_before() -> None:
     conn = RoomConnection("ROOM", "ada")
     conn._dispatch_frame({"type": "file_released", "file_path": REL, "repo_id": "", "timestamp": 1.0})
-    note = conn._release_note(conn._local_repo_id(""), REL, "chat-1", EventAck())
+    note = conn.waits.release_note(conn._local_repo_id(""), REL, "chat-1", EventAck())
     assert note == f"{REL} was released to you, it's your turn"
 
 

@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Optional
 
 from hivelane import adapters
-from hivelane.adapters import base
+from hivelane.adapters import base, hook_install
 
 
 @dataclass(frozen=True)
@@ -52,7 +52,7 @@ def _apply(agent_ids: Optional[Iterable[str]], action: str) -> list[Change]:
         path = adapter.settings_path(base.USER_SCOPE)
         try:
             events = getattr(adapter, action)()
-        except (base.SettingsError, OSError) as exc:
+        except (hook_install.SettingsError, OSError) as exc:
             changes.append(Change(adapter.id, adapter.label, path, error=str(exc)))
             continue
         if events:

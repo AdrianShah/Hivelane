@@ -86,8 +86,15 @@ def open_prs(
     try:
         result = run(
             [
-                "gh", "pr", "list", "--state", "open", "--limit", str(GH_PR_LIMIT),
-                "--json", "number,headRefName,url,title,author",
+                "gh",
+                "pr",
+                "list",
+                "--state",
+                "open",
+                "--limit",
+                str(GH_PR_LIMIT),
+                "--json",
+                "number,headRefName,url,title,author",
             ],
             cwd=root,
             capture_output=True,
@@ -183,8 +190,7 @@ def render(answer: dict[str, Any]) -> list[str]:
             mark = f"{number}." if ordered else "-"
             state = "" if step.get("online", True) else " (offline)"
             lines.append(
-                f"  {mark:>3} {_who(step, me):<{width}}  {_branch(step):<{bwidth}}  "
-                f"{step.get('reason') or ''}{state}"
+                f"  {mark:>3} {_who(step, me):<{width}}  {_branch(step):<{bwidth}}  {step.get('reason') or ''}{state}"
             )
         pairs = [p for p in plan.get("pairs") or [] if isinstance(p, dict)]
         if pairs:

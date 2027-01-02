@@ -235,9 +235,7 @@ def test_intent_broadcast_carries_repo_id() -> None:
 
     with client.websocket_connect(f"/ws/{room_id}") as sam:
         _join(sam, "sam", REPO_A)
-        sam.send_json(
-            {"type": "intent", "user_id": "sam", "prompt": "x", "repo_id": REPO_A}
-        )
+        sam.send_json({"type": "intent", "user_id": "sam", "prompt": "x", "repo_id": REPO_A})
         intent = _next_feed_event(sam, "intent_update")
 
     assert intent["repo_id"] == REPO_A

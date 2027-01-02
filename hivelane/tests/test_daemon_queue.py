@@ -16,7 +16,8 @@ from websockets.asyncio.server import ServerConnection
 
 from hivelane import crypto
 from hivelane.adapters import claude_code
-from hivelane.daemon import Daemon, RoomConnection
+from hivelane.daemon import Daemon
+from hivelane.room_connection import RoomConnection
 from hivelane.protocol import FileRequest, RoomSettings
 from hivelane.tests.test_daemon_multi_repo import StubRelay, event, isolated, make_repo, wait_for  # noqa: F401
 
@@ -47,16 +48,28 @@ class QueueRelay(StubRelay):
             data = json.loads(raw)
             if data.get("type") == "join":
                 self.joins[room].append(data)
-                await ws.send(json.dumps({"type": "user_joined", "user_id": str(data.get("name") or "").lower(), "agent": data.get("agent") or "unknown"}))
+                await ws.send(
+                    json.dumps(
+                        {
+                            "type": "user_joined",
+                            "user_id": str(data.get("name") or "").lower(),
+                            "agent": data.get("agent") or "unknown",
+                        }
+                    )
+                )
                 continue
             self.frames[room].append(data)
             if data.get("type") == "edit_check":
-                await ws.send(json.dumps({
-                    "type": "edit_check_response",
-                    "request_id": data["request_id"],
-                    "file_path": data["file_path"],
-                    **self.reply,
-                }))
+                await ws.send(
+                    json.dumps(
+                        {
+                            "type": "edit_check_response",
+                            "request_id": data["request_id"],
+                            "file_path": data["file_path"],
+                            **self.reply,
+                        }
+                    )
+                )
             elif data.get("type") == "file_request":
                 for frame in self.on_file_request:
                     await ws.send(json.dumps(frame))
@@ -111,7 +124,7 @@ def test_file_released_is_logged_and_becomes_your_turn_for_the_waiting_session(
             blocked = await daemon.handle_event(session_event("pre_edit", repo, "waiting"))
             await relay.push({"type": "file_released", "file_path": REL, "repo_id": "id-repo", "timestamp": 1.0})
             conn = daemon._all_bindings()[0].connection
-            await wait_for(lambda: conn._released, "the release")
+            await wait_for(lambda: conn.waits._released, "the release")
             relay.reply = {"decision": "allow"}
             other = await daemon.handle_event(session_event("pre_edit", repo, "someone-else"))
             mine = await daemon.handle_event(session_event("pre_edit", repo, "waiting"))
@@ -128,9 +141,7 @@ def test_file_released_is_logged_and_becomes_your_turn_for_the_waiting_session(
     assert f"{REL} is free, your turn (you were #1 in line)" in capsys.readouterr().out
 
 
-def test_file_requested_reaches_the_agent_holding_the_file(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_file_requested_reaches_the_agent_holding_the_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     repo = make_repo(tmp_path / "repo")
     (repo / REL).write_text("x = 1\n", encoding="utf-8")
 
@@ -140,10 +151,16 @@ def test_file_requested_reaches_the_agent_holding_the_file(
             daemon = await started(repo, relay)
             await daemon.handle_event(session_event("pre_edit", repo, "holder", old_content="x = 1\n"))
             await daemon.handle_event(session_event("post_edit", repo, "holder", new_content="x = 2\n"))
-            await relay.push({
-                "type": "file_requested", "file_path": REL, "repo_id": "id-repo",
-                "by": "priya", "agent": "codex", "timestamp": 1.0,
-            })
+            await relay.push(
+                {
+                    "type": "file_requested",
+                    "file_path": REL,
+                    "repo_id": "id-repo",
+                    "by": "priya",
+                    "agent": "codex",
+                    "timestamp": 1.0,
+                }
+            )
             conn = daemon._all_bindings()[0].connection
             await wait_for(lambda: conn._session_notes, "the note")
             bystander = await daemon.handle_event(session_event("pre_edit", repo, "bystander"))
@@ -196,7 +213,7 @@ def test_wait_ends_when_one_of_our_checks_passes(tmp_path: Path) -> None:
             waiter = asyncio.create_task(daemon.wait_for_file(str(repo), REL, 5.0))
             # The waiter must be registered before the check that should end it.
             conn = daemon._all_bindings()[0].connection
-            await wait_for(lambda: conn._file_waiters, "the waiter to register")
+            await wait_for(lambda: conn.waits._waiters, "the waiter to register")
             relay.reply = {"decision": "allow"}
             await daemon.handle_event(event("pre_edit", repo, repo / REL))
             result = await asyncio.wait_for(waiter, 5.0)
@@ -214,7 +231,7 @@ def test_wait_on_an_uncoordinated_or_offline_file_does_not_hold_anyone_up(tmp_pa
         daemon = Daemon()
         uncoordinated = await daemon.wait_for_file(str(elsewhere), "a.py", 1.0)
         conn = RoomConnection("ROOM", "ada")
-        offline = await conn.wait_for_file(REL, "id", 1.0)
+        offline = await conn.waits.wait_for_file(REL, "id", 1.0)
         return uncoordinated, offline
 
     uncoordinated, offline = asyncio.run(scenario())
@@ -246,16 +263,21 @@ def test_hashed_queue_frames_are_read_back_as_real_paths(capsys: pytest.CaptureF
     hashed = key.hash(REL)
     # A teammate's file_requested: the hash is explained by its blob.
     blob = key.seal("edit_check", {"v": 1, "file_path": REL, "symbols": [], "branch": ""})
-    conn._dispatch_frame({
-        "type": "file_requested", "file_path": hashed, "repo_id": "id",
-        "by": "priya", "agent": "codex", "timestamp": 1.0, "e2e": blob,
-    })
-    assert conn._take_session_notes("anyone", "id") == (
-        f"priya's agent is waiting for {REL}, finish up or hand it off"
+    conn._dispatch_frame(
+        {
+            "type": "file_requested",
+            "file_path": hashed,
+            "repo_id": "id",
+            "by": "priya",
+            "agent": "codex",
+            "timestamp": 1.0,
+            "e2e": blob,
+        }
     )
+    assert conn._take_session_notes("anyone", "id") == (f"priya's agent is waiting for {REL}, finish up or hand it off")
     # Our own release: the hash is one we sent ourselves.
     conn._dispatch_frame({"type": "file_released", "file_path": hashed, "repo_id": "id", "timestamp": 1.0})
-    assert ("id", REL) in conn._released
+    assert ("id", REL) in conn.waits._released
     out = capsys.readouterr().out
     assert f"{REL} is free" in out and hashed not in out
 
@@ -264,11 +286,7 @@ def test_the_wait_hint_is_left_out_without_a_path() -> None:
     from hivelane.adapters import base
 
     message = base.ack_message({"decision": "block", "others": []}, "block", None)
-    assert message == (
-        "a teammate's agent is already working in this file, wait, or pick another file"
-    )
+    assert message == ("a teammate's agent is already working in this file, wait, or pick another file")
     # A malformed queue position is ignored rather than trusted.
-    message = base.ack_message(
-        {"queue_position": "1", "file_path": "a.py", "suggestion": 3}, "block", None
-    )
+    message = base.ack_message({"queue_position": "1", "file_path": "a.py", "suggestion": 3}, "block", None)
     assert "in line" not in message and "hivelane wait a.py" in message

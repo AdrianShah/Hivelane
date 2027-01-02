@@ -9,7 +9,8 @@ from typing import Any
 
 import pytest
 
-from hivelane.daemon import Daemon, NegotiateOp, TaskOp
+from hivelane.daemon import Daemon
+from hivelane.local_api import NegotiateOp, TaskOp
 from hivelane.events import NormalizedEvent
 
 SECRET = "AKIAABCDEFGHIJKLMNOP"

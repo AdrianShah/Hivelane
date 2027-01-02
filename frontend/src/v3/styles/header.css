@@ -1,0 +1,109 @@
+/* Header pieces (Header.tsx): the room button, menus and avatars. The bar they
+   sit in is in frame.css. */
+
+@layer components {
+
+.v3-room-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 6px 0 9px;
+  border-radius: 8px;
+  font-family: 'Geist Mono', ui-monospace, monospace;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--v3-ink);
+}
+
+.v3-room-btn:hover,
+.v3-room-btn[aria-expanded='true'] {
+  background: var(--v3-hover);
+}
+
+.v3-menu {
+  position: absolute;
+  z-index: 70;
+  min-width: 260px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--v3-sheet);
+  box-shadow: var(--v3-shadow-pop);
+  animation: v3-pop var(--v3-dur) var(--v3-ease) both;
+}
+
+.v3-menu__label {
+  padding: 8px 10px 4px;
+  font-size: 11.5px;
+  color: var(--v3-ink-3);
+}
+
+.v3-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--v3-ink);
+  text-align: left;
+}
+
+.v3-menu__item:hover,
+.v3-menu__item[aria-selected='true'] {
+  background: var(--v3-hover);
+}
+
+.v3-menu__item .v3-faint {
+  margin-left: auto;
+  font-size: 12px;
+}
+
+.v3-menu__sep {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--v3-hairline);
+}
+
+@keyframes v3-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.v3-avatars {
+  display: flex;
+  align-items: center;
+  padding-left: 6px;
+}
+
+.v3-avatars > * {
+  margin-left: -7px;
+  box-shadow: 0 0 0 2px var(--v3-page) !important;
+  border-radius: 50%;
+}
+
+.v3-avatars .v3-bee {
+  border-radius: 50%;
+}
+
+.v3-avatars__more {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--v3-sheet);
+  font-family: 'Geist Mono', ui-monospace, monospace;
+  font-size: 11px;
+  color: var(--v3-ink-2);
+}
+
+} /* @layer components */

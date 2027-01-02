@@ -7,25 +7,24 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   NOT_AWAY,
-  buildRecap,
   clipRange,
-  collisionDetail,
-  collisionText,
-  editsBehind,
-  fileList,
-  foldHistory,
-  personText,
-  planText,
   rangeWindow,
-  recapSource,
-  recapSummary,
-  recapText,
   reduceAway,
   restoreAway,
   type AwayAction,
   type AwayWindow,
-  type RecapContext,
-} from '../../src/dashboard/recap.ts';
+} from '../../src/dashboard/away.ts';
+import { buildRecap, collisionDetail, editsBehind } from '../../src/dashboard/recap.ts';
+import { foldHistory, recapSource } from '../../src/dashboard/recapHistory.ts';
+import {
+  collisionText,
+  fileList,
+  personText,
+  planText,
+  recapSummary,
+  recapText,
+} from '../../src/dashboard/recapText.ts';
+import type { RecapContext } from '../../src/dashboard/recapTypes.ts';
 import {
   MAX_TOUCHES,
   createSessionLog,

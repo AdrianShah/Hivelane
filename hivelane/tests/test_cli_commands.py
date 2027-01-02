@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from hivelane import __version__, cli
+from hivelane import __version__, cli, cli_common
 from hivelane.adapters import claude_code
 from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
 
@@ -148,7 +148,14 @@ def test_doctor_mixed_results(machine: Machine, capsys: pytest.CaptureFixture[st
 
     out = capsys.readouterr().out
     lines = doctor_lines(out)
-    for passing in ("Python >= 3.12", "Git repository", ".hivelane.toml", "Daemon running", "Repo connected", "Relay reachable"):
+    for passing in (
+        "Python >= 3.12",
+        "Git repository",
+        ".hivelane.toml",
+        "Daemon running",
+        "Repo connected",
+        "Relay reachable",
+    ):
         assert "✔" in lines[passing], passing
     for failing in ("Agent hooks installed", "Relay protocol compatible", "Clock in sync with the relay"):
         assert "✖" in lines[failing], failing
@@ -168,7 +175,7 @@ def test_doctor_with_nothing_set_up(
     plain = tmp_path / "plain"
     plain.mkdir()
     monkeypatch.chdir(plain)
-    monkeypatch.setattr(cli, "find_git_root", lambda start=None: None)
+    monkeypatch.setattr(cli_common, "find_git_root", lambda start=None: None)
     machine.relay.error = lambda request: httpx.ConnectError("refused", request=request)
 
     assert cli.main(["doctor"]) == 1
@@ -207,7 +214,18 @@ SINGLE_ROOM = {
     "pid": 7,
     "port": 4600,
     "mode": "single-room",
-    "repos": [{"root": None, "room": "JOIN01", "relay": "ws://x/ws", "name": "ada", "agent": "cursor", "connected": True, "fatal": None, "peers": []}],
+    "repos": [
+        {
+            "root": None,
+            "room": "JOIN01",
+            "relay": "ws://x/ws",
+            "name": "ada",
+            "agent": "cursor",
+            "connected": True,
+            "fatal": None,
+            "peers": [],
+        }
+    ],
 }
 
 
@@ -269,9 +287,7 @@ def cp1252_stdout(monkeypatch: pytest.MonkeyPatch) -> io.BytesIO:
     return raw
 
 
-def test_doctor_on_a_cp1252_console_uses_ascii_marks(
-    machine: Machine, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_doctor_on_a_cp1252_console_uses_ascii_marks(machine: Machine, monkeypatch: pytest.MonkeyPatch) -> None:
     set_up_repo(machine, hooks=False)
     raw = cp1252_stdout(monkeypatch)
 
@@ -287,18 +303,18 @@ def test_doctor_on_a_cp1252_console_uses_ascii_marks(
 def test_say_never_crashes_on_unencodable_text(monkeypatch: pytest.MonkeyPatch) -> None:
     raw = io.BytesIO()
     monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding="ascii", errors="strict"))
-    cli.say("done ✔ \u2014 李 → next")
+    cli_common.say("done ✔ \u2014 李 → next")
     sys.stdout.flush()
-    assert raw.getvalue().decode("ascii") .splitlines() == ["done [ok] - ? -> next"]
+    assert raw.getvalue().decode("ascii").splitlines() == ["done [ok] - ? -> next"]
 
 
 def test_marks_use_unicode_when_the_console_can(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(io.BytesIO(), encoding="utf-8"))
-    assert cli.mark("ok") == "✔"
-    assert cli.mark("fail") == "✖"
+    assert cli_common.mark("ok") == "✔"
+    assert cli_common.mark("fail") == "✖"
     monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(io.BytesIO(), encoding="cp1252"))
-    assert cli.mark("ok") == "[ok]"
-    assert cli.mark("fail") == "[x]"
+    assert cli_common.mark("ok") == "[ok]"
+    assert cli_common.mark("fail") == "[x]"
 
 
 def test_up_on_a_cp1252_console(machine: Machine, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -347,7 +363,15 @@ def test_status_with_no_repos(machine: Machine, capsys: pytest.CaptureFixture[st
 def test_status_of_a_legacy_single_room_daemon(
     machine: Machine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    legacy = {"connected": True, "room": "TEAM42", "name": "ada", "agent": "cursor", "server": "ws://x/ws/TEAM42", "port": 4600, "peers": []}
+    legacy = {
+        "connected": True,
+        "room": "TEAM42",
+        "name": "ada",
+        "agent": "cursor",
+        "server": "ws://x/ws/TEAM42",
+        "port": 4600,
+        "peers": [],
+    }
     monkeypatch.setattr(machine.service, "status", lambda port, timeout=1.0: legacy)
     assert cli.main(["status"]) == 0
     out = capsys.readouterr().out
@@ -392,7 +416,9 @@ def test_open_with_a_remote_relay(machine: Machine, monkeypatch: pytest.MonkeyPa
     assert opened == ["https://adrianshah.github.io/Hivelane/r/TEAM42?relay=wss%3A%2F%2Frelay.hivelane.dev%2Fws"]
 
 
-def test_open_without_a_room(machine: Machine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_open_without_a_room(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     monkeypatch.setattr("webbrowser.open", lambda url: pytest.fail("opened a browser"))
     assert cli.main(["open"]) == 2
     assert "run `hivelane up` first" in capsys.readouterr().err

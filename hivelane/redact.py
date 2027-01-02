@@ -75,7 +75,14 @@ _SENSITIVE_PATH = re.compile(
 _ENV_NAME = re.compile(r"^(?:\.env|.+\.env$)", re.IGNORECASE)
 # Config formats where `password: hunter2abc` (unquoted) is data, not code.
 _CONFIG_EXTENSIONS = (
-    ".ini", ".cfg", ".conf", ".properties", ".yaml", ".yml", ".toml", ".env",
+    ".ini",
+    ".cfg",
+    ".conf",
+    ".properties",
+    ".yaml",
+    ".yml",
+    ".toml",
+    ".env",
 )
 
 
@@ -143,30 +150,97 @@ def _looks_real(value: str) -> bool:
 # One word that makes a name secret.
 _SECRET_WORDS = frozenset(
     {
-        "password", "passwd", "passphrase", "pass", "pwd", "secret", "secrets",
-        "token", "apikey", "accesskey", "authkey", "privatekey", "secretkey",
-        "clientsecret", "credential", "credentials", "creds", "bearer",
+        "password",
+        "passwd",
+        "passphrase",
+        "pass",
+        "pwd",
+        "secret",
+        "secrets",
+        "token",
+        "apikey",
+        "accesskey",
+        "authkey",
+        "privatekey",
+        "secretkey",
+        "clientsecret",
+        "credential",
+        "credentials",
+        "creds",
+        "bearer",
     }
 )
 # Two adjacent words that do (api_key, access-key, privateKey, ...).
 _SECRET_PAIRS = frozenset(
     {
-        ("api", "key"), ("access", "key"), ("auth", "key"), ("private", "key"),
-        ("secret", "key"), ("signing", "key"), ("encryption", "key"), ("master", "key"),
-        ("client", "secret"), ("account", "key"), ("auth", "token"),
+        ("api", "key"),
+        ("access", "key"),
+        ("auth", "key"),
+        ("private", "key"),
+        ("secret", "key"),
+        ("signing", "key"),
+        ("encryption", "key"),
+        ("master", "key"),
+        ("client", "secret"),
+        ("account", "key"),
+        ("auth", "token"),
     }
 )
 # A last word that makes the name about a secret rather than the secret
 # itself: token_url, secret_arn, credentials_path, password_hash_algo, ...
 _NOT_SECRET_SUFFIXES = frozenset(
     {
-        "path", "paths", "file", "files", "filename", "dir", "url", "uri", "endpoint",
-        "host", "name", "names", "id", "ids", "arn", "hint", "algo", "algorithm",
-        "type", "kind", "field", "label", "header", "len", "length", "count",
-        "size", "prefix", "env", "var", "mode", "format", "version", "expiry",
-        "expires", "expiration", "ttl", "scope", "scopes", "policy", "regex",
-        "pattern", "validator", "required", "enabled", "help", "placeholder",
-        "column", "attr", "param", "key",
+        "path",
+        "paths",
+        "file",
+        "files",
+        "filename",
+        "dir",
+        "url",
+        "uri",
+        "endpoint",
+        "host",
+        "name",
+        "names",
+        "id",
+        "ids",
+        "arn",
+        "hint",
+        "algo",
+        "algorithm",
+        "type",
+        "kind",
+        "field",
+        "label",
+        "header",
+        "len",
+        "length",
+        "count",
+        "size",
+        "prefix",
+        "env",
+        "var",
+        "mode",
+        "format",
+        "version",
+        "expiry",
+        "expires",
+        "expiration",
+        "ttl",
+        "scope",
+        "scopes",
+        "policy",
+        "regex",
+        "pattern",
+        "validator",
+        "required",
+        "enabled",
+        "help",
+        "placeholder",
+        "column",
+        "attr",
+        "param",
+        "key",
     }
 )
 _WORD = re.compile(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+|[0-9]+")
@@ -510,9 +584,22 @@ _AWS_SECRET = re.compile(
 
 # --- unified diff headers ---------------------------------------------------------
 
-_FILE_HEADER_MARKERS = ("diff --git ", "--- ", "+++ ", "index ", "new file mode", "deleted file mode",
-                        "old mode", "new mode", "similarity index", "rename from", "rename to",
-                        "copy from", "copy to", "Binary files ")
+_FILE_HEADER_MARKERS = (
+    "diff --git ",
+    "--- ",
+    "+++ ",
+    "index ",
+    "new file mode",
+    "deleted file mode",
+    "old mode",
+    "new mode",
+    "similarity index",
+    "rename from",
+    "rename to",
+    "copy from",
+    "copy to",
+    "Binary files ",
+)
 _HUNK = re.compile(r"@@ -\d+(?:,(?P<old>\d+))? \+\d+(?:,(?P<new>\d+))? @@")
 
 

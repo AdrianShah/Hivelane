@@ -10,7 +10,8 @@ from fastapi.testclient import TestClient
 
 try:
     from server import metrics
-    from server.main import _edit_check_reason, app
+    from server.edit_check_relay import _edit_check_reason
+    from server.main import app
     from server.models import (
         PROTOCOL_VERSION,
         ActivityMessage,
@@ -21,7 +22,8 @@ try:
     from server.room import MAX_TRACKED_DECISIONS, Room, is_always_warn_file
 except ImportError:  # Render rootDir=server
     import metrics  # type: ignore[no-redef]
-    from main import _edit_check_reason, app  # type: ignore[no-redef]
+    from edit_check_relay import _edit_check_reason  # type: ignore[no-redef]
+    from main import app  # type: ignore[no-redef]
     from models import (  # type: ignore[no-redef]
         PROTOCOL_VERSION,
         ActivityMessage,
@@ -95,9 +97,7 @@ def test_disjoint_symbols_warn(room: Room) -> None:
 
 def test_disjoint_symbols_with_overlapping_lines_block(room: Room) -> None:
     _touch(room, "sam", 1000.0, symbols=["Room.broadcast"], line_ranges=[(40, 44)])
-    v = room.evaluate_edit(
-        "priya", FILE, 1005.0, symbols=["Room.check_edit"], line_ranges=[(44, 46)]
-    )
+    v = room.evaluate_edit("priya", FILE, 1005.0, symbols=["Room.check_edit"], line_ranges=[(44, 46)])
     assert (v.decision, v.scope) == ("block", "lines")
 
 
@@ -107,15 +107,11 @@ def test_same_chat_touches_are_a_hand_off(room: Room) -> None:
     # (and broadcasts no decision for it).
     _join(room, "priya-explore-c123", "claude-code")
     _touch(room, "priya", 1000.0, symbols=["Room.check_edit"])
-    v = room.evaluate_edit(
-        "priya-explore-c123", FILE, 1005.0, symbols=["Room.check_edit"], same_chat=["Priya"]
-    )
+    v = room.evaluate_edit("priya-explore-c123", FILE, 1005.0, symbols=["Room.check_edit"], same_chat=["Priya"])
     assert (v.decision, v.peers) == ("allow", [])
     # Anyone else in the file still counts.
     _touch(room, "sam", 1001.0, symbols=["Room.check_edit"])
-    v = room.evaluate_edit(
-        "priya-explore-c123", FILE, 1005.0, symbols=["Room.check_edit"], same_chat=["priya"]
-    )
+    v = room.evaluate_edit("priya-explore-c123", FILE, 1005.0, symbols=["Room.check_edit"], same_chat=["priya"])
     assert v.decision == "block"
     assert [peer.user_id for peer in v.peers] == ["sam"]
 
@@ -125,7 +121,10 @@ def test_sibling_subagents_warn_at_most(room: Room) -> None:
     _join(room, "priya-general-a1f9", "claude-code")
     _touch(room, "priya-general-a1f9", 1000.0, symbols=["Room.check_edit"])
     v = room.evaluate_edit(
-        "priya-explore-c123", FILE, 1005.0, symbols=["Room.check_edit"],
+        "priya-explore-c123",
+        FILE,
+        1005.0,
+        symbols=["Room.check_edit"],
         siblings=["priya-general-a1f9"],
     )
     assert (v.decision, v.scope) == ("warn", "symbol")
@@ -173,7 +172,7 @@ def test_import_edits_on_the_same_lines_still_block(room: Room) -> None:
 
 
 def _set_version(room: Room, user: str, version: str) -> None:
-    for touches in room._file_activity.values():
+    for touches in room.touches._file_activity.values():
         for (_repo, other), touch in touches.items():
             if other == user:
                 touch.version = version
@@ -205,15 +204,15 @@ def test_a_passed_check_stands_in_until_its_activity_arrives(room: Room) -> None
     assert room.evaluate_edit("sam", FILE, 1001.0, symbols=["alpha"]).decision == "allow"
     # sam's activity reports the edit: the real touch takes over.
     _touch(room, "sam", 1002.0, symbols=["alpha"])
-    assert not room._pending_checks
+    assert not room.touches._pending_checks
     assert room.evaluate_edit("priya", FILE, 1003.0, symbols=["alpha"]).decision == "block"
 
 
 def test_a_pending_check_lapses_and_never_raises_a_conflict_alert(room: Room) -> None:
     try:
-        from server.room import PENDING_CHECK_SECONDS
+        from server.activity import PENDING_CHECK_SECONDS
     except ImportError:  # Render rootDir=server
-        from room import PENDING_CHECK_SECONDS  # type: ignore[no-redef]
+        from activity import PENDING_CHECK_SECONDS  # type: ignore[no-redef]
     room.note_passed_check("sam", "", FILE, 1000.0, symbols=["alpha"], line_ranges=[])
     later = 1000.0 + PENDING_CHECK_SECONDS + 1
     assert room.evaluate_edit("priya", FILE, later, symbols=["alpha"]).decision == "allow"
@@ -221,7 +220,7 @@ def test_a_pending_check_lapses_and_never_raises_a_conflict_alert(room: Room) ->
     assert room.recent_other_touches(FILE, "priya", 1001.0) == []
     # A member who leaves takes its pending checks along.
     room.remove_member("sam")
-    assert not room._pending_checks
+    assert not room.touches._pending_checks
 
 
 @pytest.mark.parametrize(
@@ -339,9 +338,7 @@ def test_plan_warns_edit_check(room: Room) -> None:
     v = room.evaluate_edit("priya", FILE, 1010.0)
     assert (v.decision, v.scope) == ("warn", "plan")
     assert v.peers[0].kind == "planned"
-    assert _edit_check_reason("warn", FILE, v.peers, 1010.0, "plan") == (
-        f"sam plans to change {FILE}: split Room"
-    )
+    assert _edit_check_reason("warn", FILE, v.peers, 1010.0, "plan") == (f"sam plans to change {FILE}: split Room")
 
 
 def test_plan_without_files_matches_by_symbol(room: Room) -> None:
@@ -410,9 +407,7 @@ def test_feedback_lru_bound() -> None:
 
 
 def _wjoin(ws: Any, name: Optional[str], agent: str = "cursor") -> None:
-    ws.send_json(
-        {"type": "join", "name": name, "agent": agent, "protocol_version": PROTOCOL_VERSION}
-    )
+    ws.send_json({"type": "join", "name": name, "agent": agent, "protocol_version": PROTOCOL_VERSION})
 
 
 def _frame(ws: Any, type_name: str) -> dict:
@@ -453,9 +448,7 @@ def test_wire_symbol_check_plan_and_feedback() -> None:
                     "type": "activity",
                     "user_id": "sam",
                     "branch": "main",
-                    "changes": [
-                        {"file_path": FILE, "diff": "d", "symbols": ["Room.check_edit"]}
-                    ],
+                    "changes": [{"file_path": FILE, "diff": "d", "symbols": ["Room.check_edit"]}],
                 }
             )
             update = _feed(sam, "activity_update")
@@ -487,19 +480,13 @@ def test_wire_symbol_check_plan_and_feedback() -> None:
             plan = _feed(sam, "plan_update")
             assert plan["user_id"] == "priya" and plan["expires_at"] > plan["timestamp"]
 
-            before = _sample(
-                'hivelane_decision_feedback_total{useful="true",scope="symbol"}'
-            )
+            before = _sample('hivelane_decision_feedback_total{useful="true",scope="symbol"}')
             with client.websocket_connect(f"/ws/{room_id}") as dash:
                 _wjoin(dash, None)
                 caught_up = _frame(dash, "plan_update")
                 assert caught_up["user_id"] == "priya"
-                dash.send_json(
-                    {"type": "decision_feedback", "decision_id": resp["decision_id"], "useful": True}
-                )
-                dash.send_json(
-                    {"type": "decision_feedback", "decision_id": resp["decision_id"], "useful": True}
-                )
+                dash.send_json({"type": "decision_feedback", "decision_id": resp["decision_id"], "useful": True})
+                dash.send_json({"type": "decision_feedback", "decision_id": resp["decision_id"], "useful": True})
                 fb = _feed(dash, "decision_feedback_update")
                 assert (fb["useful_count"], fb["noise_count"]) == (1, 0)
             after = _sample('hivelane_decision_feedback_total{useful="true",scope="symbol"}')

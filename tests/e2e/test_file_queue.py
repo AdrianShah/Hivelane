@@ -20,9 +20,7 @@ from hivelane import cli
 if TYPE_CHECKING:
     from .conftest import Cluster
 
-pytestmark = pytest.mark.skipif(
-    shutil.which("git") is None, reason="needs git: path keys hang off the repo root"
-)
+pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git: path keys hang off the repo root")
 
 
 def _repo(tmp_path: Path) -> Path:
@@ -50,9 +48,11 @@ def _edit(client: Any, session: str, repo: Path, path: Path, spectator: Any) -> 
     client.post(_event("post_edit", session=session, cwd=repo, file_path=path, new_content="# room.py\nx = 1\n"))
     rel = path.relative_to(repo).as_posix()
     spectator.wait_for(
-        lambda e: e.get("type") == "activity_update"
-        and e.get("user_id") == client.name
-        and any(c["file_path"] == rel for c in e.get("changes", [])),
+        lambda e: (
+            e.get("type") == "activity_update"
+            and e.get("user_id") == client.name
+            and any(c["file_path"] == rel for c in e.get("changes", []))
+        ),
         what=f"{client.name}'s edit to {rel}",
     )
 
@@ -104,9 +104,7 @@ def test_hivelane_wait_hands_the_file_over_in_turn(
     assert "server/room.py was released to you" in turn["reason"]
 
     # adrian's agent heard sam was waiting, on its next edit anywhere.
-    heads_up = adrian.post(
-        _event("pre_edit", session="s-adrian", cwd=repo, file_path=repo / "server" / "other.py")
-    )
+    heads_up = adrian.post(_event("pre_edit", session="s-adrian", cwd=repo, file_path=repo / "server" / "other.py"))
     assert heads_up["decision"] == "warn", heads_up
     assert "sam's agent is waiting for server/room.py" in heads_up["reason"]
 
@@ -163,7 +161,10 @@ def test_a_blocked_edit_waits_in_the_hook_and_then_goes_through(
     room_py.write_text("# room.py\nx = 1\n", encoding="utf-8")
 
     payload = {
-        "hook_event_name": "PreToolUse", "session_id": "s-sam", "cwd": str(repo), "tool_name": "Edit",
+        "hook_event_name": "PreToolUse",
+        "session_id": "s-sam",
+        "cwd": str(repo),
+        "tool_name": "Edit",
         "tool_input": {"file_path": str(room_py), "old_string": "x = 1", "new_string": "x = 2"},
     }
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))

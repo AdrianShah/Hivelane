@@ -14,9 +14,12 @@ from pathlib import Path
 import pytest
 
 from hivelane import daemon as daemon_module
+from hivelane import room_connection
 from hivelane import gitinfo
 from hivelane import pending as pending_work
-from hivelane.daemon import Daemon, IgnoreRules, RoomConnection
+from hivelane.daemon import Daemon
+from hivelane.ignore import IgnoreRules
+from hivelane.room_connection import RoomConnection
 from hivelane.events import NormalizedEvent
 
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
@@ -170,9 +173,7 @@ def test_ignored_files_and_the_cap(cloned: tuple[Path, Path]) -> None:
         (clone / f"f{n}.txt").write_text("x\n")
     (clone / "secret.env").write_text("x\n")
 
-    snapshot = pending_work.PendingScanner().scan(
-        clone, ignore=IgnoreRules(["*.env"]).matches, max_files=3
-    )
+    snapshot = pending_work.PendingScanner().scan(clone, ignore=IgnoreRules(["*.env"]).matches, max_files=3)
 
     assert snapshot is not None
     assert len(snapshot.files) == 3
@@ -181,9 +182,7 @@ def test_ignored_files_and_the_cap(cloned: tuple[Path, Path]) -> None:
 
 
 @needs_git
-def test_upstream_commits_not_pulled_are_noticed_after_a_fetch(
-    cloned: tuple[Path, Path], tmp_path: Path
-) -> None:
+def test_upstream_commits_not_pulled_are_noticed_after_a_fetch(cloned: tuple[Path, Path], tmp_path: Path) -> None:
     remote, clone = cloned
     other = tmp_path / "other"
     git(tmp_path, "clone", "-q", str(remote), str(other))
@@ -214,8 +213,8 @@ def _snapshot(*files: tuple[str, float, list[str]], branch: str = "main") -> pen
 
 def _sent(conn: RoomConnection) -> list[dict]:
     out = []
-    while not conn._outbox.empty():
-        out.append(json.loads(conn._outbox.get_nowait()))
+    while not conn.outbox.bulk.empty():
+        out.append(json.loads(conn.outbox.bulk.get_nowait()))
     return out
 
 
@@ -234,11 +233,11 @@ def test_report_is_sent_only_when_it_changes() -> None:
 
         assert not conn.report_pending("repo", snap, now=10.0)
         # A refresh after a while, and at once on a new link.
-        assert conn.report_pending("repo", snap, now=10.0 + daemon_module.PENDING_REFRESH_SECONDS)
+        assert conn.report_pending("repo", snap, now=10.0 + room_connection.PENDING_REFRESH_SECONDS)
         conn.connected_since = 2000.0
-        assert conn.report_pending("repo", snap, now=11.0 + daemon_module.PENDING_REFRESH_SECONDS)
+        assert conn.report_pending("repo", snap, now=11.0 + room_connection.PENDING_REFRESH_SECONDS)
         # Everything pushed: an empty report clears the relay's copy.
-        assert conn.report_pending("repo", _snapshot(), now=12.0 + daemon_module.PENDING_REFRESH_SECONDS)
+        assert conn.report_pending("repo", _snapshot(), now=12.0 + room_connection.PENDING_REFRESH_SECONDS)
         assert _sent(conn)[-1]["files"] == []
 
     asyncio.run(scenario())
@@ -280,7 +279,7 @@ def test_e2e_report_hashes_names_and_seals_the_real_ones() -> None:
 
 
 def test_an_oversized_report_slims_down_instead_of_vanishing(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(daemon_module, "MAX_FRAME_BYTES", 6000)
+    monkeypatch.setattr(room_connection, "MAX_FRAME_BYTES", 6000)
 
     async def scenario() -> None:
         conn = _live(RoomConnection("TEAM42", "adrian"))
@@ -344,8 +343,13 @@ def test_post_edit_asks_for_an_early_scan_and_pre_edit_gets_the_pull_hint(
         try:
             await daemon.handle_event(
                 NormalizedEvent(
-                    agent="claude-code", kind="post_edit", session_id="s", cwd=str(clone),
-                    file_path=str(clone / "README.md"), old_content="hello\n", new_content="hi\n",
+                    agent="claude-code",
+                    kind="post_edit",
+                    session_id="s",
+                    cwd=str(clone),
+                    file_path=str(clone / "README.md"),
+                    old_content="hello\n",
+                    new_content="hi\n",
                 )
             )
             asked = daemon._pending_due is not None
@@ -355,8 +359,12 @@ def test_post_edit_asks_for_an_early_scan_and_pre_edit_gets_the_pull_hint(
             )
             ack = await daemon.handle_event(
                 NormalizedEvent(
-                    agent="claude-code", kind="pre_edit", session_id="s", cwd=str(clone),
-                    file_path=str(clone / "README.md"), old_content="hi\n",
+                    agent="claude-code",
+                    kind="pre_edit",
+                    session_id="s",
+                    cwd=str(clone),
+                    file_path=str(clone / "README.md"),
+                    old_content="hi\n",
                 )
             )
             return asked, ack.reason

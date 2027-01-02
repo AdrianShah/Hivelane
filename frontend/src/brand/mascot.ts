@@ -151,7 +151,7 @@ export function mascotSvg(pose: MascotPose = 'clear', c: MascotPalette = THEME_P
 
 /**
  * Avatar states, one per lane state. The face carries the state; the
- * animation lives in CSS (.bee-avatar.is-<state> in index.css).
+ * animation lives in CSS (.bee-avatar.is-<state> in styles/bee-avatar.css).
  *   editing  - happy, wings buzzing, bobbing (working)
  *   idle     - sleepy eyes, slow hover
  *   conflict - wide eyes, wobbling (overlapping edits)

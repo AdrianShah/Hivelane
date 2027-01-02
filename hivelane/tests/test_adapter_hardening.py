@@ -12,8 +12,8 @@ from typing import Any
 
 import pytest
 
-from hivelane import adapters, auth, cli, detect, hook_fast, hook_json, mcp_server
-from hivelane.adapters import base, claude_code, codex, cursor, gemini_cli
+from hivelane import adapters, agent_setup, auth, cli, detect, hook_fast, hook_json, mcp_server
+from hivelane.adapters import base, claude_code, codex, cursor, gemini_cli, hook_install
 from hivelane.tests.test_adapter_conformance import ACKS, ODD_BLOCKS, _approves, _denies, _pre_edit
 
 AGENTS = adapters.ids()
@@ -116,8 +116,13 @@ def test_read_text_caps_size_and_sniffs_binary(tmp_path: Path) -> None:
 def test_hook_event_for_a_huge_file_carries_no_content(tmp_path: Path) -> None:
     big = tmp_path / "huge.log"
     big.write_bytes(b"z" * (2 * base.MAX_CONTENT_BYTES))
-    payload = {"session_id": "s", "cwd": str(tmp_path), "hook_event_name": "PreToolUse",
-               "tool_name": "Write", "tool_input": {"file_path": str(big), "content": "x"}}
+    payload = {
+        "session_id": "s",
+        "cwd": str(tmp_path),
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Write",
+        "tool_input": {"file_path": str(big), "content": "x"},
+    }
     (event,) = claude_code.ADAPTER.normalize(payload)
     assert event["old_content"] is None
     assert len(hook_json.dumps(event)) < 4096
@@ -189,8 +194,14 @@ def test_cursor_reinstall_upgrades_and_adds_version(tmp_path: Path) -> None:
 
 def test_gemini_failed_tool_is_not_an_edit(workdir: Path) -> None:
     """#30"""
-    payload = {"session_id": "s", "cwd": str(workdir), "hook_event_name": "AfterTool", "tool_name": "replace",
-               "tool_input": {"file_path": "room.py"}, "tool_response": {"error": "old_string not found"}}
+    payload = {
+        "session_id": "s",
+        "cwd": str(workdir),
+        "hook_event_name": "AfterTool",
+        "tool_name": "replace",
+        "tool_input": {"file_path": "room.py"},
+        "tool_response": {"error": "old_string not found"},
+    }
     assert gemini_cli.ADAPTER.normalize(payload) == []
     payload["tool_response"] = {"llmContent": "ok"}
     assert [e["kind"] for e in gemini_cli.ADAPTER.normalize(payload)] == ["post_edit"]
@@ -213,19 +224,27 @@ def test_gemini_failed_tool_is_not_an_edit(workdir: Path) -> None:
 )
 def test_hivelane_commands_are_recognised(command: str, agent: str) -> None:
     """#6"""
-    parsed = base.parse_hook_command(command)
+    parsed = hook_install.parse_hook_command(command)
     assert parsed is not None and parsed[0] == agent
 
 
 @pytest.mark.parametrize(
     "command",
-    ["./scripts/lint-hivelane hooks.sh", "echo hivelane hook claude-code", "hivelane hook nope", "hivelane up",
-     "my-hivelane hook claude-code", "hivelane hooks claude-code", None, 3],
+    [
+        "./scripts/lint-hivelane hooks.sh",
+        "echo hivelane hook claude-code",
+        "hivelane hook nope",
+        "hivelane up",
+        "my-hivelane hook claude-code",
+        "hivelane hooks claude-code",
+        None,
+        3,
+    ],
 )
 def test_lookalike_commands_are_not_ours(command: Any) -> None:
     """#4: only hivelane itself (or behind a launcher) counts; in `echo
     hivelane hook ...` hivelane is an argument."""
-    assert base.parse_hook_command(command) is None
+    assert hook_install.parse_hook_command(command) is None
 
 
 def test_uninstall_never_touches_unrelated_or_malformed_groups(tmp_path: Path) -> None:
@@ -236,7 +255,7 @@ def test_uninstall_never_touches_unrelated_or_malformed_groups(tmp_path: Path) -
     settings = {"hooks": {"PreToolUse": [lookalike, malformed, empty]}}
     settings["hooks"].update(json.loads(json.dumps(claude_code.hook_settings())))
     settings["hooks"]["PreToolUse"] = [lookalike, malformed, empty] + claude_code.hook_settings()["PreToolUse"]
-    removed = base.remove_hooks(settings)
+    removed = hook_install.remove_hooks(settings)
     assert sorted(removed) == ["PostToolUse", "PreToolUse", "SubagentStart", "SubagentStop", "UserPromptSubmit"]
     assert settings == {"hooks": {"PreToolUse": [lookalike, malformed, empty]}}
 
@@ -247,7 +266,7 @@ def test_reinstall_keeps_a_customised_command(tmp_path: Path) -> None:
     custom = "hivelane hook claude-code --port 4700"
     old_group = {"matcher": "Edit", "hooks": [{"type": "command", "command": custom, "timeout": 1}]}
     settings = {"hooks": {"PreToolUse": [old_group]}}
-    base.merge_hooks(settings, claude_code.hook_settings())
+    hook_install.merge_hooks(settings, claude_code.hook_settings())
     group, delegate, shell, explore = settings["hooks"]["PreToolUse"]
     assert explore["matcher"] == claude_code.EXPLORE_MATCHER
     assert delegate["matcher"] == claude_code.DELEGATE_MATCHER
@@ -258,7 +277,7 @@ def test_reinstall_keeps_a_customised_command(tmp_path: Path) -> None:
     assert group["hooks"] == [{"type": "command", "command": custom, "timeout": claude_code.PRE_TOOL_TIMEOUT}]
     assert settings["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"] == claude_code.HOOK_COMMAND
     snapshot = json.dumps(settings)
-    assert base.merge_hooks(settings, claude_code.hook_settings()) == []
+    assert hook_install.merge_hooks(settings, claude_code.hook_settings()) == []
     assert json.dumps(settings) == snapshot
 
 
@@ -266,19 +285,23 @@ def test_absolute_path_entry_is_not_duplicated(tmp_path: Path) -> None:
     """#6 / T9"""
     absolute = r'"C:\venv\Scripts\hivelane.exe" hook claude-code'
     desired = claude_code.hook_settings()
-    settings = {"hooks": {e: [{**g, "hooks": [{**h, "command": absolute} for h in g["hooks"]]} for g in groups]
-                          for e, groups in desired.items()}}
-    assert base.merge_hooks(settings, desired) == []
+    settings = {
+        "hooks": {
+            e: [{**g, "hooks": [{**h, "command": absolute} for h in g["hooks"]]} for g in groups]
+            for e, groups in desired.items()
+        }
+    }
+    assert hook_install.merge_hooks(settings, desired) == []
     assert all(len(groups) == len(desired[e]) for e, groups in settings["hooks"].items())
-    assert sorted(base.remove_hooks(settings)) == sorted(desired)
+    assert sorted(hook_install.remove_hooks(settings)) == sorted(desired)
     assert settings == {}
 
 
 def test_non_list_event_value_is_refused() -> None:
     """#18"""
     settings = {"hooks": {"PreToolUse": {"matcher": "Bash"}}}
-    with pytest.raises(base.SettingsError):
-        base.merge_hooks(settings, claude_code.hook_settings())
+    with pytest.raises(hook_install.SettingsError):
+        hook_install.merge_hooks(settings, claude_code.hook_settings())
     assert settings == {"hooks": {"PreToolUse": {"matcher": "Bash"}}}
 
 
@@ -318,7 +341,7 @@ def test_undecodable_settings_are_a_clear_error_not_a_traceback(
     path = tmp_path / ".claude" / "settings.json"
     path.parent.mkdir()
     path.write_bytes(b'{"model": "\xff\xfe\xfa"}')
-    with pytest.raises(base.SettingsError, match="UTF-8"):
+    with pytest.raises(hook_install.SettingsError, match="UTF-8"):
         claude_code.ADAPTER.install("project", tmp_path)
     monkeypatch.chdir(tmp_path)
     assert cli.main(["hook", "install", "claude-code"]) == 2
@@ -333,8 +356,8 @@ def test_commented_gemini_settings_are_read_but_never_rewritten(tmp_path: Path) 
     path.parent.mkdir()
     text = '{\n  // my theme\n  "theme": "dark", /* inline "quoted // not a comment" */\n  "url": "http://x//y"\n}\n'
     path.write_text(text, encoding="utf-8")
-    assert base.load_settings(path) == {"theme": "dark", "url": "http://x//y"}
-    with pytest.raises(base.SettingsError, match="comments") as caught:
+    assert hook_install.load_settings(path) == {"theme": "dark", "url": "http://x//y"}
+    with pytest.raises(hook_install.SettingsError, match="comments") as caught:
         gemini_cli.ADAPTER.install("project", tmp_path)
     assert "BeforeTool" in str(caught.value)
     assert path.read_text(encoding="utf-8") == text
@@ -351,7 +374,7 @@ def test_up_reports_one_agents_bad_config_and_carries_on(
     root = tmp_path / "repo"
     (root / ".gemini").mkdir(parents=True)
     (root / ".gemini" / "settings.json").write_text("{ // c\n}", encoding="utf-8")
-    cli.setup_hooks(root, skip=False, assume_yes=True)
+    agent_setup.setup_hooks(root, skip=False, assume_yes=True)
     out = capsys.readouterr().out
     assert "Gemini CLI" in out and "hooks not installed" in out
     assert claude_code.ADAPTER.is_installed("project", root)
@@ -384,11 +407,11 @@ def test_hook_command_falls_back_to_an_absolute_path(
 ) -> None:
     """#10: without hivelane on PATH the installed hook uses this install's
     absolute command, which is still recognised as hivelane's own."""
-    monkeypatch.setattr(base, "hivelane_on_path", lambda: False)
+    monkeypatch.setattr(hook_install, "hivelane_on_path", lambda: False)
     command = claude_code.ADAPTER.hook_command
     assert command.endswith(" hook claude-code") and command != claude_code.HOOK_COMMAND
     assert os.path.dirname(sys.executable).lower() in command.lower()
-    assert base.parse_hook_command(command)[0] == "claude-code"
+    assert hook_install.parse_hook_command(command)[0] == "claude-code"
     monkeypatch.chdir(tmp_path)
     assert cli.main(["hook", "install", "claude-code"]) == 0
     out = capsys.readouterr().out
@@ -397,7 +420,7 @@ def test_hook_command_falls_back_to_an_absolute_path(
     assert data["hooks"]["PreToolUse"][0]["hooks"][0]["command"] == command
     # Once hivelane is on PATH a reinstall keeps the (customised-looking)
     # absolute entry rather than adding a duplicate.
-    monkeypatch.setattr(base, "hivelane_on_path", lambda: True)
+    monkeypatch.setattr(hook_install, "hivelane_on_path", lambda: True)
     assert claude_code.ADAPTER.install("project", tmp_path) == []
 
 
@@ -406,12 +429,18 @@ def test_hook_command_falls_back_to_an_absolute_path(
 
 @pytest.mark.parametrize(
     "token,ok",
-    [("t" * 43, True), ("short", False), ("a" * 31, False), ("a" * 32, True), ("a" * 600, False),
-     ("a" * 40 + "=", False), ("a" * 40 + "+", False), ("a-b_" * 10, True)],
+    [
+        ("t" * 43, True),
+        ("short", False),
+        ("a" * 31, False),
+        ("a" * 32, True),
+        ("a" * 600, False),
+        ("a" * 40 + "=", False),
+        ("a" * 40 + "+", False),
+        ("a-b_" * 10, True),
+    ],
 )
-def test_hook_and_auth_agree_on_tokens(
-    token: str, ok: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_hook_and_auth_agree_on_tokens(token: str, ok: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """#26"""
     assert hook_fast.MIN_TOKEN_CHARS == auth.MIN_TOKEN_CHARS
     assert hook_fast.MAX_TOKEN_CHARS == auth.MAX_TOKEN_CHARS

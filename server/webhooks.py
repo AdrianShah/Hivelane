@@ -84,7 +84,7 @@ log = logging.getLogger(__name__)
 # httpx logs every request's full URL at INFO ("HTTP Request: POST
 # https://hooks.slack.com/services/..."), and a webhook URL is a credential.
 # Keep httpx's own logging to warnings and up (it is process-wide, so the
-# Gemini client's request lines go quiet too).
+# request lines of directory.py's owner health probe go quiet too).
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
 WebhookKind = Literal["slack", "discord", "generic"]
@@ -187,9 +187,7 @@ def _is_loopback_name(host: str) -> bool:
         return False
 
 
-def parse_url(
-    url: str, *, allow_private: bool = False, development: Optional[bool] = None
-) -> Target:
+def parse_url(url: str, *, allow_private: bool = False, development: Optional[bool] = None) -> Target:
     """Validate a webhook URL's shape. Raises WebhookUrlError.
 
     `allow_private` (HIVELANE_WEBHOOKS_ALLOW_PRIVATE) also accepts
@@ -215,8 +213,7 @@ def parse_url(
     if scheme == "http":
         if not (allow_private and _is_loopback_name(host)):
             raise WebhookUrlError(
-                "url must be https:// (http:// is accepted only for localhost, with "
-                "HIVELANE_WEBHOOKS_ALLOW_PRIVATE=1)"
+                "url must be https:// (http:// is accepted only for localhost, with HIVELANE_WEBHOOKS_ALLOW_PRIVATE=1)"
             )
     elif scheme != "https":
         raise WebhookUrlError("url must be https://")
@@ -276,18 +273,14 @@ async def checked_addresses(
     if development is not None:
         allow_private = development
     try:
-        literal: Optional[ipaddress.IPv4Address | ipaddress.IPv6Address] = (
-            ipaddress.ip_address(target.host)
-        )
+        literal: Optional[ipaddress.IPv4Address | ipaddress.IPv6Address] = ipaddress.ip_address(target.host)
     except ValueError:
         literal = None
     if literal is not None:
         addresses = [str(literal)]
     else:
         try:
-            addresses = await asyncio.wait_for(
-                resolver(target.host, target.port), DELIVERY_TIMEOUT_SECONDS
-            )
+            addresses = await asyncio.wait_for(resolver(target.host, target.port), DELIVERY_TIMEOUT_SECONDS)
         except (OSError, asyncio.TimeoutError, UnicodeError):
             raise WebhookUrlError("url's host does not resolve") from None
     parsed: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
@@ -299,10 +292,7 @@ async def checked_addresses(
     if not parsed:
         raise WebhookUrlError("url's host does not resolve")
     if not allow_private and not all(is_public_address(address) for address in parsed):
-        raise WebhookUrlError(
-            "url resolves to a private, loopback, link-local or otherwise "
-            "non-public address"
-        )
+        raise WebhookUrlError("url resolves to a private, loopback, link-local or otherwise non-public address")
     return list(dict.fromkeys(str(address) for address in parsed))
 
 
@@ -314,9 +304,7 @@ async def checked_address(
     development: Optional[bool] = None,
 ) -> str:
     """The first address checked_addresses returns."""
-    addresses = await checked_addresses(
-        target, resolver=resolver, allow_private=allow_private, development=development
-    )
+    addresses = await checked_addresses(target, resolver=resolver, allow_private=allow_private, development=development)
     return addresses[0]
 
 
@@ -573,24 +561,17 @@ def _detail_pairs(notice: Notice) -> list[tuple[str, str]]:
 def format_slack(notice: Notice) -> dict[str, Any]:
     title = _TITLES[notice.event]
     headline = f"*{title}* · {_slack_escape(notice.summary)}"
-    blocks: list[dict[str, Any]] = [
-        {"type": "section", "text": {"type": "mrkdwn", "text": headline}}
-    ]
+    blocks: list[dict[str, Any]] = [{"type": "section", "text": {"type": "mrkdwn", "text": headline}}]
     pairs = _detail_pairs(notice)
     if pairs:
         blocks.append(
             {
                 "type": "section",
-                "fields": [
-                    {"type": "mrkdwn", "text": f"*{name}*\n{_slack_escape(value)}"}
-                    for name, value in pairs
-                ],
+                "fields": [{"type": "mrkdwn", "text": f"*{name}*\n{_slack_escape(value)}"} for name, value in pairs],
             }
         )
     if notice.reason:
-        blocks.append(
-            {"type": "section", "text": {"type": "mrkdwn", "text": _slack_escape(notice.reason)}}
-        )
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": _slack_escape(notice.reason)}})
     blocks.append(
         {
             "type": "context",
@@ -612,10 +593,7 @@ def format_discord(notice: Notice) -> dict[str, Any]:
         "description": _clip(_discord_escape(notice.summary), 2000),
         "color": _DISCORD_COLORS[notice.event],
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(notice.timestamp)),
-        "footer": {
-            "text": f"Hivelane · room {notice.room}"
-            + (" · end-to-end encrypted" if notice.e2e else "")
-        },
+        "footer": {"text": f"Hivelane · room {notice.room}" + (" · end-to-end encrypted" if notice.e2e else "")},
     }
     fields = [
         {
@@ -628,9 +606,7 @@ def format_discord(notice: Notice) -> dict[str, Any]:
         for name, value in _detail_pairs(notice)
     ]
     if notice.reason:
-        fields.append(
-            {"name": "Reason", "value": _clip(_discord_escape(notice.reason), 1000), "inline": False}
-        )
+        fields.append({"name": "Reason", "value": _clip(_discord_escape(notice.reason), 1000), "inline": False})
     if fields:
         embed["fields"] = fields
     # Never ping anyone, whatever a name or path contains.
@@ -845,9 +821,7 @@ class WebhookService:
             raise WebhookError(409, "That webhook is already registered for this room")
         try:
             target = parse_url(url, allow_private=self.allow_private)
-            await checked_address(
-                target, resolver=self.resolver, allow_private=self.allow_private
-            )
+            await checked_address(target, resolver=self.resolver, allow_private=self.allow_private)
         except WebhookUrlError as exc:
             raise WebhookError(422, str(exc)) from None
         hook = Webhook(
@@ -884,11 +858,7 @@ class WebhookService:
         if not code or event_kind(payload) is None:
             return
         cached = self._cache.get(code)
-        if (
-            cached is not None
-            and not cached.hooks
-            and self._clock() - cached.loaded_at < CACHE_SECONDS
-        ):
+        if cached is not None and not cached.hooks and self._clock() - cached.loaded_at < CACHE_SECONDS:
             return
         try:
             loop = asyncio.get_running_loop()
@@ -930,9 +900,7 @@ class WebhookService:
         notice = build_notice(code, e2e, payload)
         if notice is None:
             return 0
-        results = await asyncio.gather(
-            *(self.deliver(hook, notice) for hook in hooks), return_exceptions=True
-        )
+        results = await asyncio.gather(*(self.deliver(hook, notice) for hook in hooks), return_exceptions=True)
         return sum(1 for result in results if result is True)
 
     async def deliver(self, hook: Webhook, notice: Notice) -> bool:
@@ -978,9 +946,7 @@ class WebhookService:
             return False, False, "httpx is not installed"
         try:
             target = parse_url(hook.url, allow_private=self.allow_private)
-            addresses = await checked_addresses(
-                target, resolver=self.resolver, allow_private=self.allow_private
-            )
+            addresses = await checked_addresses(target, resolver=self.resolver, allow_private=self.allow_private)
         except WebhookUrlError as exc:
             # Not retried: the answer will be the same in a second.
             return False, False, str(exc)

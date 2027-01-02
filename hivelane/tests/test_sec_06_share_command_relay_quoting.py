@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from hivelane import cli
+from hivelane import cli, relay_cli, repo_connect, room_args
 from hivelane import config as cfg
 
 UNSAFE = [
@@ -54,7 +54,7 @@ def test_relay_env_rejects_unsafe_relay(tmp_path: Path, monkeypatch: pytest.Monk
 )
 def test_normalize_relay_rejects_shell_characters(raw: str) -> None:
     with pytest.raises(cli.ConfigError):
-        cli.normalize_relay(raw)
+        room_args.normalize_relay(raw)
 
 
 @pytest.mark.parametrize(
@@ -67,19 +67,19 @@ def test_normalize_relay_rejects_shell_characters(raw: str) -> None:
     ],
 )
 def test_normalize_relay_keeps_plain_relays(raw: str, expected: str) -> None:
-    assert cli.normalize_relay(raw) == expected
+    assert room_args.normalize_relay(raw) == expected
 
 
 def test_share_command_quotes_every_value() -> None:
     relay = "wss://relay.example.com/ws;touch /tmp/pwned"
-    line = cli.share_command("K7M2PQ2X", relay)
+    line = repo_connect.share_command("K7M2PQ2X", relay)
     tail = line.split(" && ", 1)[1]
     assert shlex.split(tail) == ["hivelane", "up", "--room", "K7M2PQ2X", "--relay", relay]
 
 
 def test_relay_join_command_quotes_relay() -> None:
     relay = "ws://10.0.0.5:8000/ws$(id)"
-    assert shlex.split(cli.relay_join_command(relay)) == [
+    assert shlex.split(relay_cli.relay_join_command(relay)) == [
         "hivelane",
         "up",
         "--relay",

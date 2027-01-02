@@ -117,7 +117,8 @@ class DepTracker:
     def record(self, change: SignatureChange) -> None:
         with self._lock:
             self._changes = [
-                c for c in self._changes
+                c
+                for c in self._changes
                 if not (c.name == change.name and c.file_path == change.file_path and c.who == change.who)
             ]
             self._changes.append(change)
@@ -132,7 +133,12 @@ class DepTracker:
         return names
 
     def record_peer_diff(
-        self, user_id: str, rel: str, diff: str, at: Optional[float] = None, repo_id: str = "",
+        self,
+        user_id: str,
+        rel: str,
+        diff: str,
+        at: Optional[float] = None,
+        repo_id: str = "",
         edited: Iterable[str] = (),
     ) -> list[str]:
         """edited: the qualified symbols the peer says it changed, which name
@@ -144,8 +150,14 @@ class DepTracker:
         return names
 
     def note_for(
-        self, rel: str, content: Optional[str], repo_id: str = "", now: Optional[float] = None, *,
-        session: str = "", editing: Callable[[], Iterable[str]] = tuple,
+        self,
+        rel: str,
+        content: Optional[str],
+        repo_id: str = "",
+        now: Optional[float] = None,
+        *,
+        session: str = "",
+        editing: Callable[[], Iterable[str]] = tuple,
     ) -> Optional[str]:
         """Warn text if `content` (the file at rel) calls a recently changed
         function from a module it imports, or extends the class it belongs to;
@@ -205,7 +217,10 @@ class DepTracker:
 _BASES = {
     "python": re.compile(r"^[ \t]*class\s+(?P<name>\w+)\s*\((?P<bases>[^)]{0,1000})\)", re.M),
     "csharp": re.compile(r"\b(?:class|interface|record|struct)\s+(?P<name>\w+)\s*(?::(?P<bases>[^{;]{0,1000}))", re.M),
-    "": re.compile(r"\b(?:class|interface|record|enum)\s+(?P<name>[\w$]+)\b[^{;]{0,200}?\b(?:extends|implements)\b(?P<bases>[^{;]{0,1000})", re.M),
+    "": re.compile(
+        r"\b(?:class|interface|record|enum)\s+(?P<name>[\w$]+)\b[^{;]{0,200}?\b(?:extends|implements)\b(?P<bases>[^{;]{0,1000})",
+        re.M,
+    ),
 }
 _TYPE_ARGUMENTS = re.compile(r"<[^<>]*>")
 
