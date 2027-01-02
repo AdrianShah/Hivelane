@@ -1,0 +1,50 @@
+/* Bottom tab bar on phones (components/MobileNav.tsx). */
+
+@layer components {
+
+.v3-mobile-nav {
+  position: fixed;
+  z-index: 60;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  padding: 4px;
+  border-radius: 16px;
+  background: var(--v3-sheet);
+  box-shadow: var(--v3-shadow-pop);
+  padding-bottom: max(4px, env(safe-area-inset-bottom));
+}
+
+.v3-mobile-nav ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.v3-mobile-nav button {
+  position: relative;
+  width: 100%;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  padding: 7px 0 6px;
+  border-radius: 12px;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--v3-ink-3);
+}
+
+.v3-mobile-nav button[aria-current='page'] {
+  color: var(--v3-ink);
+  background: var(--v3-sheet-sunk);
+}
+
+.v3-mobile-nav .v3-dot {
+  position: absolute;
+  top: 6px;
+  right: calc(50% - 14px);
+}
+
+} /* @layer components */

@@ -7,6 +7,17 @@ counters into Redis so every instance draws on one budget. `redis` is imported
 only in that case, so a single-instance deploy needs neither the package
 (`pip install redis`) nor the service.
 
+Every limiter here is a sliding-window counter. It keeps two numbers per key,
+the attempts allowed in the current window and in the one before it, and counts
+the earlier ones in proportion to how much of their window the last
+`window_seconds` still cover. A plain counter that starts again at zero lets a
+caller spend one budget just before the edge and another just after it; here
+the budget comes back gradually over the next window instead. Two numbers
+cannot say when in its window an attempt was made, so the count is an estimate:
+in any stretch of time a caller gets at most limit * (1 + time / window)
+attempts, rounded up, where the plain counter allowed twice the limit at once.
+Refused attempts are not counted, so hammering does not lengthen the wait.
+
 Limits are keyed by rate_key, not the raw address: an IPv6 client is counted
 by its /64 (IPV6_RATE_PREFIX), because one host or one customer of a cloud
 provider gets at least a /64 and could otherwise rotate through 2^64
@@ -75,14 +86,48 @@ class RateLimiter(Protocol):
     def reset(self) -> None: ...
 
 
+def _window_ms(window_seconds: float) -> int:
+    return max(1, math.ceil(window_seconds * 1000))
+
+
+def _has_room(previous: int, current: int, elapsed_ms: int, window_ms: int, limit: int) -> bool:
+    """Whether one more attempt fits, `elapsed_ms` into the current window.
+
+    `previous * (window - elapsed) / window` of the earlier attempts still
+    count. Whole numbers only, so a caller who waits exactly _wait_ms is not
+    refused over a rounding error. HIT_SCRIPT applies the same rule in Redis.
+    """
+    return current < limit and previous * (window_ms - elapsed_ms) <= (limit - current) * window_ms
+
+
+def _wait_ms(previous: int, current: int, elapsed_ms: int, window_ms: int, limit: int) -> int:
+    """How long until _has_room is true again if nobody else uses the key.
+
+    With the current window's budget spent, that is when the next window
+    starts; otherwise it is when enough of the previous window has slid out.
+    """
+    left = window_ms - elapsed_ms
+    if current >= limit:
+        return left
+    return left - (limit - current) * window_ms // previous
+
+
+def _denied(wait_ms: int) -> RateLimitResult:
+    return RateLimitResult(False, max(1, math.ceil(wait_ms / 1000)))
+
+
 @dataclass(slots=True)
 class _Window:
-    started: float
-    count: int
+    started_ms: int
+    previous: int  # attempts allowed in the window before this one
+    current: int  # attempts allowed in this one
 
 
-class FixedWindowLimiter:
-    """In-process fixed-window counter per key, with a bounded key set.
+class SlidingWindowLimiter:
+    """In-process sliding-window counter per key, with a bounded key set.
+
+    A key's first window starts at its first attempt; the next ones follow on
+    from it until the key has been idle for a whole window.
 
     The key set is capped and evicts least-recently-seen keys first, so a
     flood of distinct source IPs cannot grow the limiter without bound.
@@ -107,22 +152,28 @@ class FixedWindowLimiter:
         """Count one attempt against `key` and say whether it is allowed."""
         if self.limit <= 0:
             return RateLimitResult(True, 0)
-        moment = time.monotonic() if now is None else now
+        now_ms = round((time.monotonic() if now is None else now) * 1000)
+        window_ms = _window_ms(self.window_seconds)
 
         window = self._windows.get(key)
-        if window is None or moment - window.started >= self.window_seconds:
-            window = _Window(started=moment, count=0)
+        if window is None or now_ms - window.started_ms >= 2 * window_ms:
+            window = _Window(started_ms=now_ms, previous=0, current=0)
             self._windows[key] = window
+        elif now_ms - window.started_ms >= window_ms:
+            window.started_ms += window_ms
+            window.previous, window.current = window.current, 0
         self._windows.move_to_end(key)
 
         while self.max_keys > 0 and len(self._windows) > self.max_keys:
             self._windows.popitem(last=False)
 
-        if window.count >= self.limit:
-            remaining = self.window_seconds - (moment - window.started)
-            return RateLimitResult(False, max(1, math.ceil(remaining)))
+        # Only a limit lowered since they were counted leaves more than `limit`.
+        previous, current = min(window.previous, self.limit), min(window.current, self.limit)
+        elapsed_ms = now_ms - window.started_ms
+        if not _has_room(previous, current, elapsed_ms, window_ms, self.limit):
+            return _denied(_wait_ms(previous, current, elapsed_ms, window_ms, self.limit))
 
-        window.count += 1
+        window.current += 1
         return RateLimitResult(True, 0)
 
 
@@ -158,6 +209,39 @@ class TokenBucket:
         return False
 
 
+# KEYS: the counter. ARGV: window in ms, limit.
+# Returns {allowed, previous, current, elapsed ms}, as they were before this
+# attempt was counted.
+#
+# The value is "<previous> <current>". It expires two windows after the current
+# one started, so the time left says how far into the window we are: Redis's
+# clock decides, not each instance's, and an idle key goes away by itself. An
+# expiry that is missing or too long (written by something else, or for a
+# longer window) would throttle the key for that long, so it starts over.
+HIT_SCRIPT = """
+local window, limit = tonumber(ARGV[1]), tonumber(ARGV[2])
+local previous, current = string.match(redis.call('GET', KEYS[1]) or '', '^(%d+) (%d+)$')
+previous = math.min(tonumber(previous or 0), limit)
+current = math.min(tonumber(current or 0), limit)
+local ttl = redis.call('PTTL', KEYS[1])
+if ttl < 0 or ttl > 2 * window then ttl = 2 * window end
+local elapsed = 2 * window - ttl
+if elapsed >= window then
+  previous, current, elapsed = current, 0, elapsed - window
+end
+local allowed = 0
+if current < limit and previous * (window - elapsed) <= (limit - current) * window then
+  allowed = 1
+end
+redis.call('SET', KEYS[1], previous .. ' ' .. (current + allowed), 'PX', 2 * window - elapsed)
+return {allowed, previous, current, elapsed}
+"""
+# Ends every counter's key. Relays from before the sliding window kept plain
+# numbers under the same names; during a rolling deploy or after a rollback
+# both may share one Redis, and neither can read the other's value.
+KEY_SUFFIX = "sliding"
+
+
 class RedisCounterStore:
     """Window counters in Redis, shared by every relay instance.
 
@@ -185,29 +269,20 @@ class RedisCounterStore:
     def available(self) -> bool:
         return self._down_until is None
 
-    def hit(self, key: str, window_ms: int) -> tuple[int, int] | None:
-        """Count one attempt against `key`.
+    def hit(self, key: str, window_ms: int, limit: int) -> tuple[bool, int] | None:
+        """Count one attempt against `key` if it is within `limit`.
 
-        Returns (attempts in the current window, ms until it ends), or None
-        while Redis is unavailable. The window opens on the first hit and gets
-        its expiry in the same transaction, so Redis's clock, not each
-        instance's, decides when it ends, and no crash between commands can
-        leave a counter that never expires.
+        Returns (allowed, ms to wait if it was not), or None while Redis is
+        unavailable. One script does it all, so two instances cannot both take
+        the last attempt, and it costs one round trip.
         """
         if self._down_until is not None and self._clock() < self._down_until:
             return None
-        name = f"{self.prefix}:{key}"
+        name = f"{self.prefix}:{key}:{KEY_SUFFIX}"
         try:
-            pipe = self.client.pipeline(transaction=True)
-            pipe.set(name, 0, nx=True, px=window_ms)
-            pipe.incr(name)
-            pipe.pttl(name)
-            _, count, ttl_ms = pipe.execute()
-            if ttl_ms < 0:
-                # Written without an expiry by something else; without one it
-                # would throttle this key forever.
-                self.client.pexpire(name, window_ms)
-                ttl_ms = window_ms
+            allowed, previous, current, elapsed_ms = (
+                int(value) for value in self.client.eval(HIT_SCRIPT, 1, name, window_ms, limit)
+            )
         # The client is imported lazily, so its exception types cannot be named
         # here, and no limiter failure may turn into a 500 on the relay.
         except Exception as exc:
@@ -216,7 +291,9 @@ class RedisCounterStore:
         if self._down_until is not None:
             self._down_until = None
             log.info("Redis rate-limit store reachable again; limits are shared")
-        return int(count), int(ttl_ms)
+        if allowed:
+            return True, 0
+        return False, _wait_ms(previous, current, elapsed_ms, window_ms, limit)
 
     def clear(self, namespace: str) -> None:
         """Drop every counter under `namespace`.
@@ -236,23 +313,20 @@ class RedisCounterStore:
         self._down_until = self._clock() + self.retry_seconds
         if first_failure:
             log.warning(
-                "Redis rate-limit store unreachable (%s); falling back to "
-                "per-process limits and retrying every %.0fs",
+                "Redis rate-limit store unreachable (%s); falling back to per-process limits and retrying every %.0fs",
                 exc,
                 self.retry_seconds,
             )
 
 
-class RedisFixedWindowLimiter:
-    """FixedWindowLimiter semantics with the counters held in Redis.
+class RedisSlidingWindowLimiter:
+    """SlidingWindowLimiter semantics with the counters held in Redis.
 
     While Redis is unreachable the in-process `fallback` enforces the same
     budget, per instance, until Redis answers again.
     """
 
-    def __init__(
-        self, store: RedisCounterStore, *, name: str, fallback: FixedWindowLimiter
-    ) -> None:
+    def __init__(self, store: RedisCounterStore, *, name: str, fallback: SlidingWindowLimiter) -> None:
         self.store = store
         self.name = name
         self.fallback = fallback
@@ -267,18 +341,15 @@ class RedisFixedWindowLimiter:
         """
         if self.limit <= 0:  # unlimited: no round trip to Redis
             return RateLimitResult(True, 0)
-        window_ms = max(1, math.ceil(self.window_seconds * 1000))
-        hit = self.store.hit(f"{self.name}:{key}", window_ms)
+        hit = self.store.hit(f"{self.name}:{key}", _window_ms(self.window_seconds), self.limit)
         if hit is None:
             # Re-synced on every use so a changed budget applies on both paths.
             self.fallback.limit = self.limit
             self.fallback.window_seconds = self.window_seconds
             return self.fallback.check(key, now)
 
-        count, ttl_ms = hit
-        if count > self.limit:
-            return RateLimitResult(False, max(1, math.ceil(ttl_ms / 1000)))
-        return RateLimitResult(True, 0)
+        allowed, wait_ms = hit
+        return RateLimitResult(True, 0) if allowed else _denied(wait_ms)
 
     def reset(self) -> None:
         self.store.clear(self.name)
@@ -327,18 +398,14 @@ def build_limiter(
     max_keys: int,
     store: RedisCounterStore | None,
 ) -> RateLimiter:
-    memory = FixedWindowLimiter(
-        limit=limit, window_seconds=window_seconds, max_keys=max_keys
-    )
+    memory = SlidingWindowLimiter(limit=limit, window_seconds=window_seconds, max_keys=max_keys)
     if store is None:
         return memory
-    return RedisFixedWindowLimiter(store, name=name, fallback=memory)
+    return RedisSlidingWindowLimiter(store, name=name, fallback=memory)
 
 
 _client = redis_client(config.REDIS_URL) if config.REDIS_URL else None
-redis_store: RedisCounterStore | None = (
-    RedisCounterStore(_client) if _client is not None else None
-)
+redis_store: RedisCounterStore | None = RedisCounterStore(_client) if _client is not None else None
 # Which store the limiters were built on: "redis" or "memory".
 BACKEND = "redis" if redis_store is not None else "memory"
 
@@ -424,9 +491,7 @@ def client_ip(connection: HTTPConnection) -> str:
         if cloudflare:
             return cloudflare
     if config.TRUST_PROXY_HEADER:
-        forwarded = _valid_ip(
-            _forwarded_client(headers.get("x-forwarded-for", ""), config.TRUSTED_PROXY_HOPS)
-        )
+        forwarded = _valid_ip(_forwarded_client(headers.get("x-forwarded-for", ""), config.TRUSTED_PROXY_HOPS))
         if forwarded:
             return forwarded
     client = connection.client
@@ -472,7 +537,7 @@ async def check_async(limiter: RateLimiter, key: str) -> RateLimitResult:
     """limiter.check(key) without blocking the event loop: a Redis-backed
     limiter's round trip runs in a worker thread (unless Redis is known to be
     down, when the in-process fallback answers at once)."""
-    if isinstance(limiter, RedisFixedWindowLimiter) and limiter.limit > 0 and limiter.store.available:
+    if isinstance(limiter, RedisSlidingWindowLimiter) and limiter.limit > 0 and limiter.store.available:
         return await asyncio.to_thread(limiter.check, key)
     return limiter.check(key)
 

@@ -53,19 +53,13 @@ def _models(module: ModuleType) -> dict[str, type[BaseModel]]:
     return {
         name: obj
         for name, obj in vars(module).items()
-        if inspect.isclass(obj)
-        and issubclass(obj, BaseModel)
-        and obj.__module__ == module.__name__
+        if inspect.isclass(obj) and issubclass(obj, BaseModel) and obj.__module__ == module.__name__
     }
 
 
 def _messages(module: ModuleType) -> dict[str, type[BaseModel]]:
     """The top-level wire messages: models carrying a `type` discriminator."""
-    return {
-        name: model
-        for name, model in _models(module).items()
-        if "type" in model.model_fields
-    }
+    return {name: model for name, model in _models(module).items() if "type" in model.model_fields}
 
 
 def _type_literal(model: type[BaseModel]) -> str:
@@ -168,20 +162,14 @@ def test_type_literals_are_unique() -> None:
 
 def test_schema_json_is_up_to_date() -> None:
     generator = _load_generator()
-    assert generator.is_current(), (
-        "protocol/schema.json is stale: run `python protocol/generate.py`"
-    )
+    assert generator.is_current(), "protocol/schema.json is stale: run `python protocol/generate.py`"
 
 
 def test_schema_json_lists_every_message_by_direction() -> None:
     schema = _load_generator().build_schema()
 
-    assert set(schema["x-client-to-relay"]) == {
-        _type_literal(model) for model in client.CLIENT_TO_RELAY
-    }
-    assert set(schema["x-relay-to-client"]) == {
-        _type_literal(model) for model in client.RELAY_TO_CLIENT
-    }
+    assert set(schema["x-client-to-relay"]) == {_type_literal(model) for model in client.CLIENT_TO_RELAY}
+    assert set(schema["x-relay-to-client"]) == {_type_literal(model) for model in client.RELAY_TO_CLIENT}
     assert schema["x-protocol-version"] == relay.PROTOCOL_VERSION
     for ref in [*schema["x-client-to-relay"].values(), *schema["x-relay-to-client"].values()]:
         assert ref.removeprefix("#/$defs/") in schema["$defs"]
@@ -224,9 +212,7 @@ def test_dashboard_declares_every_relay_message() -> None:
     assert not missing, f"frontend/src/types.ts has no interface for {missing}"
 
 
-@pytest.mark.parametrize(
-    "literal,model", DASHBOARD_MESSAGES, ids=[lit for lit, _ in DASHBOARD_MESSAGES]
-)
+@pytest.mark.parametrize("literal,model", DASHBOARD_MESSAGES, ids=[lit for lit, _ in DASHBOARD_MESSAGES])
 def test_dashboard_interface_has_every_field(literal: str, model: type[BaseModel]) -> None:
     fields = _ts_message_fields().get(literal, set())
     missing = sorted(set(model.model_fields) - fields)

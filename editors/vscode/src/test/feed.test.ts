@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { AddressInfo } from "net";
 import WebSocket, { WebSocketServer } from "ws";
-import { ActivityTracker, normalizeRel } from "../activity";
+import { ActivityTracker, normalizeRel, tooltip } from "../activity";
 import {
   DEFAULT_DASHBOARD,
   DEFAULT_DASHBOARD_LOCAL,
@@ -15,7 +15,7 @@ import {
   statusText,
 } from "../daemonClient";
 import { EditGate } from "../editGate";
-import { FeedState, RelayFeed, normalizeRoomCode, roomUrl } from "../relayFeed";
+import { FeedState, PROTOCOL_VERSION, RelayFeed, normalizeRoomCode, roomUrl } from "../relayFeed";
 
 type Behaviour = (sock: WebSocket, attempt: number) => void;
 
@@ -24,14 +24,19 @@ async function relay(behaviour: Behaviour) {
   await new Promise((r) => wss.once("listening", r));
   const port = (wss.address() as AddressInfo).port;
   const times: number[] = [];
+  const joins: unknown[] = [];
   wss.on("connection", (sock) => {
     times.push(Date.now());
     const attempt = times.length;
-    sock.once("message", () => behaviour(sock, attempt));
+    sock.once("message", (frame) => {
+      joins.push(JSON.parse(frame.toString()));
+      behaviour(sock, attempt);
+    });
   });
   return {
     url: roomUrl(`ws://127.0.0.1:${port}`, "ROOM1"),
     times,
+    joins,
     close: () => new Promise((r) => wss.close(r)),
   };
 }
@@ -151,6 +156,55 @@ test("approval opt-in waits, goes live on admission, and never retries a decline
   feed2.dispose();
   await r2.close();
   assert.equal(r2.times.length, 1);
+});
+
+test("joins as a spectator on protocol 1: it holds no e2e room key, so it must not claim 3", async () => {
+  const r = await relay((sock) => sock.send(JSON.stringify({ type: "room_settings", e2e: false })));
+  const feed = new RelayFeed(r.url, () => {}, () => {}, { heartbeatMs: 0 });
+  feed.start();
+  await until(() => feed.state.kind === "live");
+  feed.dispose();
+  await r.close();
+  assert.equal(PROTOCOL_VERSION, 1);
+  assert.deepEqual(r.joins, [{ type: "join", name: null, agent: "unknown", protocol_version: 1 }]);
+});
+
+test("a room that turns encrypted under an open feed shows no ciphertext", async () => {
+  // feedPlan opens no feed in an e2e room, but one already open keeps
+  // receiving until the next status poll closes it.
+  const hash = "h:0123456789abcdef0123456789abcdef";
+  const blob = "3.c2VhbGVk";
+  const events = [
+    { type: "room_settings", e2e: true, set_by: "ana" },
+    { type: "intent_update", user_id: "ana", agent: "codex", prompt: "", e2e: blob, timestamp: 100 },
+    {
+      type: "activity_update", user_id: "ana", agent: "codex", timestamp: 100, prompt: "", e2e: blob,
+      caption: `ana's agent is editing ${hash}`, changes: [{ file_path: hash, diff: "", symbols: [hash] }],
+    },
+    { type: "plan_update", user_id: "ana", files: [hash], summary: "", e2e: blob },
+  ];
+  const r = await relay((sock) => {
+    sock.send(JSON.stringify(events[0]));
+    sock.send(JSON.stringify({ type: "hivelane_feed", events: events.slice(1) }));
+  });
+  const t = new ActivityTracker("me", 60, true);
+  let frames = 0;
+  const feed = new RelayFeed(r.url, (f) => {
+    t.ingest(f, 100);
+    frames++;
+  }, () => {}, { heartbeatMs: 0 });
+  feed.start();
+  await until(() => frames === 2);
+  feed.dispose();
+  await r.close();
+  assert.equal(frames, 2);
+  // Only the hash is known, which is no file in the repo: nothing gets a badge.
+  assert.deepEqual(t.paths(), [hash]);
+  assert.equal(t.get("src/auth.ts", undefined, 101), undefined);
+  assert.equal(tooltip(t.get(hash, undefined, 101)!, 101), "ana (codex) edited 1 s ago");
+  // "Who's here" lists the name and agent, which are cleartext in every room.
+  assert.deepEqual([...t.online], [["ana", "codex"]]);
+  assert.equal(t.intentOf("ana"), undefined);
 });
 
 test("backoff resets only after a successful join", async () => {

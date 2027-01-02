@@ -15,18 +15,9 @@ from __future__ import annotations
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from typing import Any
+    from typing import Any, Callable
 
-try:
-    from _json import encode_basestring_ascii as _encode_str
-    from _json import make_scanner as _make_scanner
-except ImportError:  # pragma: no cover - CPython always ships _json
-    # The pure-Python scanner reads parse_object/parse_array/parse_string off
-    # a real JSONDecoder, which _Context below is not: use one.
-    import json as _json_module
-
-    _encode_str = _json_module.encoder.encode_basestring_ascii
-    _make_scanner = None
+    _scan_once: Callable[[str, int], tuple[Any, int]]
 
 _WHITESPACE = " \t\n\r"
 _INF = float("inf")
@@ -45,16 +36,26 @@ class _Context:
     memo: dict[Any, Any] = {}
 
 
-if _make_scanner is not None:
-    _scan_once = _make_scanner(_Context())
-else:  # pragma: no cover - non-CPython
+try:
+    from _json import encode_basestring_ascii as _encode_str
+    from _json import make_scanner as _make_scanner
+except ImportError:  # pragma: no cover - CPython always ships _json
+    # The pure-Python scanner reads parse_object/parse_array/parse_string off
+    # a real JSONDecoder, which _Context above is not: use one.
+    import json as _json_module
+
+    _encode_str = _json_module.encoder.encode_basestring_ascii
     _decoder = _json_module.JSONDecoder()
 
-    def _scan_once(text: str, start: int) -> Any:
+    def _scan_python(text: str, start: int) -> tuple[Any, int]:
         try:
             return _decoder.raw_decode(text, start)
         except _json_module.JSONDecodeError as exc:
             raise StopIteration(exc.pos) from None
+
+    _scan_once = _scan_python
+else:
+    _scan_once = _make_scanner(_Context())  # type: ignore[arg-type]  # wrong stub: C reads attributes off any object
 
 
 def loads(text: str | bytes) -> Any:

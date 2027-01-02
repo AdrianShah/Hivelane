@@ -17,7 +17,7 @@ refused (hivelane/config.py), so a repository cannot decide whom you trust.
 
 Trust is only as strong as the name it is attached to. The relay marks a
 name bound when it is tied to a stable identity in the room (see
-``name_binding`` in server/main.py); any other name is capped at
+``name_binding`` in server/join_handshake.py); any other name is capped at
 ``approve``, whatever level it was given.
 
 Standard library only (tomllib through hivelane.config); the daemon re-reads

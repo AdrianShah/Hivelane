@@ -12,7 +12,7 @@ import pytest
 
 from hivelane import cli, mcp_server, service
 from hivelane import config as cfg
-from hivelane.daemon import RoomConnection
+from hivelane.room_connection import RoomConnection
 from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
 from hivelane.tests.test_mcp_join import FakeRunner, _server, _text, stub  # noqa: F401  (fixture)
 from hivelane.tests.test_fallbacks import call

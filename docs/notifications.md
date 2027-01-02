@@ -12,6 +12,8 @@ hours:
   Opt-in per room with `history_hours`.
 - **While you were away** sums up what the room did while the dashboard's tab
   was in the background, or closed if the room keeps history.
+- **Conflict hotspots** names the files where agents keep colliding, and what
+  might stop it.
 
 What the relay keeps for each, and the protections around it, are in
 [security.md](security.md#history-and-webhooks).
@@ -259,3 +261,35 @@ mind where you paste it.
   (`localStorage`, key `hivelane:last-seen:<relay>|<ROOM>`).
 - A dashboard that is visible on another screen is not "away", even when you
   are working in another window.
+
+## Conflict hotspots
+
+The Dashboard view lists up to five files where agents collided more than once
+in the **last hour** or **today**, worst first. It counts collisions, not
+activity: a busy file with one agent in it is not a hotspot (the heat map shows
+where work is happening).
+
+- **One clash counts once.** A hold, its retries, the overlap and the warning
+  to the other side are one collision: alerts on the same file, between the
+  same people, each within two minutes of the one before.
+- **Order:** by holds and overlaps first. Clashes that never got past a warning
+  rank below them, because [many warnings are false
+  alarms](outcomes.md).
+- Click a file for its collisions, with the relay's reason for each.
+
+When there is a clear pattern, the card suggests what would stop it. The rules
+are fixed, with no AI model, and there is no suggestion without a pattern:
+
+| Suggestion | When |
+|------------|------|
+| Let ada finish the file first | ada is in at least half of its collisions and made at least two thirds of its edits (of four or more) |
+| Do one after the other | the two people behind at least half of the collisions both edited the same function |
+| Split the file | those two collided three times or more, and edited different functions |
+
+The last two need edits that say which functions they touched.
+
+The tab counts what it has received. For what came before, pick a range or
+**Load them**, which asks the relay for the room's history and so needs
+`history_hours` (see [Replay](#replay)). It is not loaded by itself, because it
+can be several megabytes. The card says from when collisions may be missing.
+Nothing is stored in the browser.

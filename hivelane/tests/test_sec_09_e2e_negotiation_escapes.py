@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from hivelane import crypto
-from hivelane.daemon import RoomConnection
+from hivelane.room_connection import RoomConnection
 from hivelane.negotiate_cli import held_line
 from hivelane.protocol import RoomSettings
 from hivelane.tests.test_daemon_negotiation import REL, update

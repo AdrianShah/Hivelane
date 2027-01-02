@@ -8,7 +8,7 @@
 <h1 align="center">Hivelane</h1>
 
 <p align="center">
-  <strong>Live coordination for parallel AI coding agents.</strong>
+  <strong>Stops your team's AI agents from overwriting each other.</strong>
 </p>
 
 <p align="center">
@@ -17,35 +17,73 @@
   <img src="https://img.shields.io/badge/python-3.12%2B-blue.svg" alt="Python 3.12+">
 </p>
 
+You and a teammate both have a coding agent working in the same repo. Neither
+agent knows the other exists, so you find out they changed the same function when
+you merge. Hivelane checks before every edit, and holds the second agent back while
+the first is in the same code.
+
 <p align="center">
-  <a href="https://adrianshah.github.io/Hivelane/docs/">Documentation</a> ·
-  <a href="https://adrianshah.github.io/Hivelane/">Dashboard</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a>
+  <img src="docs/brand/demo.gif" alt="Maya's Claude Code is changing totals() in invoice.ts. Tomás's Codex tries to edit the same function and Hivelane blocks it: maya's claude-code is editing totals() in src/api/invoice.ts, 12 seconds ago." width="720">
 </p>
+<p align="center"><sub>A recreated example with made-up people. The block message is Hivelane's own.</sub></p>
 
----
+It works with **Claude Code, Codex, Cursor and Gemini CLI**, so you don't all have
+to use the same one.
 
-Hivelane streams each agent's intent, prompts, activity captions and file
-diffs into a shared real-time board, and checks with the relay before every
-edit whether another agent is already working in that file.
+> [!NOTE]
+> Hivelane is an early hobby project. Expect rough edges, and please
+> [tell us](https://github.com/AdrianShah/Hivelane/issues) what broke or got in
+> your way.
 
-When several developers or AI agents work in one repository at once, collisions
-usually surface at pull-request time. Hivelane catches them before the edit
-lands.
+## Getting started
 
-## Features
+You need two people, a git repo you both have cloned, and Python 3.12 or later with
+[pipx](https://pipx.pypa.io/).
 
-- **Pre-edit checks.** Agents ask the relay before writing a file and are warned or blocked when a teammate is already editing it.
-- **Per-agent lanes.** Declared intent, prompts, captions and expandable diffs for every agent in the room.
-- **Conflict radar.** Overlapping edits within a short window are flagged as they happen.
-- **Room tasks.** A shared task list agents claim from the CLI or MCP; a claimed task reserves its files so teammates' agents stay out of them.
-- **Shared plans and autopilot.** `hivelane kickoff` turns a conversation into a brief and tasks for the whole team. Opt in to autopilot and your agent takes the next approved task when it finishes one, under its own permission prompts.
-- **Merge order advice.** When unpushed work overlaps, `hivelane order` suggests who should land first.
-- **Ghost merge.** Opt in to rehearse merging teammates' in-flight work and get warned about conflicts before anyone opens a pull request.
-- **Prompt blame.** `hivelane blame` shows which agent, prompt and task wrote a line. Records stay on your machine unless you push them.
-- **Shared rooms.** One room per repository, recorded in a committed config file. No accounts required.
-- **Agent support.** Works with Claude Code, Cursor, Codex, Gemini CLI and others through hooks.
-- **Self-hostable.** The relay ships as a Docker image with ready-made Compose, Fly.io and Render configurations.
+**1. Both of you: install it**
+
+```bash
+pipx install git+https://github.com/AdrianShah/Hivelane
+```
+
+**2. First person: start a room, from inside the repo**
+
+```bash
+hivelane up --relay wss://hivelane.onrender.com/ws
+```
+
+It asks before it adds anything: hooks for the agents you have, and a short note in
+files like `AGENTS.md`, which you can commit or leave out. Then it prints an invite
+link. Send that to your teammate privately: anyone who has it can join.
+
+**3. Second person: join, from inside your own clone**
+
+```bash
+hivelane join "<invite link>"
+```
+
+**4. Try it.** Ask both agents to change the same function at about the same time.
+The second one is held, and `hivelane open` shows you both agents live.
+
+If something looks off, run `hivelane doctor`. `hivelane down` stops Hivelane on
+your machine.
+
+### Before you use it on real work
+
+- **The relay above is a shared one for trying things out.** It runs on a free
+  plan: it sleeps when nobody uses it, takes up to a minute to wake, and forgets
+  its rooms when it restarts. If you see "Room not found", whoever started the
+  room runs `hivelane up` again and sends the new link. For anything you rely
+  on, [run your own](docs/self-hosting.md).
+- **Your file paths, diffs and prompts go to the relay** and to the people in your
+  room. You can [share less, or encrypt it](docs/faq.md#what-leaves-my-machine).
+- **If Hivelane breaks, your agents keep working.** Edits go ahead when the relay
+  or the background daemon is down.
+- **Some warnings are false alarms.** Blocks are for the same code; warnings are
+  more cautious. `hivelane feedback` tells it which ones were useful.
+
+More ways to install, and how to commit the room so a whole team joins by itself:
+[Installing](docs/install.md) and [`hivelane up`](docs/cli.md#hivelane-up).
 
 ## How it works
 
@@ -63,183 +101,38 @@ builds captions and conflict alerts from room state and calls no AI model.
 | [`server/`](server/) | The relay. Manages rooms, broadcasts activity, answers pre-edit checks and raises conflict alerts. |
 | [`frontend/`](frontend/) | The spectator dashboard. Live lanes, conflict alerts and analytics, at `<dashboard>/r/<ROOM>`. |
 | [`editors/vscode/`](editors/vscode/) | VS Code, Cursor and Windsurf extension with status-bar info, file badges and pre-edit warnings. |
-| `.hivelane.toml` | Per-repository config, committed to git, that records the room and relay so teammates join automatically. |
-
-## Getting started
-
-### Requirements
-
-- Python 3.12 or later
-- A Hivelane relay: your team's, a [self-hosted](docs/self-hosting.md) one, or a [local](#development) one for development
-
-### Install
-
-```bash
-pipx install git+https://github.com/AdrianShah/Hivelane
-```
-
-Homebrew, Scoop, npm and install-script options are covered in
-[docs/install.md](docs/install.md). Install the CLI so that `hivelane` is on
-your `PATH`, since agent hooks call it before every edit.
-
-### Set up a repository
-
-The first teammate creates the room and commits its config:
-
-```bash
-cd your-repo
-hivelane up --relay wss://relay.example.com/ws --save-project
-git add .hivelane.toml AGENTS.md CLAUDE.md
-git commit -m "Add Hivelane room"
-```
-
-`hivelane up` installs the agent hooks, joins (or creates) the room and starts
-the background daemon. With your consent it also adds a short Hivelane section
-to the repo's agent instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`,
-Copilot's and Cursor's rules), which tells any coding agent to run
-`hivelane up -y` itself when the repo is not connected.
-
-Everyone else needs no command: they open the repository in their coding agent
-and it connects from those instructions. Or they paste the prompt `hivelane up`
-printed (also on the dashboard's invite sheet) into any agent:
-
-```text
-Join Hivelane room K7Q2XMAB in this repo: install hivelane if needed
-(`pipx install git+https://github.com/AdrianShah/Hivelane`), then run
-`hivelane up --room "<share link>" -y`.
-```
-
-Use `hivelane open` to view the dashboard, `hivelane status` to inspect the
-daemon and `hivelane doctor` to diagnose problems.
+| `.hivelane.toml` | Optional per-repository config, committed to git, that records the room and relay for teammates. |
 
 > [!WARNING]
 > Do not expose the daemon port (4600) publicly or through a tunnel. It is
 > intended to serve hooks on loopback only.
 
-## CLI reference
+## What else it can do
 
-```text
-hivelane up          Set up this repo: hooks, room and background daemon
-hivelane down        Stop the background daemon (hooks stay installed)
-hivelane leave       Disconnect this repo from its room
-hivelane status      Show the daemon and its connected repos
-hivelane doctor      Check the setup and suggest fixes
-hivelane open        Open this repo's room in the dashboard
-hivelane serve       Run the multi-repo daemon in the foreground
-hivelane service     Install or uninstall the daemon as a login service
-hivelane invite      Print an invite link for this repo's room
-hivelane join LINK   Join a teammate's room from an invite link
-hivelane daemon ROOM Run a single-room daemon in the foreground
-hivelane hook ...    Agent hook entry point
-hivelane task ...    The room's shared task list (add, claim, done)
-hivelane kickoff     Turn an idea into a shared brief and tasks for the room
-hivelane autopilot   Let your agents work through the approved plan (off by default)
-hivelane landing     Show what finished work waits for before others can build on it
-hivelane github ...  Mirror the room's tasks to GitHub issues (off by default)
-hivelane order       Suggest the order to land everyone's unpushed work in
-hivelane blame FILE  Show which agent, prompt and task wrote each line
-hivelane notes ...   Check, push or fetch prompt-blame notes
-hivelane githook ... Install the git hooks prompt blame and commit checks use
-hivelane ghost-merge Manage approval of the ghost-merge check command
-hivelane --version   Print the version
-```
+- **[Live dashboard](docs/notifications.md).** What everyone's agents are working
+  on, and where they overlap.
+- **[Shared tasks](docs/tasks.md) and [plans](docs/kickoff.md).** A claimed task
+  keeps other agents out of its files. Turn on [autopilot](docs/autopilot.md) and
+  your agent takes the next one itself.
+- **[Merge rehearsals](docs/ghost-merge.md).** Find out that two people's unpushed
+  work will conflict before anyone opens a pull request.
+- **[Prompt blame](docs/prompt-blame.md).** Which agent, prompt and task wrote a
+  line.
 
-See [docs/cli.md](docs/cli.md) for every command, flag and configuration option.
-
-## Documentation
-
-| Topic | Link |
-|-------|------|
-| Installation | [docs/install.md](docs/install.md) |
-| CLI and configuration files | [docs/cli.md](docs/cli.md) |
-| Environment variables | [docs/configuration.md](docs/configuration.md) |
-| Wire protocol (HTTP and WebSocket) | [docs/protocol.md](docs/protocol.md) |
-| Conflict detection | [docs/conflict-detection.md](docs/conflict-detection.md) |
-| Room tasks | [docs/tasks.md](docs/tasks.md) |
-| Shared plans | [docs/kickoff.md](docs/kickoff.md) |
-| Autopilot | [docs/autopilot.md](docs/autopilot.md) |
-| How work lands | [docs/landing.md](docs/landing.md) |
-| GitHub issues mirror | [docs/github.md](docs/github.md) |
-| Merge order advice | [docs/merge-order.md](docs/merge-order.md) |
-| Ghost merge | [docs/ghost-merge.md](docs/ghost-merge.md) |
-| Prompt blame | [docs/prompt-blame.md](docs/prompt-blame.md) |
-| Notifications and replay | [docs/notifications.md](docs/notifications.md) |
-| Shared exploration memory | [docs/exploration.md](docs/exploration.md) |
-| Agent-to-agent negotiation | [docs/negotiation.md](docs/negotiation.md) |
-| Agent adapters | [docs/adapters.md](docs/adapters.md) |
-| Self-hosting a relay | [docs/self-hosting.md](docs/self-hosting.md) |
-| Security model | [docs/security.md](docs/security.md) |
-| Deploying and releasing | [docs/releasing.md](docs/releasing.md) |
-| FAQ | [docs/faq.md](docs/faq.md) |
+Everything else is in the
+[documentation](https://adrianshah.github.io/Hivelane/docs/), including
+[every command](docs/cli.md), the
+[configuration](docs/configuration.md), [how conflicts are
+detected](docs/conflict-detection.md), the [security model](docs/security.md) and
+the [FAQ](docs/faq.md).
 
 ## Development
 
-Prerequisites: Python 3.12+ and Node.js 22.12+. Hivelane needs no API keys: the
-relay builds captions and conflict alerts from room state, and nothing a
-member sends leaves the relay.
-
-`./setup.sh` (or `setup.ps1` on Windows) creates a virtual environment,
-installs the CLI in editable mode and enables the repository's git hooks.
-
-**Relay**
-
-```bash
-python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -r server/requirements.txt
-cp .env.example .env               # optional: relay settings
-uvicorn server.main:app --host 0.0.0.0 --port 8000 --reload
-```
-
-**Dashboard**
-
-```bash
-cd frontend
-npm install
-npm run dev                        # http://localhost:5173
-```
-
-**CLI**
-
-```bash
-pip install -e ".[dev,e2e]"
-cd path/to/a/test-repo
-hivelane up                        # defaults to the local relay
-```
-
-**Tests**
-
-```bash
-pip install -r server/requirements-dev.txt
-pytest -q
-```
-
-### Project layout
-
-```text
-hivelane/      CLI: hooks, multi-repo daemon, doctor
-server/        FastAPI relay
-frontend/      Dashboard (React + Vite)
-editors/       Editor extensions
-protocol/      Wire protocol schema and test vectors
-deploy/        Relay deployment configs (Compose + Caddy, Fly.io, Render)
-packaging/     Homebrew, Scoop and npm distribution
-docs/          User and operator documentation
-tests/         Unit and end-to-end tests
-```
-
-## Contributing
-
-Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md)
-before opening a pull request, and follow the
-[Code of Conduct](CODE_OF_CONDUCT.md).
-
-## Security
-
-Please do not report vulnerabilities in public issues. See
-[SECURITY.md](SECURITY.md) for how to report them privately.
+[CONTRIBUTING.md](CONTRIBUTING.md) covers setting up a checkout, running the
+relay, dashboard and CLI locally, and the tests. Pull requests are welcome. Please
+follow the [Code of Conduct](CODE_OF_CONDUCT.md), and report security problems
+privately as [SECURITY.md](SECURITY.md) describes.
 
 ## License
 
-Hivelane is licensed under the [Apache License 2.0](LICENSE). See
-[NOTICE](NOTICE) for attributions.
+[Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attributions.

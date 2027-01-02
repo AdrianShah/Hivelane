@@ -18,11 +18,9 @@ from hivelane.adapters import claude_code
 if TYPE_CHECKING:
     from .conftest import Cluster, DaemonClient
 
-pytestmark = pytest.mark.skipif(
-    shutil.which("git") is None, reason="needs git: path keys hang off the repo root"
-)
+pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git: path keys hang off the repo root")
 
-PY = '''import json
+PY = """import json
 from pathlib import Path
 
 LIMIT = 100
@@ -55,9 +53,9 @@ def gamma(z):
     if z > LIMIT:
         return LIMIT
     return z
-'''
+"""
 
-TS = '''import { readFile } from "fs";
+TS = """import { readFile } from "fs";
 
 export function alpha(x: number): number {
   let total = 0;
@@ -72,37 +70,108 @@ export function beta(y: number[]): number[] {
 export const gamma = (z: number): number => {
   return z > 100 ? 100 : z;
 };
-'''
+"""
 
 CASES = [
-    ("different functions, far apart", "far.py",
-     [("    return total", "    return total + 1")], "Edit", [("    if z > LIMIT:", "    if z >= LIMIT:")], "pass"),
-    ("adjacent functions", "adjacent.py",
-     [("    return total", "    return total + 1")], "Edit", [("def beta(y):\n    result = []", "def beta(y):\n    result: list = []")], "pass"),
-    ("A grows a function by 15 lines, B edits the next one", "grow.py",
-     [("    return total", "    return total\n" + "".join(f"    # note {i}\n" for i in range(15)).rstrip("\n"))],
-     "Edit", [("        result.append(item * 2)", "        result.append(item * 3)")], "pass"),
-    ("two methods of one class", "methods.py",
-     [("        return self.data[key]", "        return self.data.get(key)")], "Edit",
-     [("        self.data[key] = value", "        self.data[key] = value  # saved")], "pass"),
-    ("both add an import", "imports.py",
-     [("import json\n", "import json\nimport os\n")], "Edit", [("from pathlib import Path\n", "from pathlib import Path\nimport sys\n")], "pass"),
-    ("different module constants", "consts.py",
-     [("LIMIT = 100", "LIMIT = 200")], "Edit", [("WINDOW = 60", "WINDOW = 30")], "pass"),
-    ("A adds a new function at the end, B edits alpha", "append.py",
-     [("    return z\n", "    return z\n\n\ndef delta(w):\n    return w\n")], "Edit",
-     [("        total += i", "        total += i * 2")], "pass"),
-    ("B edits two other functions in one MultiEdit", "multi.py",
-     [("    return total", "    return total + 1")], "MultiEdit",
-     [("        result.append(item * 2)", "        result.append(item * 3)"), ("    if z > LIMIT:", "    if z >= LIMIT:")], "pass"),
-    ("B rewrites the whole file (Write)", "write.py",
-     [("    return total", "    return total + 1")], "Write", [], "pass"),
-    ("CONTROL: same function", "same.py",
-     [("    return total", "    return total + 1")], "Edit", [("        total += i", "        total += i * 2")], "block"),
-    ("TypeScript: different functions", "far.ts",
-     [("  return total;", "  return total + 1;")], "Edit", [("  return y.map((v) => v * 2);", "  return y.map((v) => v * 3);")], "pass"),
-    ("TypeScript: arrow-function const vs function", "arrow.ts",
-     [("  return total;", "  return total + 1;")], "Edit", [("  return z > 100 ? 100 : z;", "  return z >= 100 ? 100 : z;")], "pass"),
+    (
+        "different functions, far apart",
+        "far.py",
+        [("    return total", "    return total + 1")],
+        "Edit",
+        [("    if z > LIMIT:", "    if z >= LIMIT:")],
+        "pass",
+    ),
+    (
+        "adjacent functions",
+        "adjacent.py",
+        [("    return total", "    return total + 1")],
+        "Edit",
+        [("def beta(y):\n    result = []", "def beta(y):\n    result: list = []")],
+        "pass",
+    ),
+    (
+        "A grows a function by 15 lines, B edits the next one",
+        "grow.py",
+        [("    return total", "    return total\n" + "".join(f"    # note {i}\n" for i in range(15)).rstrip("\n"))],
+        "Edit",
+        [("        result.append(item * 2)", "        result.append(item * 3)")],
+        "pass",
+    ),
+    (
+        "two methods of one class",
+        "methods.py",
+        [("        return self.data[key]", "        return self.data.get(key)")],
+        "Edit",
+        [("        self.data[key] = value", "        self.data[key] = value  # saved")],
+        "pass",
+    ),
+    (
+        "both add an import",
+        "imports.py",
+        [("import json\n", "import json\nimport os\n")],
+        "Edit",
+        [("from pathlib import Path\n", "from pathlib import Path\nimport sys\n")],
+        "pass",
+    ),
+    (
+        "different module constants",
+        "consts.py",
+        [("LIMIT = 100", "LIMIT = 200")],
+        "Edit",
+        [("WINDOW = 60", "WINDOW = 30")],
+        "pass",
+    ),
+    (
+        "A adds a new function at the end, B edits alpha",
+        "append.py",
+        [("    return z\n", "    return z\n\n\ndef delta(w):\n    return w\n")],
+        "Edit",
+        [("        total += i", "        total += i * 2")],
+        "pass",
+    ),
+    (
+        "B edits two other functions in one MultiEdit",
+        "multi.py",
+        [("    return total", "    return total + 1")],
+        "MultiEdit",
+        [
+            ("        result.append(item * 2)", "        result.append(item * 3)"),
+            ("    if z > LIMIT:", "    if z >= LIMIT:"),
+        ],
+        "pass",
+    ),
+    (
+        "B rewrites the whole file (Write)",
+        "write.py",
+        [("    return total", "    return total + 1")],
+        "Write",
+        [],
+        "pass",
+    ),
+    (
+        "CONTROL: same function",
+        "same.py",
+        [("    return total", "    return total + 1")],
+        "Edit",
+        [("        total += i", "        total += i * 2")],
+        "block",
+    ),
+    (
+        "TypeScript: different functions",
+        "far.ts",
+        [("  return total;", "  return total + 1;")],
+        "Edit",
+        [("  return y.map((v) => v * 2);", "  return y.map((v) => v * 3);")],
+        "pass",
+    ),
+    (
+        "TypeScript: arrow-function const vs function",
+        "arrow.ts",
+        [("  return total;", "  return total + 1;")],
+        "Edit",
+        [("  return z > 100 ? 100 : z;", "  return z >= 100 ? 100 : z;")],
+        "pass",
+    ),
 ]
 
 
@@ -110,13 +179,17 @@ def _repo(path: Path) -> Path:
     path.mkdir(parents=True)
     subprocess.run(["git", "init", "-q", str(path)], check=True)
     # Two checkouts of one repository: the same origin, so the same repo_id.
-    subprocess.run(["git", "-C", str(path), "remote", "add", "origin", "https://example.invalid/acme/demo.git"], check=True)
+    subprocess.run(
+        ["git", "-C", str(path), "remote", "add", "origin", "https://example.invalid/acme/demo.git"], check=True
+    )
     for _, file, *_ in CASES:
         (path / file).write_text(TS if file.endswith(".ts") else PY, encoding="utf-8")
     return path.resolve()
 
 
-def _edit(client: DaemonClient, session: str, root: Path, file: str, tool: str, edits: list[tuple[str, str]], apply: bool) -> dict[str, Any]:
+def _edit(
+    client: DaemonClient, session: str, root: Path, file: str, tool: str, edits: list[tuple[str, str]], apply: bool
+) -> dict[str, Any]:
     path = root / file
     if tool == "Write":
         tool_input: dict[str, Any] = {"file_path": str(path), "content": path.read_text() + "\n# rewritten\n"}
@@ -125,7 +198,13 @@ def _edit(client: DaemonClient, session: str, root: Path, file: str, tool: str, 
     else:
         ((old, new),) = edits
         tool_input = {"file_path": str(path), "old_string": old, "new_string": new}
-    pre = {"hook_event_name": "PreToolUse", "session_id": session, "cwd": str(root), "tool_name": tool, "tool_input": tool_input}
+    pre = {
+        "hook_event_name": "PreToolUse",
+        "session_id": session,
+        "cwd": str(root),
+        "tool_name": tool,
+        "tool_input": tool_input,
+    }
     ack = client.post(claude_code.normalize_payload(pre))
     if apply and ack.get("decision") != "block":
         text = path.read_text()
@@ -143,10 +222,13 @@ def test_same_file_matrix(cluster: Cluster, tmp_path: Path, checkouts: str) -> N
     a_root = _repo(tmp_path / "adrian")
     if checkouts == "two machines":
         b_root = _repo(tmp_path / "sam")
-        a, b = cluster.start_daemons(room, [
-            {"name": "adrian", "batch_seconds": 0.05, "root": str(a_root)},
-            {"name": "sam", "agent": "cursor", "batch_seconds": 0.05, "root": str(b_root)},
-        ])
+        a, b = cluster.start_daemons(
+            room,
+            [
+                {"name": "adrian", "batch_seconds": 0.05, "root": str(a_root)},
+                {"name": "sam", "agent": "cursor", "batch_seconds": 0.05, "root": str(b_root)},
+            ],
+        )
         b_session = "sam-1"
     else:
         b_root = a_root
@@ -157,7 +239,9 @@ def test_same_file_matrix(cluster: Cluster, tmp_path: Path, checkouts: str) -> N
     for name, file, a_edits, b_tool, b_edits, expect in CASES:
         _edit(a, "chat-1", a_root, file, "Edit", a_edits, apply=True)
         spectator.wait_for(
-            lambda e, f=file: e.get("type") == "activity_update" and any(c["file_path"] == f for c in e.get("changes", [])),
+            lambda e, f=file: (
+                e.get("type") == "activity_update" and any(c["file_path"] == f for c in e.get("changes", []))
+            ),
             what=f"A's edit of {file}",
         )
         ack = _edit(b, b_session, b_root, file, b_tool, b_edits, apply=False)
@@ -170,10 +254,13 @@ def test_same_file_matrix(cluster: Cluster, tmp_path: Path, checkouts: str) -> N
 def test_two_agents_asking_at_once_about_one_function(cluster: Cluster, tmp_path: Path) -> None:
     room = cluster.create_room()
     a_root, b_root = _repo(tmp_path / "adrian"), _repo(tmp_path / "sam")
-    a, b = cluster.start_daemons(room, [
-        {"name": "adrian", "batch_seconds": 0.05, "root": str(a_root)},
-        {"name": "sam", "agent": "cursor", "batch_seconds": 0.05, "root": str(b_root)},
-    ])
+    a, b = cluster.start_daemons(
+        room,
+        [
+            {"name": "adrian", "batch_seconds": 0.05, "root": str(a_root)},
+            {"name": "sam", "agent": "cursor", "batch_seconds": 0.05, "root": str(b_root)},
+        ],
+    )
     # Neither edit has been reported yet: the first passed check stands in for it.
     first = _edit(a, "chat-1", a_root, "same.py", "Edit", [("    return total", "    return total + 1")], apply=False)
     same = _edit(b, "sam-1", b_root, "same.py", "Edit", [("        total += i", "        total += i * 2")], apply=False)

@@ -56,8 +56,12 @@ def register(sub: Any, port_help: str, run: Callable[[argparse.Namespace], int])
         "it, with the GitHub CLI (gh) signed in. `on` needs you at a terminal; on a public "
         "repo it makes the plan public. Encrypted rooms are never mirrored.",
     )
-    mirror.add_argument("action", choices=("on", "off", "status", "sync"), help="turn it on or off, look, or publish now")
-    mirror.add_argument("--take-over", action="store_true", help="with `on`: replace the machine that mirrors this repo now")
+    mirror.add_argument(
+        "action", choices=("on", "off", "status", "sync"), help="turn it on or off, look, or publish now"
+    )
+    mirror.add_argument(
+        "--take-over", action="store_true", help="with `on`: replace the machine that mirrors this repo now"
+    )
     mirror.add_argument("--json", action="store_true", help="with `status`: print JSON")
     mirror.add_argument("--port", type=int, default=None, help=port_help)
     mirror.set_defaults(func=run)
@@ -142,14 +146,17 @@ def _on(cwd: str, take_over: bool, *, call: Call, say: Say) -> int:
         say(f"hivelane: not turned on: {_printable(reply.get('problem'))}", err=True)
         return 1
     if not reply.get("ok"):
-        say(f"hivelane: the mirror is on, but could not start yet: {refusal(reply).removeprefix("hivelane: ")}", err=True)
+        say(
+            f"hivelane: the mirror is on, but could not start yet: {refusal(reply).removeprefix('hivelane: ')}",
+            err=True,
+        )
         return 1
     return _report(reply, say)
 
 
 def _off(cwd: str, *, call: Call, say: Say) -> int:
     from hivelane import github_mirror
-    from hivelane.daemon import repo_id_for, repo_root
+    from hivelane.repos import repo_id_for, repo_root
 
     # The choice first, without the daemon: whatever else fails, it is off.
     repo_id = repo_id_for(repo_root(cwd))
@@ -175,8 +182,10 @@ def _off(cwd: str, *, call: Call, say: Say) -> int:
 
 def _report(reply: dict[str, Any], say: Say) -> int:
     if not reply.get("on"):
-        say("hivelane: the GitHub mirror is off for this repo"
-            + (" (this room is encrypted, so it cannot be turned on)" if reply.get("encrypted") else ""))
+        say(
+            "hivelane: the GitHub mirror is off for this repo"
+            + (" (this room is encrypted, so it cannot be turned on)" if reply.get("encrypted") else "")
+        )
         return 0
     repo = _printable(reply.get("repo"))
     say(f"hivelane: mirroring this room's tasks to {repo} ({_printable(reply.get('visibility'))})")
@@ -190,6 +199,9 @@ def _report(reply: dict[str, Any], say: Say) -> int:
     say("  " + ", ".join(counts))
     if reply.get("problem"):
         wait = int(reply.get("retry_in") or 0)
-        say(f"  not publishing now: {_printable(reply['problem'])}" + (f" (tries again in {wait} s)" if wait else ""), err=True)
+        say(
+            f"  not publishing now: {_printable(reply['problem'])}" + (f" (tries again in {wait} s)" if wait else ""),
+            err=True,
+        )
         return 1
     return 0

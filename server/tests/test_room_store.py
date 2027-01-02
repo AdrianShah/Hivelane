@@ -127,9 +127,7 @@ def test_build_room_store_falls_back_to_memory(
     assert isinstance(build_room_store(), MemoryRoomStore)
 
 
-def test_build_room_store_falls_back_when_the_path_is_unusable(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_build_room_store_falls_back_when_the_path_is_unusable(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     blocker = tmp_path / "blocker"
     blocker.write_text("not a directory")
     monkeypatch.setenv(STATE_PATH_ENV, str(blocker / "hivelane.db"))
@@ -234,9 +232,7 @@ def test_create_room_refuses_unenforceable_settings() -> None:
     manager = RoomManager(store=MemoryRoomStore())
 
     with pytest.raises(ValueError, match="shorter than"):
-        manager.create_room(
-            RoomSettings(block_window_seconds=50.0, warn_window_seconds=10.0)
-        )
+        manager.create_room(RoomSettings(block_window_seconds=50.0, warn_window_seconds=10.0))
     assert manager.durable_room_count == 0
 
 
@@ -248,9 +244,7 @@ def test_create_room_refuses_unenforceable_settings() -> None:
         {"block_window_seconds": -1.0, "warn_window_seconds": 10.0},
     ],
 )
-def test_invalid_stored_settings_revive_on_the_defaults(
-    state_path: str, stored: dict
-) -> None:
+def test_invalid_stored_settings_revive_on_the_defaults(state_path: str, stored: dict) -> None:
     store = SqliteRoomStore(state_path)
     store.add("ABCDEFGH", time.time(), stored)
 
@@ -264,9 +258,7 @@ def test_an_old_registry_file_is_migrated_in_place(state_path: str) -> None:
     """A file written before settings existed has no settings column."""
     os.makedirs(os.path.dirname(state_path), exist_ok=True)
     old = sqlite3.connect(state_path)
-    old.execute(
-        "CREATE TABLE rooms (room_id TEXT PRIMARY KEY, created_at REAL NOT NULL)"
-    )
+    old.execute("CREATE TABLE rooms (room_id TEXT PRIMARY KEY, created_at REAL NOT NULL)")
     old.execute("INSERT INTO rooms VALUES (?, ?)", ("K7M2PQ", time.time()))
     old.commit()
     old.close()

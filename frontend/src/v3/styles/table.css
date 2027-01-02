@@ -1,0 +1,26 @@
+/* Tables (HistoryView.tsx, SettingsView.tsx). */
+
+@layer components {
+
+.v3-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.v3-table th {
+  text-align: left;
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--v3-ink-3);
+  padding: 0 12px 10px 0;
+  border-bottom: 1px solid var(--v3-hairline);
+}
+
+.v3-table td {
+  padding: 11px 12px 11px 0;
+  border-bottom: 1px solid var(--v3-hairline);
+  vertical-align: middle;
+}
+
+} /* @layer components */

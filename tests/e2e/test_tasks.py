@@ -15,9 +15,7 @@ import pytest
 if TYPE_CHECKING:
     from .conftest import Cluster
 
-pytestmark = pytest.mark.skipif(
-    shutil.which("git") is None, reason="needs git: path keys hang off the repo root"
-)
+pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git: path keys hang off the repo root")
 
 
 def _repo(tmp_path: Path) -> Path:

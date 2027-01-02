@@ -42,9 +42,7 @@ def test_default_rate_limits() -> None:
 
 @pytest.mark.parametrize("env_name", ["staging", "production"])
 @pytest.mark.parametrize("cors", [None, "", "  ,  "])
-def test_missing_cors_origins_is_fatal_outside_development(
-    env_name: str, cors: str | None
-) -> None:
+def test_missing_cors_origins_is_fatal_outside_development(env_name: str, cors: str | None) -> None:
     environ = {"HIVELANE_ENV": env_name}
     if cors is not None:
         environ["CORS_ORIGINS"] = cors

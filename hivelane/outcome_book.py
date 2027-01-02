@@ -39,8 +39,12 @@ ENV_SWITCH = "HIVELANE_OUTCOMES"
 
 
 class Settings:
-    def __init__(self, calibration: str = outcomes.DEFAULT_CALIBRATION, share_ledger: bool = True,
-                 min_samples: float = outcomes.MIN_SAMPLES) -> None:
+    def __init__(
+        self,
+        calibration: str = outcomes.DEFAULT_CALIBRATION,
+        share_ledger: bool = True,
+        min_samples: float = outcomes.MIN_SAMPLES,
+    ) -> None:
         self.calibration = calibration
         self.share_ledger = share_ledger
         self.min_samples = min_samples
@@ -176,15 +180,35 @@ class OutcomeBook:
             return ack
         try:
             return self._observe_decision(
-                ack, primary=primary, root=root_key(root), rel=rel, repo_id=repo_id, branch=branch,
-                session_id=session_id, symbols=symbols, line_ranges=line_ranges, decision_id=decision_id,
+                ack,
+                primary=primary,
+                root=root_key(root),
+                rel=rel,
+                repo_id=repo_id,
+                branch=branch,
+                session_id=session_id,
+                symbols=symbols,
+                line_ranges=line_ranges,
+                decision_id=decision_id,
             )
         except Exception as exc:  # noqa: BLE001 - fail open
             self._complain("recording a decision", exc)
             return ack
 
-    def _observe_decision(self, ack: Any, *, primary: Any, root: str, rel: str, repo_id: str, branch: str,
-                          session_id: str, symbols: list[str], line_ranges: list[Any], decision_id: str) -> Any:
+    def _observe_decision(
+        self,
+        ack: Any,
+        *,
+        primary: Any,
+        root: str,
+        rel: str,
+        repo_id: str,
+        branch: str,
+        session_id: str,
+        symbols: list[str],
+        line_ranges: list[Any],
+        decision_id: str,
+    ) -> Any:
         peers = [
             Peer(
                 user_id=str(other.user_id),
@@ -196,8 +220,15 @@ class OutcomeBook:
             for other in (ack.others or [])
         ]
         record = outcomes.new_record(
-            rel=rel, decision=ack.decision, scope=ack.scope or "file", decision_id=decision_id,
-            session_id=session_id, symbols=symbols, line_ranges=line_ranges, branch=branch, peers=peers,
+            rel=rel,
+            decision=ack.decision,
+            scope=ack.scope or "file",
+            decision_id=decision_id,
+            session_id=session_id,
+            symbols=symbols,
+            line_ranges=line_ranges,
+            branch=branch,
+            peers=peers,
         )
         if primary is not None:
             self._conns[root] = (primary, repo_id)
@@ -264,8 +295,14 @@ class OutcomeBook:
 
                 # Only a random id and a bool: safe in an e2e room too.
                 sent = bool(conn._send(DecisionFeedback(decision_id=record.decision_id, useful=useful)))
-            return {"found": True, "id": record.short_id, "root": key, "file": record.rel,
-                    "label": outcomes.resolve(record).label, "sent_to_room": sent}
+            return {
+                "found": True,
+                "id": record.short_id,
+                "root": key,
+                "file": record.rel,
+                "label": outcomes.resolve(record).label,
+                "sent_to_room": sent,
+            }
         return {"found": False}
 
     # --- background work ------------------------------------------------------------

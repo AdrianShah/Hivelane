@@ -6,7 +6,8 @@ import asyncio
 import json
 from pathlib import Path
 
-from hivelane.daemon import Daemon, relative_path
+from hivelane.daemon import Daemon
+from hivelane.repos import relative_path
 from hivelane.events import NormalizedEvent
 
 
@@ -26,7 +27,7 @@ async def flushed(daemon: Daemon) -> None:
 def drain(daemon: Daemon) -> list[dict]:
     """Priority first, matching the order the real drain sends in."""
     messages: list[dict] = []
-    for queue in (daemon._priority_outbox, daemon._outbox):
+    for queue in (daemon.outbox.urgent, daemon.outbox.bulk):
         while not queue.empty():
             messages.append(json.loads(queue.get_nowait()))
     return messages
@@ -201,7 +202,7 @@ def test_relative_path_falls_back_to_absolute_outside_cwd() -> None:
 
 
 def test_old_content_cache_is_bounded(tmp_path: Path) -> None:
-    from hivelane.daemon import OLD_CONTENT_CACHE_SIZE
+    from hivelane.room_connection import OLD_CONTENT_CACHE_SIZE
 
     async def scenario() -> int:
         daemon = make_daemon()

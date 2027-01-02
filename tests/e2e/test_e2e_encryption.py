@@ -67,10 +67,20 @@ def test_two_daemons_with_one_key_still_block_each_other(cluster: Cluster, tmp_p
     )
 
     adrian.post(_event("intent", session="s-adrian", cwd=repo, prompt="Make broadcast return the room count"))
-    adrian.post(_event("pre_edit", session="s-adrian", cwd=repo, file_path=room_py,
-                       old_content="def broadcast():\n    return 1\n"))
-    adrian.post(_event("post_edit", session="s-adrian", cwd=repo, file_path=room_py,
-                       new_content="def broadcast():\n    return len(rooms)\n"))
+    adrian.post(
+        _event(
+            "pre_edit", session="s-adrian", cwd=repo, file_path=room_py, old_content="def broadcast():\n    return 1\n"
+        )
+    )
+    adrian.post(
+        _event(
+            "post_edit",
+            session="s-adrian",
+            cwd=repo,
+            file_path=room_py,
+            new_content="def broadcast():\n    return len(rooms)\n",
+        )
+    )
     update = spectator.wait_for(
         record(lambda e: e.get("type") == "activity_update" and e.get("user_id") == "adrian"),
         what="adrian's encrypted edit",

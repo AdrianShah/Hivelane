@@ -170,8 +170,10 @@ not the in-progress redesign in the working tree.
 | Session-log reducer, 10k / 50k events (at the 3,000-touch cap) | 253 ms / 1.22 s (25 µs/event) |
 | One feed frame on a full log (reducer + prevention + stats + heat-map tree) | 8 ms |
 
-There is no code splitting: every view ships in the first load. First render
-and in-browser frame cost were not measured (the browser automation tools
+There was no code splitting in this build: every view shipped in the first
+load. The room dashboard has since become a chunk of its own, which the
+landing page does not download (`frontend/src/main.tsx`). First render and
+in-browser frame cost were not measured (the browser automation tools
 were unavailable in this run); the Node numbers cover the pure logic React
 re-runs per frame.
 
@@ -208,7 +210,8 @@ measured. Docs site (`docs-site`, Astro + Starlight): `npm run build` 7.8 s
    `hivelane --help`/`status`/`doctor`/`up` (1.1-1.6 s against a 76 ms floor).
 4. **Relay imports google-genai unconditionally.** 1.65 s of a 2.6 s import,
    paid on every relay start and test-suite run, used only with
-   `GEMINI_API_KEY`.
+   `GEMINI_API_KEY`. (Gone since: the relay calls no model any more, and
+   `server/gemini.py` was removed.)
 5. **Serial test suite.** 105 s locally, 1.5-3 min per CI job; a few dozen
    relay tests sleep through the 0.5 s broadcast batching.
 
@@ -223,7 +226,7 @@ the dashboard's single 118 KB-gzip chunk.
 |---|--------|---------------|--------|------|----------------|
 | 1 | In `Room._deliver`, serialize the feed once (`json.dumps` to text) and `send_text` it to every socket; send concurrently (`asyncio.gather` with a per-socket timeout) and outside the room lock; drop a socket that times out | Flush 13.5 ms -> ~0.3 ms at 100 sockets (measured parts); estimated one-room knee 25 -> 100+ members and total knee +30-50 % | S | Low-medium (ordering per socket stays FIFO; timeouts need a test) | No |
 | 2 | `build_parser`: stop importing `hivelane.daemon` for `DEFAULT_SERVER` (move the constant to a light module such as `hivelane/config.py`) | -0.9 s on every CLI command (`--help` 1.07 s -> ~0.15 s, estimated) | XS | Low | No |
-| 3 | `server/gemini.py`: import `google.genai` only when `GEMINI_API_KEY` is set | Relay start -1.6 s; test-suite collection about -1.6 s | XS | Low | No |
+| 3 | Done, by removing `server/gemini.py`: import `google.genai` only when `GEMINI_API_KEY` is set | Relay start -1.6 s; test-suite collection about -1.6 s | XS | Low | No |
 | 4 | Log per-message lines (`activity from`, `plan from`, `edit_check ...`, `file_requested`) at debug; keep counters in `/metrics` | ~5-10 % relay CPU at load (estimate: 40-80 µs of ~1 ms per message) and far smaller logs | XS | Low (less detail in default logs) | No |
 | 5 | Run tests with `pytest-xdist` (`-n auto`) locally and in CI; let relay tests set `BROADCAST_FLUSH_SECONDS` to ~0.05 s through a fixture | Local 105 s -> 26-30 s (measured); CI jobs roughly halve; a further ~15-20 s from shorter flush waits (estimate) | S | Medium (tests that share ports or global state; one flaky-run check needed) | Dev only: `pytest-xdist` |
 | 6 | Use `orjson` (or `msgspec`) for the relay's outbound frames, with `json` as fallback | `json.dumps` 16.7 -> 1.5 µs per update; on top of #1, roughly -10 % relay CPU per message (estimate) | S | Low | Yes, optional (`orjson`, binary wheels for every CI platform) |

@@ -96,9 +96,7 @@ def test_user_prompt_submit_also_notifies(
         "hook_event_name": "UserPromptSubmit",
         "prompt": "refactor the room registry",
     }
-    assert json.loads(run(monkeypatch, capsys, payload)) == {
-        "systemMessage": hook_fast.OFFLINE_NOT_RUNNING
-    }
+    assert json.loads(run(monkeypatch, capsys, payload)) == {"systemMessage": hook_fast.OFFLINE_NOT_RUNNING}
 
 
 def test_post_tool_use_stays_silent_and_keeps_the_notice_for_later(
@@ -143,17 +141,13 @@ def test_corrupt_state_file_is_replaced(
     assert run(monkeypatch, capsys, edit_payload(tmp_path)) == ""
 
 
-def test_hook_fails_open_on_garbage_stdin(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_hook_fails_open_on_garbage_stdin(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setattr("sys.stdin", io.StringIO("not json at all"))
     assert cli.main(["hook", "claude-code"]) == 0
     assert capsys.readouterr().out == ""
 
 
-def test_hook_fails_open_on_empty_stdin(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_hook_fails_open_on_empty_stdin(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setattr("sys.stdin", io.StringIO(""))
     assert cli.main(["hook", "claude-code"]) == 0
     assert capsys.readouterr().out == ""

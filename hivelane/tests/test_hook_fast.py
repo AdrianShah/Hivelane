@@ -106,9 +106,7 @@ def stub_daemon() -> Iterator[tuple[int, dict[str, Any]]]:
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     # A short poll interval: shutdown() otherwise waits up to 0.5 s per test.
-    thread = threading.Thread(
-        target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
-    )
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
     thread.start()
     try:
         yield int(server.server_address[1]), state
@@ -188,12 +186,23 @@ def legacy_normalize(payload: dict[str, Any]) -> Optional[NormalizedEvent]:
         if tool == "Write" and isinstance(tool_input.get("content"), str):
             hints = [{"write": tool_input["content"]}]
         return NormalizedEvent(
-            kind="pre_edit", agent="claude-code", session_id=session_id, cwd=cwd,
-            file_path=file_path, old_content=read(file_path), tool=tool, edit_hints=hints or None,
+            kind="pre_edit",
+            agent="claude-code",
+            session_id=session_id,
+            cwd=cwd,
+            file_path=file_path,
+            old_content=read(file_path),
+            tool=tool,
+            edit_hints=hints or None,
         )
     return NormalizedEvent(
-        kind="post_edit", agent="claude-code", session_id=session_id, cwd=cwd,
-        file_path=file_path, new_content=read(file_path), tool=tool,
+        kind="post_edit",
+        agent="claude-code",
+        session_id=session_id,
+        cwd=cwd,
+        file_path=file_path,
+        new_content=read(file_path),
+        tool=tool,
     )
 
 
@@ -221,7 +230,7 @@ def legacy_render_response(event: NormalizedEvent, ack: EventAck) -> str:
     message = f"{detail}, {'; '.join(steps)}"
     if ack.others and ack.others[0].prompt:
         prompt = ack.others[0].prompt.replace('"', "'")  # these ACKS carry no control characters
-        message += f" (their task, in the teammate's own words: \"{prompt}\")"
+        message += f' (their task, in the teammate\'s own words: "{prompt}")'
     # Dashboard v3's chat card: mark, state and file; who; what to do.
     card = f"\u2b21 Hivelane \u00b7 {'held' if ack.decision == 'block' else 'overlap'} \u00b7 {path}\n  {detail.split(' (and ')[0]}"
     extras = []
@@ -276,7 +285,8 @@ def payload_matrix(tmp: Path) -> dict[str, dict[str, Any]]:
         "pre-write-new-file": tool("PreToolUse", "Write", {"file_path": str(tmp / "new.py"), "content": "x"}),
         "pre-multiedit": tool("PreToolUse", "MultiEdit", {"file_path": str(src), "edits": []}),
         "pre-multiedit-hints": tool(
-            "PreToolUse", "MultiEdit",
+            "PreToolUse",
+            "MultiEdit",
             {"file_path": str(src), "edits": [{"old_string": "room", "new_string": "rm"}, {"old_string": ""}]},
         ),
         "pre-notebookedit": tool("PreToolUse", "NotebookEdit", {"notebook_path": str(notebook), "new_source": "1"}),
@@ -339,9 +349,7 @@ ACKS: dict[str, EventAck] = {
 }
 
 
-def test_fast_path_matches_reference_for_every_payload_and_ack(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_fast_path_matches_reference_for_every_payload_and_ack(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     payloads = payload_matrix(tmp_path)
     for payload_name, payload in payloads.items():
         reference = claude_code.normalize(payload)
@@ -384,7 +392,7 @@ def test_plural_and_fallback_wording_is_pinned(tmp_path: Path) -> None:
     warn = json.loads(claude_code.render_response(event, ACKS["warn-many-no-reason"]))
     assert warn["hookSpecificOutput"]["additionalContext"] == (
         f"Hivelane warning: a teammate's agent is already working in {target} (and 2 others)"
-        ", check with them before you overlap (their task, in the teammate's own words: \"split the relay\")"
+        ', check with them before you overlap (their task, in the teammate\'s own words: "split the relay")'
     )
     block = json.loads(claude_code.render_response(event, ACKS["block-two-missing-reason"]))
     assert block["hookSpecificOutput"]["permissionDecisionReason"] == (
@@ -428,9 +436,7 @@ def live_daemon(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[tup
     port = int(listener.getsockname()[1])
     daemon = Daemon("TEAM42", "Ada", port=port)
     daemon.ensure_token()
-    config = uvicorn.Config(
-        daemon.app, host="127.0.0.1", port=port, log_level="warning", lifespan="off", ws="none"
-    )
+    config = uvicorn.Config(daemon.app, host="127.0.0.1", port=port, log_level="warning", lifespan="off", ws="none")
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
     thread.start()
@@ -516,7 +522,9 @@ def test_daemon_demands_its_token_and_its_own_host(live_daemon: tuple[Any, int])
     assert post(f"Host: 127.0.0.1:{port + 1}\r\nX-Hivelane-Token: {token}\r\n") == 421
     for path in ("/status", "/repos/remove", "/shutdown"):
         method = "GET" if path == "/status" else "POST"
-        status, _ = raw_request(port, f"{method} {path} HTTP/1.1\r\n{host}Content-Length: 0\r\nConnection: close\r\n\r\n")
+        status, _ = raw_request(
+            port, f"{method} {path} HTTP/1.1\r\n{host}Content-Length: 0\r\nConnection: close\r\n\r\n"
+        )
         assert status == 401, path
     # /health is the one unauthenticated route, and says nothing.
     status, reply = raw_request(port, f"GET /health HTTP/1.1\r\n{host}Connection: close\r\n\r\n")
@@ -533,9 +541,10 @@ def test_daemon_adopts_a_token_regenerated_on_disk(live_daemon: tuple[Any, int])
     auth.token_path().unlink()
     new = auth.ensure_token()
     assert new != old
-    assert hook_fast.post_event({"kind": "intent", "session_id": "s", "cwd": "/", "prompt": "x"}, port)[
-        "decision"
-    ] == "allow"
+    assert (
+        hook_fast.post_event({"kind": "intent", "session_id": "s", "cwd": "/", "prompt": "x"}, port)["decision"]
+        == "allow"
+    )
     assert daemon.token == new
 
 

@@ -17,10 +17,14 @@ from hivelane.tests.test_daemon_multi_repo import isolated, make_repo  # noqa: F
 from hivelane.tests.test_daemon_queue import REL, QueueRelay, session_event, started
 
 SAFE: dict[str, Any] = {
-    "decision": "warn", "scope": "symbol", "file_path": "store.py",
+    "decision": "warn",
+    "scope": "symbol",
+    "file_path": "store.py",
     "reason": "alice's claude-code is editing load in store.py (3s ago), different function, safe to proceed",
     "suggestion": "tests/test_store.py is free if you'd rather stay clear",
-    "others": [{"user_id": "alice", "agent": "claude-code", "seconds_ago": 3.0, "symbols": ["load"], "prompt": "p" * 300}],
+    "others": [
+        {"user_id": "alice", "agent": "claude-code", "seconds_ago": 3.0, "symbols": ["load"], "prompt": "p" * 300}
+    ],
 }
 EVENT = {"kind": "pre_edit", "file_path": "store.py"}
 
@@ -57,11 +61,14 @@ def test_a_note_replaces_safe_to_proceed() -> None:
     assert "bob changed save" in model and "safe to proceed" not in model
 
 
-@pytest.mark.parametrize("ack", [
-    {**SAFE, "scope": "branch", "reason": "alice edited store.py on branch x 3s ago, this will conflict at merge"},
-    {**SAFE, "reason": "alice's claude-code edited load in store.py 22s ago, the same function you are editing"},
-    {**SAFE, "decision": "block"},
-])
+@pytest.mark.parametrize(
+    "ack",
+    [
+        {**SAFE, "scope": "branch", "reason": "alice edited store.py on branch x 3s ago, this will conflict at merge"},
+        {**SAFE, "reason": "alice's claude-code edited load in store.py 22s ago, the same function you are editing"},
+        {**SAFE, "decision": "block"},
+    ],
+)
 def test_what_needs_care_is_never_cut_even_if_marked_told(ack: dict[str, Any]) -> None:
     model, _ = _parts("claude-code", {**ack, "told": True})
     assert base.ack_message(ack, ack["decision"], "store.py") in model

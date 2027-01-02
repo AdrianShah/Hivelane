@@ -189,7 +189,9 @@ def parse(text: str) -> tuple[Any, str]:
     try:
         return json.loads(text), ""
     except ValueError as exc:
-        where = f"line {exc.lineno}, column {exc.colno}: {exc.msg}" if isinstance(exc, json.JSONDecodeError) else str(exc)
+        where = (
+            f"line {exc.lineno}, column {exc.colno}: {exc.msg}" if isinstance(exc, json.JSONDecodeError) else str(exc)
+        )
         return None, f"the plan is not valid JSON ({where}). It must be one object, without comments or ``` fences"
     except RecursionError:
         return None, "the plan is nested too deeply to be one"
@@ -407,7 +409,7 @@ def _cycle(waits: dict[str, list[str]]) -> Optional[list[str]]:
 
     def visit(key: str, path: list[str]) -> Optional[list[str]]:
         if key in path:
-            return [*path[path.index(key):], key]
+            return [*path[path.index(key) :], key]
         if key in done:
             return None
         for dep in waits[key]:
@@ -468,7 +470,7 @@ def _advise(out: Checked, new_repo: bool) -> None:
     upstream = _upstream(waits)
     parallel = False
     for index, one in enumerate(out.tasks):
-        for other in out.tasks[index + 1:]:
+        for other in out.tasks[index + 1 :]:
             a, b = one["key"], other["key"]
             if a in upstream[b] or b in upstream[a]:
                 continue
@@ -492,11 +494,15 @@ def _advise(out: Checked, new_repo: bool) -> None:
             "(routes, payloads, shared types), or their work may not fit together"
         )
     for problem, keys in (
-        ("reserve no areas or files, so nothing keeps others out of their code",
-         [t["key"] for t in out.tasks if not t["areas"] and not t["files"]]),
+        (
+            "reserve no areas or files, so nothing keeps others out of their code",
+            [t["key"] for t in out.tasks if not t["areas"] and not t["files"]],
+        ),
         ('have no "check", so nobody can tell when they work', [t["key"] for t in out.tasks if not t["check"]]),
-        ("say little about what to build; the agent that takes one sees only the brief and the body",
-         [t["key"] for t in out.tasks if len(t["body"]) < MIN_BODY_CHARS]),
+        (
+            "say little about what to build; the agent that takes one sees only the brief and the body",
+            [t["key"] for t in out.tasks if len(t["body"]) < MIN_BODY_CHARS],
+        ),
     ):
         if keys:
             out.warnings.append(f"these tasks {problem}: {_listed(keys)}")

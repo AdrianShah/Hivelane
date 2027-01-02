@@ -296,9 +296,7 @@ def _redis_url(env: Mapping[str, str]) -> str | None:
         return None
     if not raw.lower().startswith(REDIS_URL_SCHEMES):
         # The value is not echoed: it usually carries a password.
-        raise ConfigError(
-            f"HIVELANE_REDIS_URL must start with {', '.join(REDIS_URL_SCHEMES)}"
-        )
+        raise ConfigError(f"HIVELANE_REDIS_URL must start with {', '.join(REDIS_URL_SCHEMES)}")
     return raw
 
 
@@ -326,9 +324,7 @@ def _unanchored_wildcard(regex: str) -> bool:
     return False
 
 
-def _cors_wildcard_problem(
-    origins: tuple[str, ...], regex: str | None
-) -> str | None:
+def _cors_wildcard_problem(origins: tuple[str, ...], regex: str | None) -> str | None:
     """Why this CORS policy amounts to "any origin", or None if it does not.
 
     Probed rather than pattern-matched against ".*": "https?://.*",
@@ -354,9 +350,7 @@ def _cors_wildcard_problem(
 def load_settings(env: Mapping[str, str]) -> Settings:
     name = (env.get("HIVELANE_ENV") or "development").strip().lower()
     if name not in VALID_ENVIRONMENTS:
-        raise ConfigError(
-            f"HIVELANE_ENV must be one of {', '.join(VALID_ENVIRONMENTS)}, got {name!r}"
-        )
+        raise ConfigError(f"HIVELANE_ENV must be one of {', '.join(VALID_ENVIRONMENTS)}, got {name!r}")
 
     origins = _csv(env.get("CORS_ORIGINS"))
     if not origins:
@@ -416,26 +410,16 @@ def load_settings(env: Mapping[str, str]) -> Settings:
         trust_proxy_header=_bool(env.get("TRUST_PROXY_HEADER"), default=False),
         # Rate limits: 0 switches one off (a private relay, a load test).
         room_create_limit=_limit(env, "ROOM_CREATE_LIMIT", DEFAULT_ROOM_CREATE_LIMIT),
-        room_create_window_seconds=_positive_int(
-            env, "ROOM_CREATE_WINDOW_SECONDS", DEFAULT_ROOM_CREATE_WINDOW_SECONDS
-        ),
+        room_create_window_seconds=_positive_int(env, "ROOM_CREATE_WINDOW_SECONDS", DEFAULT_ROOM_CREATE_WINDOW_SECONDS),
         ws_attempt_limit=_limit(env, "WS_ATTEMPT_LIMIT", DEFAULT_WS_ATTEMPT_LIMIT),
-        ws_attempt_window_seconds=_positive_int(
-            env, "WS_ATTEMPT_WINDOW_SECONDS", DEFAULT_WS_ATTEMPT_WINDOW_SECONDS
-        ),
+        ws_attempt_window_seconds=_positive_int(env, "WS_ATTEMPT_WINDOW_SECONDS", DEFAULT_WS_ATTEMPT_WINDOW_SECONDS),
         repo_lookup_limit=_limit(env, "REPO_LOOKUP_LIMIT", DEFAULT_REPO_LOOKUP_LIMIT),
-        repo_lookup_window_seconds=_positive_int(
-            env, "REPO_LOOKUP_WINDOW_SECONDS", DEFAULT_REPO_LOOKUP_WINDOW_SECONDS
-        ),
-        rate_limit_max_tracked_ips=_limit(
-            env, "RATE_LIMIT_MAX_TRACKED_IPS", DEFAULT_RATE_LIMIT_MAX_TRACKED_IPS
-        ),
+        repo_lookup_window_seconds=_positive_int(env, "REPO_LOOKUP_WINDOW_SECONDS", DEFAULT_REPO_LOOKUP_WINDOW_SECONDS),
+        rate_limit_max_tracked_ips=_limit(env, "RATE_LIMIT_MAX_TRACKED_IPS", DEFAULT_RATE_LIMIT_MAX_TRACKED_IPS),
         redis_url=_redis_url(env),
         # How many X-Forwarded-For entries, counted from the right, were added
         # by proxies you run or rent. Only read with TRUST_PROXY_HEADER on.
-        trusted_proxy_hops=_positive_int(
-            env, "TRUSTED_PROXY_HOPS", DEFAULT_TRUSTED_PROXY_HOPS
-        ),
+        trusted_proxy_hops=_positive_int(env, "TRUSTED_PROXY_HOPS", DEFAULT_TRUSTED_PROXY_HOPS),
         # Read CF-Connecting-IP. Only safe when the origin accepts traffic from
         # Cloudflare alone; otherwise anyone can send the header directly.
         trust_cloudflare=_bool(env.get("TRUST_CLOUDFLARE"), default=False),
@@ -443,9 +427,7 @@ def load_settings(env: Mapping[str, str]) -> Settings:
         # Fly-Client-IP on every request, so that header cannot be forged.
         behind_fly=bool((env.get("FLY_APP_NAME") or "").strip()),
         room_message_limit=_limit(env, "ROOM_MESSAGE_LIMIT", DEFAULT_ROOM_MESSAGE_LIMIT),
-        max_webhooks_per_room=_positive_int(
-            env, "HIVELANE_MAX_WEBHOOKS_PER_ROOM", DEFAULT_MAX_WEBHOOKS_PER_ROOM
-        ),
+        max_webhooks_per_room=_positive_int(env, "HIVELANE_MAX_WEBHOOKS_PER_ROOM", DEFAULT_MAX_WEBHOOKS_PER_ROOM),
         webhooks_allow_private=allow_private,
         invite_links=_bool(env.get("HIVELANE_INVITE_LINKS"), default=True),
         **limits,

@@ -1,5 +1,5 @@
 """A repo the daemon adopts on its own cannot turn off transport security or
-redaction through its committed .hivelane.toml (hivelane.daemon.discover_repo)."""
+redaction through its committed .hivelane.toml (hivelane.repos.discover_repo)."""
 
 from __future__ import annotations
 
@@ -8,15 +8,13 @@ from pathlib import Path
 import pytest
 
 from hivelane import config
-from hivelane.daemon import discover_repo
+from hivelane.repos import discover_repo
 
 
 def _repo(tmp_path: Path, body: str) -> Path:
     repo = tmp_path / "repo"
     repo.mkdir()
-    (repo / config.PROJECT_FILE).write_text(
-        'room = "ABCD1234"\nname = "ada"\n' + body, encoding="utf-8"
-    )
+    (repo / config.PROJECT_FILE).write_text('room = "ABCD1234"\nname = "ada"\n' + body, encoding="utf-8")
     return repo
 
 

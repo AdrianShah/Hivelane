@@ -62,8 +62,10 @@ class Limits:
 
     def valid(self) -> bool:
         return (
-            type(self.max_tasks) is int and 1 <= self.max_tasks <= MAX_RUN_TASKS
-            and type(self.max_minutes) is int and 1 <= self.max_minutes <= MAX_RUN_MINUTES
+            type(self.max_tasks) is int
+            and 1 <= self.max_tasks <= MAX_RUN_TASKS
+            and type(self.max_minutes) is int
+            and 1 <= self.max_minutes <= MAX_RUN_MINUTES
         )
 
 
@@ -174,7 +176,11 @@ class Approvals:
             # Every write replaces the file, so its inode tells apart two
             # writes of the same size within one clock tick.
             stamp: Optional[tuple[Any, ...]] = (
-                str(path), stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size, stat.st_ino,
+                str(path),
+                stat.st_mtime_ns,
+                stat.st_ctime_ns,
+                stat.st_size,
+                stat.st_ino,
             )
         except OSError:
             stamp = None
@@ -214,9 +220,7 @@ class Approvals:
 
     # --- granting: only from hivelane/autopilot_cli.py, after a typed code ----------
 
-    def enable(
-        self, relay: str, room: str, brief_digest: str, task_digests: Iterable[str], limits: Limits
-    ) -> None:
+    def enable(self, relay: str, room: str, brief_digest: str, task_digests: Iterable[str], limits: Limits) -> None:
         """Turn autopilot on in a room for exactly this brief and these tasks,
         replacing what was approved there before."""
         name = key(relay, room)
@@ -243,7 +247,10 @@ class Approvals:
             raise ValueError("autopilot is not on in this room")
         tasks = [t for t in entry.tasks if t not in added] + added
         table[name] = Approval(
-            brief=entry.brief, tasks=tuple(tasks[-MAX_TASK_DIGESTS:]), limits=entry.limits, at=entry.at,
+            brief=entry.brief,
+            tasks=tuple(tasks[-MAX_TASK_DIGESTS:]),
+            limits=entry.limits,
+            at=entry.at,
         )
         _save(table)
 

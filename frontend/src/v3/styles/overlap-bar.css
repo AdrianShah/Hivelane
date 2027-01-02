@@ -1,0 +1,45 @@
+/* Where two people's edits overlap in a file (OverlapBar in Charts.tsx). */
+
+@layer components {
+
+.v3-overlap {
+  display: grid;
+  gap: 6px;
+}
+
+.v3-overlap__track {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--v3-sheet-sunk);
+  box-shadow: 0 0 0 1px var(--v3-hairline) inset;
+  overflow: hidden;
+}
+
+.v3-overlap__track span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.v3-overlap__mine {
+  background: color-mix(in oklab, var(--v3-ink) 22%, transparent);
+}
+
+.v3-overlap__theirs {
+  background: color-mix(in oklab, var(--v3-accent) 30%, transparent);
+}
+
+.v3-overlap__both {
+  background: var(--v3-warn);
+}
+
+.v3-overlap__axis {
+  display: flex;
+  justify-content: space-between;
+  font-family: 'Geist Mono', ui-monospace, monospace;
+  font-size: 11px;
+  color: var(--v3-ink-3);
+}
+
+} /* @layer components */

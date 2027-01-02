@@ -22,7 +22,11 @@ from websockets.asyncio.server import ServerConnection, serve
 
 from hivelane import auth
 from hivelane import daemon as daemon_module
-from hivelane.daemon import Daemon, IgnoreRules, default_name, sanitize_name
+from hivelane import names
+from hivelane import repos
+from hivelane.daemon import Daemon
+from hivelane.ignore import IgnoreRules
+from hivelane.names import default_name, sanitize_name
 from hivelane.events import NormalizedEvent
 
 TIMEOUT = 5.0
@@ -43,6 +47,8 @@ class StubRelay:
         self.frames: dict[str, list[dict[str, Any]]] = defaultdict(list)
         self.decision: dict[str, str] = {}
         self.reject: dict[str, dict[str, Any]] = {}
+        # Rooms hung up on with this close code before their join is read.
+        self.hang_up: dict[str, int] = {}
         self.closed: dict[str, int] = defaultdict(int)
         self.port = 0
         self._server: Any = None
@@ -57,6 +63,9 @@ class StubRelay:
     async def _handler(self, ws: ServerConnection) -> None:
         room = (ws.request.path if ws.request else "").rsplit("/", 1)[-1]
         try:
+            if room in self.hang_up:
+                await ws.close(self.hang_up[room])
+                return
             async for raw in ws:
                 data = json.loads(raw)
                 if data.get("type") == "join":
@@ -66,16 +75,20 @@ class StubRelay:
                     else:
                         # Like the real relay: the joiner hears its own
                         # user_joined, which is what admits it.
-                        await ws.send(json.dumps({"type": "user_joined", "user_id": str(data.get("name") or "").lower(), "agent": data.get("agent") or "unknown"}))
+                        await ws.send(
+                            json.dumps(
+                                {
+                                    "type": "user_joined",
+                                    "user_id": str(data.get("name") or "").lower(),
+                                    "agent": data.get("agent") or "unknown",
+                                }
+                            )
+                        )
                     continue
                 self.frames[room].append(data)
                 if data.get("type") == "edit_check":
                     decision = self.decision.get(room, "allow")
-                    others = (
-                        [{"user_id": "sam", "agent": "cursor", "seconds_ago": 3.0}]
-                        if decision != "allow"
-                        else []
-                    )
+                    others = [{"user_id": "sam", "agent": "cursor", "seconds_ago": 3.0}] if decision != "allow" else []
                     await ws.send(
                         json.dumps(
                             {
@@ -134,10 +147,11 @@ def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
     monkeypatch.setenv("HIVELANE_HOME", str(tmp_path / "home"))
     monkeypatch.delenv("HIVELANE_NAME", raising=False)
     monkeypatch.delenv("HIVELANE_RELAY", raising=False)
-    monkeypatch.setattr(daemon_module, "_repo_ids", {})
-    monkeypatch.setattr(daemon_module, "_repo_roots", {})
-    monkeypatch.setattr(daemon_module, "compute_repo_id", lambda root: f"id-{root.name}")
+    monkeypatch.setattr(repos, "_repo_ids", {})
+    monkeypatch.setattr(repos, "_repo_roots", {})
+    monkeypatch.setattr(repos, "compute_repo_id", lambda root: f"id-{root.name}")
     monkeypatch.setattr(daemon_module, "default_name", lambda root=None: "ada")
+    monkeypatch.setattr(repos, "default_name", lambda root=None: "ada")
     yield
 
 
@@ -157,19 +171,13 @@ def test_events_route_to_their_own_repos_room(tmp_path: Path) -> None:
             await daemon.start()
             await daemon.register(one, "ROOMA", relay=relay.url, name="ada")
             await daemon.register(two, "ROOMB", relay=relay.url, name="ada")
-            await wait_for(
-                lambda: all(r["connected"] for r in daemon.status()["repos"]), "both rooms"
-            )
+            await wait_for(lambda: all(r["connected"] for r in daemon.status()["repos"]), "both rooms")
 
             # From a subdirectory of repo one: keyed on its root, checked in its room.
-            blocked = await daemon.handle_event(
-                event("pre_edit", one / "src", one / "src" / "app.py")
-            )
+            blocked = await daemon.handle_event(event("pre_edit", one / "src", one / "src" / "app.py"))
             assert blocked.decision == "block"
             assert blocked.file_path == "src/app.py"
-            allowed = await daemon.handle_event(
-                event("pre_edit", two, two / "src" / "app.py")
-            )
+            allowed = await daemon.handle_event(event("pre_edit", two, two / "src" / "app.py"))
             assert allowed.decision == "allow"
             await daemon.handle_event(event("intent", two, prompt="tidy repo two"))
             await wait_for(lambda: relay.of_type("ROOMB", "intent"), "repo two's intent")
@@ -181,9 +189,7 @@ def test_events_route_to_their_own_repos_room(tmp_path: Path) -> None:
             assert relay.of_type("ROOMA", "intent") == []
 
             # A repo nobody registered and with no config fails open, silently.
-            ack = await daemon.handle_event(
-                event("pre_edit", elsewhere, elsewhere / "x.py")
-            )
+            ack = await daemon.handle_event(event("pre_edit", elsewhere, elsewhere / "x.py"))
             assert ack.decision == "allow"
             assert sum(len(frames) for frames in relay.frames.values()) == 3
 
@@ -251,9 +257,7 @@ def test_registered_repo_wins_over_single_room_default(tmp_path: Path) -> None:
             daemon = Daemon("MAIN", "ada", server=relay.url)
             await daemon.start()
             await daemon.register(repo, "SIDE", relay=relay.url, name="ada")
-            await wait_for(
-                lambda: all(r["connected"] for r in daemon.status()["repos"]), "both rooms"
-            )
+            await wait_for(lambda: all(r["connected"] for r in daemon.status()["repos"]), "both rooms")
             await daemon.handle_event(event("intent", repo, prompt="side work"))
             await daemon.handle_event(event("intent", other, prompt="main work"))
             await wait_for(
@@ -314,7 +318,13 @@ def test_repo_is_adopted_from_its_project_config(tmp_path: Path) -> None:
             # The version is a fingerprint of the file (hashed, not its text).
             version = hashlib.sha256(b"b\n").hexdigest()[:32]
             assert activity["changes"] == [
-                {"file_path": "src/a.py", "diff": "", "symbols": ["<module>"], "line_ranges": [[1, 1]], "version": version}
+                {
+                    "file_path": "src/a.py",
+                    "diff": "",
+                    "symbols": ["<module>"],
+                    "line_ranges": [[1, 1]],
+                    "version": version,
+                }
             ]
 
             entry = daemon.status()["repos"][0]
@@ -327,9 +337,7 @@ def test_repo_is_adopted_from_its_project_config(tmp_path: Path) -> None:
     asyncio.run(scenario())
 
 
-def test_unconfigured_directories_are_cached_briefly(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_unconfigured_directories_are_cached_briefly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[str] = []
     real = daemon_module.discover_repo
 
@@ -383,7 +391,7 @@ def test_single_room_mode_does_not_adopt_repos(tmp_path: Path, monkeypatch: pyte
     async def scenario() -> list[dict[str, Any]]:
         daemon = Daemon("MAIN", "ada")
         await daemon.handle_event(event("intent", repo, prompt="go"))
-        return [json.loads(daemon._outbox.get_nowait()) for _ in range(daemon._outbox.qsize())]
+        return [json.loads(daemon.outbox.bulk.get_nowait()) for _ in range(daemon.outbox.bulk.qsize())]
 
     assert [m["type"] for m in asyncio.run(scenario())] == ["intent"]
 
@@ -419,6 +427,42 @@ def test_a_rejected_repo_does_not_take_the_others_down(tmp_path: Path) -> None:
             await daemon.register(bad, "BAD", relay=relay.url, name="ada")
             await wait_for(lambda: entry(bad)["connected"], "the retried room")
             assert entry(bad)["fatal"] is None
+            await daemon.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_a_missing_room_stops_the_retries_even_when_the_reason_is_lost(tmp_path: Path) -> None:
+    """The relay closes 4404 right after room_rejected, so the daemon's join can
+    fail to send and the frame go unread. It used to retry the dead room."""
+    repo = make_repo(tmp_path / "repo")
+
+    async def scenario() -> None:
+        async with StubRelay() as relay:
+            relay.hang_up["LOST"] = 4404
+            daemon = Daemon()
+            await daemon.start()
+            await daemon.register(repo, "LOST", relay=relay.url, name="ada")
+            await wait_for(lambda: daemon.status()["repos"][0]["fatal"], "the verdict")
+            fatal = daemon.status()["repos"][0]["fatal"]
+            assert "Room not found" in fatal and "hivelane up" in fatal
+            await daemon.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_other_close_codes_are_still_retried(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "repo")
+
+    async def scenario() -> None:
+        async with StubRelay() as relay:
+            relay.hang_up["BUSY"] = 1013
+            daemon = Daemon()
+            await daemon.start()
+            await daemon.register(repo, "BUSY", relay=relay.url, name="ada")
+            await wait_for(lambda: relay.closed["BUSY"], "the first hang-up")
+            relay.hang_up.clear()
+            await wait_for(lambda: daemon.status()["repos"][0]["connected"], "the retry")
             await daemon.aclose()
 
     asyncio.run(scenario())
@@ -467,9 +511,7 @@ def test_admin_endpoints_register_remove_and_shut_down(tmp_path: Path) -> None:
             run = asyncio.create_task(daemon.run())
             base = f"http://127.0.0.1:{port}"
             headers = {auth.TOKEN_HEADER: daemon.ensure_token()}
-            async with httpx.AsyncClient(
-                base_url=base, timeout=5.0, trust_env=False, headers=headers
-            ) as http:
+            async with httpx.AsyncClient(base_url=base, timeout=5.0, trust_env=False, headers=headers) as http:
                 await wait_for_http(http)
                 body = {
                     "root": str(repo),
@@ -485,11 +527,15 @@ def test_admin_endpoints_register_remove_and_shut_down(tmp_path: Path) -> None:
                 assert response.status_code == 200, response.text
                 entry = response.json()
                 assert (entry["root"], entry["room"], entry["name"], entry["agent"]) == (
-                    str(repo), "TEAM", "ada", "codex",
+                    str(repo),
+                    "TEAM",
+                    "ada",
+                    "codex",
                 )
                 await wait_for(lambda: relay.joins["TEAM"], "the join")
                 assert relay.joins["TEAM"][0]["settings"] == {
-                    "block_window_seconds": 10.0, "warn_window_seconds": 40.0,
+                    "block_window_seconds": 10.0,
+                    "warn_window_seconds": 40.0,
                 }
 
                 # Re-registering unchanged does not bounce the connection.
@@ -508,9 +554,7 @@ def test_admin_endpoints_register_remove_and_shut_down(tmp_path: Path) -> None:
 
                 removed = await http.post("/repos/remove", json={"root": str(repo)})
                 assert removed.json() == {"removed": True}
-                assert (await http.post("/repos/remove", json={"root": str(repo)})).json() == {
-                    "removed": False
-                }
+                assert (await http.post("/repos/remove", json={"root": str(repo)})).json() == {"removed": False}
                 # Disconnected stays disconnected, .hivelane.toml notwithstanding.
                 ack = await http.post(
                     "/events",
@@ -563,12 +607,12 @@ def test_derived_names_are_sanitized(monkeypatch: pytest.MonkeyPatch) -> None:
     # default_name here is the real one, imported before the fixture's stub.
     assert sanitize_name("  Ada   Lovelace <ada@x.org> ") == "Ada Lovelace adaxorg"
     assert sanitize_name("Zoë") == "Zo"
-    assert len(sanitize_name("x" * 100)) == daemon_module.NAME_MAX_LENGTH
+    assert len(sanitize_name("x" * 100)) == names.NAME_MAX_LENGTH
 
-    monkeypatch.setattr(daemon_module, "_git", lambda root, *args: "Grace  Hopper!")
+    monkeypatch.setattr(names, "run_git", lambda root, *args: "Grace  Hopper!")
     assert default_name(Path(".")) == "Grace Hopper"
-    monkeypatch.setattr(daemon_module, "_git", lambda root, *args: "")
-    monkeypatch.setattr(daemon_module.getpass, "getuser", lambda: "ghopper$")
+    monkeypatch.setattr(names, "run_git", lambda root, *args: "")
+    monkeypatch.setattr(names.getpass, "getuser", lambda: "ghopper$")
     assert default_name(Path(".")) == "ghopper"
 
 

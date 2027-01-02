@@ -174,8 +174,8 @@ ignore = [
 "benchmarks/**" = ["B007", "B009", "B904"]
 
 [tool.ruff.format]
-# `ruff format --check` runs in CI as information only until a one-off
-# reformatting PR lands (the tree predates the formatter); see ci.yml.
+# CI fails on `ruff format --check`. .git-blame-ignore-revs lists the commit
+# that formatted the tree.
 quote-style = "double"
 
 [tool.mypy]
