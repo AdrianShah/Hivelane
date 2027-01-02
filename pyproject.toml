@@ -1,15 +1,15 @@
 [build-system]
 # >=1.27 for PEP 639: `license` as an SPDX expression (core metadata 2.4).
-requires = ["hatchling>=1.27"]
+# hatch-fancy-pypi-readme: see [tool.hatch.metadata.hooks.fancy-pypi-readme].
+requires = ["hatchling>=1.27", "hatch-fancy-pypi-readme>=24.1"]
 build-backend = "hatchling.build"
 
 [project]
 name = "hivelane"
 # Single-sourced from hivelane/__init__.py (see [tool.hatch.version]), so the
 # release workflow's tag check and `hivelane --version` can never disagree.
-dynamic = ["version"]
+dynamic = ["version", "readme"]
 description = "Live coordination for parallel AI coding agents: warns or blocks an edit when a teammate's agent is already in that file."
-readme = "README.md"
 requires-python = ">=3.12"
 license = "Apache-2.0"
 authors = [{ name = "Hivelane contributors" }]
@@ -76,7 +76,37 @@ hivelane = "hivelane.cli:main"
 [tool.hatch.version]
 path = "hivelane/__init__.py"
 
+# The README links to files in the repo with relative paths, which work on
+# GitHub but lead nowhere on PyPI. The copy that goes into the package gets
+# full URLs instead; README.md itself is not changed.
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+fragments = [{ path = "README.md" }]
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+# ![image](docs/x.svg)
+pattern = '!\[([^\]]*)\]\((?!https?:)([^)\s]+)\)'
+replacement = '![\1](https://raw.githubusercontent.com/AdrianShah/Hivelane/main/\2)'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+# <img src="docs/x.svg"> and <source srcset="docs/x.svg">
+pattern = '(src|srcset)="(?!https?:)([^"]+)"'
+replacement = '\1="https://raw.githubusercontent.com/AdrianShah/Hivelane/main/\2"'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+# [link](docs/x.md)
+pattern = '\]\((?!https?:|mailto:|#)([^)\s]+)\)'
+replacement = '](https://github.com/AdrianShah/Hivelane/blob/main/\1)'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+# <a href="LICENSE">
+pattern = 'href="(?!https?:|mailto:|#)([^"]+)"'
+replacement = 'href="https://github.com/AdrianShah/Hivelane/blob/main/\1"'
+
 [tool.hatch.build.targets.wheel]
+# Newer hatchling writes 2.5 by default, which upload tools and PyPI have
+# refused. 2.4 has everything this package uses.
+core-metadata-version = "2.4"
 # server/ is the relay, for `hivelane relay` (deps: the `relay` extra). Its
 # modules import each other relatively, so it works as an installed package;
 # the flat-module fallback they carry is for Render's rootDir=server only and
@@ -92,6 +122,7 @@ exclude = [
 ]
 
 [tool.hatch.build.targets.sdist]
+core-metadata-version = "2.4"
 # Anchored with a leading slash: these are gitignore-style patterns, and a bare
 # "README.md" would sweep in every nested README in the repo.
 include = ["/hivelane", "/server", "/pyproject.toml", "/README.md"]

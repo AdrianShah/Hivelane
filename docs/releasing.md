@@ -42,6 +42,9 @@ So a release is: bump `__version__`, merge, `git tag vX.Y.Z && git push origin
 vX.Y.Z`. Run the workflow by hand (`workflow_dispatch`) for a dry run that
 builds and smoke-tests without publishing.
 
+The GitHub release uses `.github/release-notes/vX.Y.Z.md` as its text when that
+file exists, and otherwise lists the pull requests since the last tag.
+
 | Where | Name | Purpose |
 |-------|------|---------|
 | GitHub environment | `pypi` | Trusted-publishing gate. Register the publisher on PyPI: owner `AdrianShah`, repo `Hivelane`, workflow `release.yml`, environment `pypi`. |
@@ -49,3 +52,30 @@ builds and smoke-tests without publishing.
 
 The Scoop bucket follows PyPI on its own (`checkver`/`autoupdate`), and the npm
 launcher always runs the latest release; see [packaging/](../packaging).
+
+### The first release
+
+Nothing is on PyPI until this is done once:
+
+1. Create an account on [pypi.org](https://pypi.org/account/register/) and turn
+   on two-factor authentication, which PyPI requires.
+2. On PyPI, open **Your account > Publishing** and add a pending publisher for
+   GitHub: project `hivelane`, owner `AdrianShah`, repository `Hivelane`,
+   workflow `release.yml`, environment `pypi`. It reserves nothing: the name is
+   yours once the first upload succeeds.
+3. In the repository, run the **Release** workflow by hand on `main` and check
+   that it is green. This publishes nothing.
+4. Push the tag from an up-to-date `main`. PyPI never lets a version be
+   uploaded twice, so a mistake after this needs a new version number.
+
+   ```bash
+   git switch main && git pull
+   git tag v0.1.0 && git push origin v0.1.0
+   ```
+
+GitHub creates the `pypi` environment on the first run. Create it yourself first
+(Settings > Environments) if you want to approve each upload by hand.
+
+Afterwards, take the "Until the first release" note out of
+[install.md](install.md), and replace the `git+https://...` install command in
+the README, [alpha-testing.md](alpha-testing.md) and the CLI's own join prompt.
