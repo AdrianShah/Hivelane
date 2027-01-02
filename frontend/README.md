@@ -40,9 +40,10 @@ rules.
 
 | Path | What |
 |------|------|
-| `src/main.tsx` | Routes |
+| `src/main.tsx` | Routes, and which pages are downloaded only when opened |
 | `src/App.tsx`, `src/v3/` | The room dashboard |
 | `src/dashboard/` | Dashboard state and logic |
+| `src/dashboard/relayConnection.ts` | The live connection to the relay: joining, reconnecting, reading frames |
 | `src/site/` | Site pages, such as the security and legal pages |
 | `src/types.ts` | The dashboard's copy of the wire models; see [Changing the wire protocol](../CONTRIBUTING.md#changing-the-wire-protocol) |
 | `tests/` | Unit and encryption tests |

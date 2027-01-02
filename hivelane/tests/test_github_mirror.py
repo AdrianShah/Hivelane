@@ -52,7 +52,9 @@ def run(coro: Any) -> Any:
 # --- a task's life on GitHub ---------------------------------------------------------
 
 
-def test_a_task_becomes_one_labelled_issue_and_follows_the_task(machines: Any, github: FakeGitHub, room: FakeRoom) -> None:
+def test_a_task_becomes_one_labelled_issue_and_follows_the_task(
+    machines: Any, github: FakeGitHub, room: FakeRoom
+) -> None:
     async def scenario() -> None:
         ada = machines()
         task = room.add(title="Add login", body="With sessions.", areas=["api"], landing="pr")
@@ -108,7 +110,9 @@ def test_nothing_changed_means_no_request_to_github(machines: Any, github: FakeG
     run(scenario())
 
 
-def test_plan_steps_drafts_other_repos_and_old_work_are_not_published(machines: Any, github: FakeGitHub, room: FakeRoom) -> None:
+def test_plan_steps_drafts_other_repos_and_old_work_are_not_published(
+    machines: Any, github: FakeGitHub, room: FakeRoom
+) -> None:
     async def scenario() -> None:
         ada = machines()
         room.add(source="agent_plan", status="claimed")
@@ -143,7 +147,9 @@ def test_work_that_ends_before_its_issue_is_made_still_shows(machines: Any, gith
 # --- never twice --------------------------------------------------------------------------
 
 
-def test_an_issue_whose_answer_never_came_is_found_not_made_again(machines: Any, github: FakeGitHub, room: FakeRoom, clock: Clock) -> None:
+def test_an_issue_whose_answer_never_came_is_found_not_made_again(
+    machines: Any, github: FakeGitHub, room: FakeRoom, clock: Clock
+) -> None:
     async def scenario() -> None:
         ada = machines()
         room.add()
@@ -166,7 +172,9 @@ def test_an_issue_whose_answer_never_came_is_found_not_made_again(machines: Any,
     run(scenario())
 
 
-def test_an_attempt_that_never_arrived_is_made_again_after_looking(machines: Any, github: FakeGitHub, room: FakeRoom, clock: Clock) -> None:
+def test_an_attempt_that_never_arrived_is_made_again_after_looking(
+    machines: Any, github: FakeGitHub, room: FakeRoom, clock: Clock
+) -> None:
     async def scenario() -> None:
         ada = machines()
         room.add()
@@ -181,7 +189,9 @@ def test_an_attempt_that_never_arrived_is_made_again_after_looking(machines: Any
     run(scenario())
 
 
-def test_losing_the_state_file_and_the_link_costs_no_duplicate(machines: Any, github: FakeGitHub, room: FakeRoom) -> None:
+def test_losing_the_state_file_and_the_link_costs_no_duplicate(
+    machines: Any, github: FakeGitHub, room: FakeRoom
+) -> None:
     async def scenario() -> None:
         ada = machines()
         room.link_ok = False
@@ -206,7 +216,13 @@ def test_a_list_too_long_to_read_creates_nothing_and_says_so(
 
     async def scenario() -> None:
         for number in range(1, 5):
-            github.issues[number] = {"number": number, "title": "x", "body": "", "state": "open", "labels": [{"name": "hivelane"}]}
+            github.issues[number] = {
+                "number": number,
+                "title": "x",
+                "body": "",
+                "state": "open",
+                "labels": [{"name": "hivelane"}],
+            }
         github.next = 5
         room.add()
         status = await machines().tick()
@@ -215,7 +231,9 @@ def test_a_list_too_long_to_read_creates_nothing_and_says_so(
     run(scenario())
 
 
-def test_a_refused_link_is_tried_later_not_in_a_loop(machines: Any, github: FakeGitHub, room: FakeRoom, clock: Clock) -> None:
+def test_a_refused_link_is_tried_later_not_in_a_loop(
+    machines: Any, github: FakeGitHub, room: FakeRoom, clock: Clock
+) -> None:
     async def scenario() -> None:
         ada = machines()
         room.link_ok = False
@@ -285,7 +303,10 @@ def test_the_loser_of_a_tie_for_the_label_writes_nothing(machines: Any, github: 
 
         def other_was_first(method: str, path: str) -> None:
             if method == "POST" and path.endswith("/labels"):
-                github.labels[LOCK_LABEL] = {"name": LOCK_LABEL, "description": "Hivelane mirror " + "b" * 16 + " run by bob"}
+                github.labels[LOCK_LABEL] = {
+                    "name": LOCK_LABEL,
+                    "description": "Hivelane mirror " + "b" * 16 + " run by bob",
+                }
 
         github.before = other_was_first
         status = await ada.tick()
@@ -294,7 +315,9 @@ def test_the_loser_of_a_tie_for_the_label_writes_nothing(machines: Any, github: 
     run(scenario())
 
 
-def test_a_take_over_waits_then_adopts_what_the_other_machine_made(machines: Any, github: FakeGitHub, room: FakeRoom, clock: Clock) -> None:
+def test_a_take_over_waits_then_adopts_what_the_other_machine_made(
+    machines: Any, github: FakeGitHub, room: FakeRoom, clock: Clock
+) -> None:
     async def scenario() -> None:
         ada, bob = machines("ada"), machines("bob")
         room.link_ok = False
@@ -387,13 +410,16 @@ def test_an_encrypted_room_is_never_mirrored(machines: Any, github: FakeGitHub, 
     run(scenario())
 
 
-@pytest.mark.parametrize(("change", "said"), [
-    ({"visibility": "public", "private": False}, "is public now"),
-    ({"id": 78}, "is not the repo"),
-    ({"has_issues": False}, "issues are turned off"),
-    ({"archived": True}, "archived"),
-    ({"permissions": {"push": False}}, "write access"),
-])
+@pytest.mark.parametrize(
+    ("change", "said"),
+    [
+        ({"visibility": "public", "private": False}, "is public now"),
+        ({"id": 78}, "is not the repo"),
+        ({"has_issues": False}, "issues are turned off"),
+        ({"archived": True}, "archived"),
+        ({"permissions": {"push": False}}, "write access"),
+    ],
+)
 def test_a_repo_that_is_not_what_was_agreed_gets_nothing(
     machines: Any, github: FakeGitHub, room: FakeRoom, change: Any, said: str
 ) -> None:
@@ -406,7 +432,9 @@ def test_a_repo_that_is_not_what_was_agreed_gets_nothing(
     run(scenario())
 
 
-def test_a_repo_made_public_later_stops_the_mirror(machines: Any, github: FakeGitHub, room: FakeRoom, clock: Clock) -> None:
+def test_a_repo_made_public_later_stops_the_mirror(
+    machines: Any, github: FakeGitHub, room: FakeRoom, clock: Clock
+) -> None:
     async def scenario() -> None:
         ada = machines()
         room.add()
@@ -443,11 +471,19 @@ def test_unreadable_entries_mean_off() -> None:
 
 
 def _imported(room: FakeRoom, github: FakeGitHub) -> dict[str, Any]:
-    github.issues[5] = {"number": 5, "title": "Crash", "body": "it crashes", "state": "open", "labels": [{"name": "bug"}]}
+    github.issues[5] = {
+        "number": 5,
+        "title": "Crash",
+        "body": "it crashes",
+        "state": "open",
+        "labels": [{"name": "bug"}],
+    }
     return room.add(title="#5 Crash", body="https://github.com/acme/app/issues/5\n\nit crashes")
 
 
-def test_an_imported_task_keeps_its_issue_and_gets_one_comment(machines: Any, github: FakeGitHub, room: FakeRoom) -> None:
+def test_an_imported_task_keeps_its_issue_and_gets_one_comment(
+    machines: Any, github: FakeGitHub, room: FakeRoom
+) -> None:
     async def scenario() -> None:
         ada = machines()
         task = _imported(room, github)
@@ -466,7 +502,9 @@ def test_an_imported_task_keeps_its_issue_and_gets_one_comment(machines: Any, gi
     run(scenario())
 
 
-def test_a_comment_whose_answer_never_came_is_found(machines: Any, github: FakeGitHub, room: FakeRoom, clock: Clock) -> None:
+def test_a_comment_whose_answer_never_came_is_found(
+    machines: Any, github: FakeGitHub, room: FakeRoom, clock: Clock
+) -> None:
     async def scenario() -> None:
         ada = machines()
         _imported(room, github)["status"] = "claimed"
@@ -485,7 +523,9 @@ def test_a_comment_whose_answer_never_came_is_found(machines: Any, github: FakeG
     run(scenario())
 
 
-def test_a_number_a_member_linked_by_hand_is_never_overwritten(machines: Any, github: FakeGitHub, room: FakeRoom) -> None:
+def test_a_number_a_member_linked_by_hand_is_never_overwritten(
+    machines: Any, github: FakeGitHub, room: FakeRoom
+) -> None:
     async def scenario() -> None:
         github.issues[3] = {"number": 3, "title": "Mine", "body": "precious", "state": "open", "labels": []}
         room.add(issue=3, status="claimed")
@@ -509,7 +549,9 @@ def test_a_marker_copied_into_a_strangers_issue_is_ignored(machines: Any, github
     run(scenario())
 
 
-def test_a_whole_room_task_linked_in_another_repo_is_left_alone(machines: Any, github: FakeGitHub, room: FakeRoom) -> None:
+def test_a_whole_room_task_linked_in_another_repo_is_left_alone(
+    machines: Any, github: FakeGitHub, room: FakeRoom
+) -> None:
     async def scenario() -> None:
         github.issues[3] = {"number": 3, "title": "Unrelated", "body": "", "state": "open", "labels": []}
         room.add(repo_id="", issue=3, status="claimed")
@@ -522,7 +564,9 @@ def test_a_whole_room_task_linked_in_another_repo_is_left_alone(machines: Any, g
 # --- pace and trouble ---------------------------------------------------------------------------------
 
 
-def test_writes_are_spaced_and_a_rate_limit_is_respected(machines: Any, github: FakeGitHub, room: FakeRoom, clock: Clock) -> None:
+def test_writes_are_spaced_and_a_rate_limit_is_respected(
+    machines: Any, github: FakeGitHub, room: FakeRoom, clock: Clock
+) -> None:
     async def scenario() -> None:
         ada = machines()
         for _ in range(25):
@@ -563,7 +607,9 @@ def test_failures_pause_longer_each_time(machines: Any, github: FakeGitHub, room
     run(scenario())
 
 
-def test_the_hourly_cap_holds(machines: Any, github: FakeGitHub, room: FakeRoom, clock: Clock, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_hourly_cap_holds(
+    machines: Any, github: FakeGitHub, room: FakeRoom, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(github_mirror, "MAX_WRITES_PER_HOUR", 5)
 
     async def scenario() -> None:

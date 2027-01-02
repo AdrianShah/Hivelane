@@ -96,7 +96,14 @@ def register(sub: Any, port_help: str, run: Callable[[argparse.Namespace], int])
     )
     ask.add_argument("file", metavar="FILE", help="the file, absolute or relative to the cwd or repo root")
     ask.add_argument("text", nargs="?", default="", help="what you need, in a sentence or two")
-    ask.add_argument("--symbol", "-s", action="append", default=[], metavar="NAME", help="a function or class it is about (repeatable)")
+    ask.add_argument(
+        "--symbol",
+        "-s",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="a function or class it is about (repeatable)",
+    )
     ask.add_argument("--to", default="", metavar="MEMBER", help="which holder to ask (default: whoever edited it last)")
     ask.add_argument("--json", action="store_true", help="print the thread as JSON")
     ask.add_argument("--port", type=int, default=None, help=port_help)
@@ -216,8 +223,9 @@ def _held(cwd: str, decide: Callable[[dict[str, Any]], dict[str, Any]]) -> list[
     return list(reply.get("held") or []) if reply.get("ok") else []
 
 
-def _cmd_decide(args: argparse.Namespace, cwd: str, *, decide: Callable[[dict[str, Any]], dict[str, Any]],
-                say: Callable[..., None]) -> int:
+def _cmd_decide(
+    args: argparse.Namespace, cwd: str, *, decide: Callable[[dict[str, Any]], dict[str, Any]], say: Callable[..., None]
+) -> int:
     tid = (args.decide_id or "").strip()
     if not tid:
         say(f"hivelane: which message? `hivelane requests {args.decision} ID`", err=True)
@@ -244,8 +252,9 @@ def _cmd_decide(args: argparse.Namespace, cwd: str, *, decide: Callable[[dict[st
     return 0
 
 
-def _cmd_trust(args: argparse.Namespace, cwd: str, *, decide: Callable[[dict[str, Any]], dict[str, Any]],
-               say: Callable[..., None]) -> int:
+def _cmd_trust(
+    args: argparse.Namespace, cwd: str, *, decide: Callable[[dict[str, Any]], dict[str, Any]], say: Callable[..., None]
+) -> int:
     from hivelane import config, trust
 
     try:
@@ -263,7 +272,7 @@ def _cmd_trust(args: argparse.Namespace, cwd: str, *, decide: Callable[[dict[str
         table = trust.load()
         senders: dict[str, bool] = dict(info.get("senders") or {})
         prefix = trust.key(relay, room, "")
-        names = sorted({*senders, *(k[len(prefix):] for k in table if k.startswith(prefix))})
+        names = sorted({*senders, *(k[len(prefix) :] for k in table if k.startswith(prefix))})
         say(f"hivelane: trust in room {config.canonical_room(room)} (default: approve)")
         if not names:
             say("  no teammates seen yet; everyone is at approve")
@@ -273,11 +282,11 @@ def _cmd_trust(args: argparse.Namespace, cwd: str, *, decide: Callable[[dict[str
             applied = trust.effective(level, bool(bound))
             note = ""
             if level != applied:
-                note = (
-                    "  -> applied as approve: "
-                    + ("the relay has not seen this name yet" if bound is None else
-                       "the relay does not bind this name to a person (code-only join, a first join by "
-                       "invite link, or a member token used under a new name)")
+                note = "  -> applied as approve: " + (
+                    "the relay has not seen this name yet"
+                    if bound is None
+                    else "the relay does not bind this name to a person (code-only join, a first join by "
+                    "invite link, or a member token used under a new name)"
                 )
             say(f"  {name:<20} {level}{note}")
         return 0
@@ -292,8 +301,10 @@ def _cmd_trust(args: argparse.Namespace, cwd: str, *, decide: Callable[[dict[str
     trust.set_level(relay, room, name, args.level)
     senders = info.get("senders") or {}
     capped = args.level != "approve" and not senders.get(name)
-    say(f"hivelane: {name} is now at {args.level} in room {config.canonical_room(room)}"
-        + (" (applied as approve until the relay binds this name: see `hivelane trust --list`)" if capped else ""))
+    say(
+        f"hivelane: {name} is now at {args.level} in room {config.canonical_room(room)}"
+        + (" (applied as approve until the relay binds this name: see `hivelane trust --list`)" if capped else "")
+    )
     return 0
 
 
@@ -307,8 +318,10 @@ def cmd_negotiate(
     """Run one negotiation command. call(body) POSTs to the daemon's
     /negotiate, decide(body) to its /approvals (the user's decisions)."""
     if decide is None:
+
         def decide(body: dict[str, Any]) -> dict[str, Any]:
             return {"ok": False, "reason": "unavailable"}
+
     action = args.negotiate_command
     cwd = os.getcwd()
     if action == "trust":

@@ -69,7 +69,9 @@ elif [ -x {python} ]; then
 fi
 """
     if hook == PRE_COMMIT:
-        return header + f"""if command -v hivelane >/dev/null 2>&1; then
+        return (
+            header
+            + f"""if command -v hivelane >/dev/null 2>&1; then
   hivelane githook run || exit $?
 elif [ -x {python} ]; then
   {python} -c "import sys; from hivelane.cli import main; sys.exit(main(['githook', 'run']))" || exit $?
@@ -79,8 +81,11 @@ fi
 fi
 exit 0
 """
+        )
     if hook == POST_COMMIT:
-        return header + f"""# Prompt blame: attach which agent wrote what as a git note. Fails open.
+        return (
+            header
+            + f"""# Prompt blame: attach which agent wrote what as a git note. Fails open.
 if command -v hivelane >/dev/null 2>&1; then
   hivelane githook post-commit >/dev/null 2>&1
 elif [ -x {python} ]; then
@@ -91,12 +96,17 @@ fi
 fi
 exit 0
 """
+        )
     if hook == POST_MERGE:
-        return header + probe + f"""{prev}if [ -f "$prev" ]; then
+        return (
+            header
+            + probe
+            + f"""{prev}if [ -f "$prev" ]; then
   exec "$prev" "$@"
 fi
 exit 0
 """
+        )
     if hook == POST_REWRITE:
         # stdin (the old -> new commit list) is read once and handed to both.
         carry = f"""# Prompt blame: carry notes across amend and rebase. Fails open.
@@ -107,7 +117,11 @@ elif [ -x {python} ]; then
 fi
 """
         body = (carry if blame else "") + (probe if outcomes else "")
-        return header + 'input="$(cat)"\n' + body + f"""{prev}if [ -f "$prev" ]; then
+        return (
+            header
+            + 'input="$(cat)"\n'
+            + body
+            + f"""{prev}if [ -f "$prev" ]; then
   if [ -n "$input" ]; then
     printf '%s\\n' "$input" | "$prev" "$@"
   else
@@ -117,6 +131,7 @@ fi
 fi
 exit 0
 """
+        )
     raise ValueError(f"unknown hook {hook!r}")
 
 
@@ -184,9 +199,7 @@ def install(root: Path, *, blame: bool = True, outcomes: bool = False) -> str:
         hook, prev = d / name, d / prev_name(name)
         if hook.exists() and not is_ours(hook) and prev.exists():
             raise RuntimeError(f"{prev} already exists; refusing to overwrite it")
-    return "\n".join(
-        _install_one(d, name, hook_script(name, blame=blame, outcomes=outcomes)) for name in hooks
-    )
+    return "\n".join(_install_one(d, name, hook_script(name, blame=blame, outcomes=outcomes)) for name in hooks)
 
 
 def _uninstall_one(d: Path, name: str) -> Optional[str]:
@@ -247,8 +260,14 @@ def _same(a: object, b: Path) -> bool:
         return False
 
 
-def run(root: Path, port: int, *, strict: bool = False, say: Callable[[str], None] = print,
-        client: Optional[DaemonClient] = None) -> int:
+def run(
+    root: Path,
+    port: int,
+    *,
+    strict: bool = False,
+    say: Callable[[str], None] = print,
+    client: Optional[DaemonClient] = None,
+) -> int:
     client = client or DaemonClient(port, timeout=2.0)
     if _merge_in_progress(root):
         # Committing a merge (or cherry-pick) resolution: the conflicts are

@@ -99,9 +99,7 @@ def test_per_message_caps_keep_their_defaults() -> None:
 
 
 @pytest.mark.parametrize(("field", "name", "_default"), config.LIMITS)
-def test_every_limit_reads_its_environment_variable(
-    field: str, name: str, _default: int
-) -> None:
+def test_every_limit_reads_its_environment_variable(field: str, name: str, _default: int) -> None:
     assert getattr(config.load_settings({name: "7"}), field) == 7
     assert getattr(config.load_settings({name: "0"}), field) == 0
 
@@ -138,9 +136,7 @@ def test_readyz_reports_the_limits_in_force(relay: RoomManager) -> None:
 # --- members per room ----------------------------------------------------------------
 
 
-def test_a_seventh_member_joins_when_members_are_unlimited(
-    relay: RoomManager, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_seventh_member_joins_when_members_are_unlimited(relay: RoomManager, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(room_manager_module, "MAX_MEMBERS", 0)
     room_id = relay.create_room()
     client = TestClient(main.app)
@@ -248,14 +244,14 @@ def test_a_configured_room_cap_is_enforced(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def test_a_zero_rate_limit_allows_everything() -> None:
-    limiter = limits.FixedWindowLimiter(limit=0, window_seconds=60, max_keys=1)
+    limiter = limits.SlidingWindowLimiter(limit=0, window_seconds=60, max_keys=1)
 
     assert all(limiter.check("1.2.3.4").allowed for _ in range(1000))
     assert limiter.tracked_keys == 0
 
 
 def test_zero_tracked_ips_does_not_evict() -> None:
-    limiter = limits.FixedWindowLimiter(limit=5, window_seconds=60, max_keys=0)
+    limiter = limits.SlidingWindowLimiter(limit=5, window_seconds=60, max_keys=0)
     for index in range(100):
         limiter.check(f"10.0.0.{index}")
 
@@ -276,10 +272,7 @@ def test_zero_payload_caps_keep_everything(monkeypatch: pytest.MonkeyPatch) -> N
     message = ActivityMessage(
         user_id="sam",
         prompt="p" * 10_000,
-        changes=[
-            {"file_path": f"f{index}.py", "diff": "d" * 100_000, "symbols": ["s"] * 100}
-            for index in range(60)
-        ],
+        changes=[{"file_path": f"f{index}.py", "diff": "d" * 100_000, "symbols": ["s"] * 100} for index in range(60)],
     )
 
     sanitize.cap_activity(message)

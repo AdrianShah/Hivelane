@@ -15,7 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 try:
-    from server import main
+    from server import main, room_routes
     from server.main import app
     from server.models import PROTOCOL_VERSION
     from server.room import Room
@@ -23,6 +23,7 @@ try:
     from server.store import MemoryRoomStore
 except ImportError:  # Render rootDir=server
     import main  # type: ignore[no-redef]
+    import room_routes  # type: ignore[no-redef]
     from main import app  # type: ignore[no-redef]
     from models import PROTOCOL_VERSION  # type: ignore[no-redef]
     from room import Room  # type: ignore[no-redef]
@@ -38,7 +39,7 @@ MAX_FRAMES = 40
 def relay(monkeypatch: pytest.MonkeyPatch) -> Iterator[RoomManager]:
     manager = RoomManager(store=MemoryRoomStore())
     monkeypatch.setattr(main, "room_manager", manager)
-    monkeypatch.setattr(main, "INVITE_LINKS", True)
+    monkeypatch.setattr(room_routes, "INVITE_LINKS", True)
     yield manager
 
 

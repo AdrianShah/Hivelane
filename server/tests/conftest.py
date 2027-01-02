@@ -11,11 +11,10 @@ import pytest
 from starlette import testclient
 
 try:
-    from server import limits
-    from server import room as room_module
+    from server import delivery, limits
 except ImportError:  # Render rootDir=server
+    import delivery  # type: ignore[no-redef]
     import limits
-    import room as room_module  # type: ignore[no-redef]
 
 # The feed debounce the suite runs with. The production value (0.5 s) is what
 # most server tests spent their time waiting on; tests that check the debounce
@@ -25,30 +24,24 @@ TEST_BROADCAST_FLUSH_SECONDS = 0.02
 
 
 @pytest.fixture(autouse=True)
-def _fast_feed_debounce(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _fast_feed_debounce(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     if request.node.get_closest_marker("real_feed_debounce") is None:
-        monkeypatch.setattr(
-            room_module, "BROADCAST_FLUSH_SECONDS", TEST_BROADCAST_FLUSH_SECONDS
-        )
+        monkeypatch.setattr(delivery, "BROADCAST_FLUSH_SECONDS", TEST_BROADCAST_FLUSH_SECONDS)
 
 
 @pytest.fixture(autouse=True)
-def _code_only_rooms_unless_marked(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _code_only_rooms_unless_marked(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     """Most of the suite exercises what a room does once people are in, and
     joins with the room code alone. A relay's default (HIVELANE_INVITE_LINKS
     on) holds such joins for an owner's approval, so the suite creates rooms
     without invite links; tests of invite links themselves opt back in with
     @pytest.mark.invite_links (test_invite_links.py)."""
     try:
-        from server import main
+        from server import room_routes
     except ImportError:  # Render rootDir=server
-        import main  # type: ignore[no-redef]
+        import room_routes  # type: ignore[no-redef]
     if request.node.get_closest_marker("invite_links") is None:
-        monkeypatch.setattr(main, "INVITE_LINKS", False)
+        monkeypatch.setattr(room_routes, "INVITE_LINKS", False)
 
 
 @pytest.fixture(autouse=True)

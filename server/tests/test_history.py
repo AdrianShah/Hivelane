@@ -251,9 +251,7 @@ def _next(socket: Any, wanted: str) -> dict:
 def _next_feed_with(socket: Any, wanted: str) -> dict:
     for _ in range(MAX_FRAMES):
         frame = socket.receive_json()
-        if frame.get("type") == "hivelane_feed" and any(
-            event.get("type") == wanted for event in frame["events"]
-        ):
+        if frame.get("type") == "hivelane_feed" and any(event.get("type") == wanted for event in frame["events"]):
             return frame
     raise AssertionError(f"never received a feed with {wanted}")
 
@@ -350,9 +348,7 @@ def test_history_requests_are_rate_limited_per_socket(relay: RoomManager) -> Non
             for _ in range(MAX_FRAMES):
                 frame = viewer.receive_json()
                 assert frame["type"] != "history_chunk"
-                if frame["type"] == "hivelane_feed" and any(
-                    e["type"] == "activity_update" for e in frame["events"]
-                ):
+                if frame["type"] == "hivelane_feed" and any(e["type"] == "activity_update" for e in frame["events"]):
                     break
 
 
@@ -388,9 +384,7 @@ def test_malformed_history_request_is_dropped_without_ending_the_session(
 
 def test_an_e2e_room_keeps_only_hashes_and_ciphertext(relay: RoomManager) -> None:
     client = TestClient(app)
-    room_id = client.post(
-        "/rooms", json={"settings": {"e2e": True, "history_hours": 1}}
-    ).json()["room_id"]
+    room_id = client.post("/rooms", json={"settings": {"e2e": True, "history_hours": 1}}).json()["room_id"]
     with client.websocket_connect(f"/ws/{room_id}") as viewer:
         _spectate(viewer)
         with client.websocket_connect(f"/ws/{room_id}") as sam:

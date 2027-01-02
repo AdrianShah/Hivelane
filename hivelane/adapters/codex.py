@@ -89,9 +89,7 @@ PATCH_FILE_HEADERS: tuple[str, ...] = (
 def hook_settings(command: str = HOOK_COMMAND) -> dict[str, list[dict[str, Any]]]:
     """The hooks block hivelane merges into `.codex/hooks.json`."""
     return {
-        "UserPromptSubmit": [
-            {"hooks": [{"type": "command", "command": command, "timeout": OTHER_TIMEOUT}]}
-        ],
+        "UserPromptSubmit": [{"hooks": [{"type": "command", "command": command, "timeout": OTHER_TIMEOUT}]}],
         "PreToolUse": [
             {
                 "matcher": EDIT_MATCHER,
@@ -186,16 +184,22 @@ def patch_hints(patch: str) -> dict[str, list[dict[str, str]]]:
 def _edit_hints(tool_input: dict[str, Any], cwd: str) -> dict[str, list[dict[str, str]]]:
     """Absolute path -> edit hints for a Codex Edit or apply_patch call."""
     command = tool_input.get("command")
-    patches = [command] if isinstance(command, str) else [c for c in command if isinstance(c, str)] if isinstance(command, list) else []
+    patches = (
+        [command]
+        if isinstance(command, str)
+        else [c for c in command if isinstance(c, str)]
+        if isinstance(command, list)
+        else []
+    )
     hints: dict[str, list[dict[str, str]]] = {}
     for patch in patches:
         for path, found in patch_hints(patch).items():
             hints.setdefault(_absolute(path, cwd), []).extend(found)
     if not hints:
         value = tool_input.get("file_path") or tool_input.get("path")
-        found = base.string_hints(tool_input)
-        if isinstance(value, str) and value and found:
-            hints[_absolute(value, cwd)] = found
+        replaced = base.string_hints(tool_input)
+        if isinstance(value, str) and value and replaced:
+            hints[_absolute(value, cwd)] = replaced
     return hints
 
 
@@ -282,7 +286,13 @@ def normalize_payload(payload: Any) -> list[dict[str, Any]]:
             command = " ".join(c for c in command if isinstance(c, str))
         kind = "pre_shell" if event_name == "PreToolUse" else "post_shell"
         shell = base.shell_event(
-            AGENT, kind, session_id, cwd, command, tool=tool, call_id=payload.get("tool_use_id"),
+            AGENT,
+            kind,
+            session_id,
+            cwd,
+            command,
+            tool=tool,
+            call_id=payload.get("tool_use_id"),
             directory=tool_input.get("workdir"),
         )
         # A read-only command (no shell event) may be a read or a search for
@@ -319,7 +329,12 @@ def render_ack(event: dict[str, Any], ack: Any) -> str:
         if not note:
             return ""
         return hook_json.dumps(
-            {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": f"Hivelane shared notes: {note}"}}
+            {
+                "hookSpecificOutput": {
+                    "hookEventName": "PostToolUse",
+                    "additionalContext": f"Hivelane shared notes: {note}",
+                }
+            }
         )
     context = base.ack_context(ack)
     if kind not in base.DECIDING_KINDS:

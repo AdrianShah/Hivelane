@@ -1,0 +1,37 @@
+/* Pieces several views share: icon buttons, section labels, and the shape of
+   filled buttons and lanes. */
+
+@layer components {
+
+.icon-btn {
+  color: rgb(var(--c-on-dim));
+  border-radius: 0.5rem;
+  transition:
+    color 0.15s ease,
+    background 0.15s ease;
+}
+
+.icon-btn:hover {
+  color: rgb(var(--c-on-surface));
+  background: var(--control-bg);
+}
+
+.deploy-btn {
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.lane-shell {
+  border-radius: 10px;
+}
+
+.section-label {
+  letter-spacing: -0.01em;
+  font-size: 12px;
+  font-weight: 500;
+  text-transform: none;
+  color: rgb(var(--c-on-dim));
+}
+
+} /* @layer components */

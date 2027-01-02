@@ -55,8 +55,9 @@ def git_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, str]:
 
 
 def git(root: Path, *args: str, stdin: str | None = None) -> str:
-    done = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True,
-                          encoding="utf-8", input=stdin, check=False)
+    done = subprocess.run(
+        ["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8", input=stdin, check=False
+    )
     assert done.returncode == 0, f"git {' '.join(args)}: {done.stderr}{done.stdout}"
     return done.stdout
 
@@ -74,8 +75,13 @@ def make_repo(path: Path, hooks: bool = True) -> Path:
 
 
 def ev(kind: str, root: Path, **fields: Any) -> NormalizedEvent:
-    return NormalizedEvent(kind=kind, agent="claude-code", session_id=fields.pop("session_id", "s1"),  # type: ignore[arg-type]
-                           cwd=str(root), **fields)
+    return NormalizedEvent(
+        kind=kind,
+        agent="claude-code",
+        session_id=fields.pop("session_id", "s1"),  # type: ignore[arg-type]
+        cwd=str(root),
+        **fields,
+    )
 
 
 class Agent:
@@ -85,8 +91,14 @@ class Agent:
 
     def __init__(self, root: Path) -> None:
         self.root = root
-        self.daemon = Daemon("ROOM", "ada", server=f"ws://127.0.0.1:{dead_port()}/ws", root=str(root),
-                             edit_check_timeout=0.05, batch_seconds=0.01)
+        self.daemon = Daemon(
+            "ROOM",
+            "ada",
+            server=f"ws://127.0.0.1:{dead_port()}/ws",
+            root=str(root),
+            edit_check_timeout=0.05,
+            batch_seconds=0.01,
+        )
 
     def run(self, *events: NormalizedEvent) -> None:
         async def go() -> None:
@@ -115,8 +127,14 @@ def commit(root: Path, message: str, *paths: str) -> str:
 
 
 def note(root: Path, rev: str = "HEAD") -> list[dict[str, Any]]:
-    done = subprocess.run(["git", "notes", f"--ref={provenance.NOTES_REF}", "show", rev], cwd=root,
-                          capture_output=True, text=True, encoding="utf-8", check=False)
+    done = subprocess.run(
+        ["git", "notes", f"--ref={provenance.NOTES_REF}", "show", rev],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
     return provenance.parse_note(done.stdout) if done.returncode == 0 else []
 
 
@@ -132,8 +150,9 @@ CODE_V2 = "def fetch(url, retries=3):\n    return http_get(url)\n"
 # --- the whole loop --------------------------------------------------------------
 
 
-def test_commit_gets_a_note_and_blame_reads_it_back(git_env: dict[str, str], tmp_path: Path,
-                                                     capsys: pytest.CaptureFixture[str]) -> None:
+def test_commit_gets_a_note_and_blame_reads_it_back(
+    git_env: dict[str, str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     root = make_repo(tmp_path / "repo")
     agent = Agent(root)
     agent.prompt(f"make fetch retry with backoff, token {SECRET}")
@@ -398,8 +417,9 @@ def test_hooks_chain_to_existing_ones(git_env: dict[str, str], tmp_path: Path) -
     assert "post-commit" in (hooks / "post-commit").read_text()
 
 
-def test_a_broken_hivelane_never_breaks_a_commit(git_env: dict[str, str], tmp_path: Path,
-                                                 monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_broken_hivelane_never_breaks_a_commit(
+    git_env: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     root = make_repo(tmp_path / "repo")
     bad = tmp_path / "badbin"
     bad.mkdir()
@@ -422,7 +442,7 @@ def test_garbage_in_the_journal_is_skipped(git_env: dict[str, str], tmp_path: Pa
     agent.write("app.py", CODE_V1)
     git_dir = Path(git(root, "rev-parse", "--absolute-git-dir").strip())
     with open(provenance.journal_path(git_dir), "a") as handle:
-        handle.write("{not json\n[1,2]\n{\"id\": 5}\n")
+        handle.write('{not json\n[1,2]\n{"id": 5}\n')
     commit(root, "fetch")
     assert len(note(root)) == 1
 
@@ -464,11 +484,23 @@ def test_subagents_get_their_delegated_task_as_prompt(git_env: dict[str, str], t
 def test_partial_plan_updates_track_the_active_step() -> None:
     recorder = provenance.Recorder()
     base = {"agent": "claude-code", "session_id": "s", "cwd": "/"}
-    recorder.observe(NormalizedEvent(kind="plan", plan_partial=True, steps=[{"id": "1", "content": "Write parser", "status": "pending"}], **base))
-    recorder.observe(NormalizedEvent(kind="plan", plan_partial=True, steps=[{"id": "1", "content": "", "status": "in_progress"}], **base))
+    recorder.observe(
+        NormalizedEvent(
+            kind="plan", plan_partial=True, steps=[{"id": "1", "content": "Write parser", "status": "pending"}], **base
+        )
+    )
+    recorder.observe(
+        NormalizedEvent(
+            kind="plan", plan_partial=True, steps=[{"id": "1", "content": "", "status": "in_progress"}], **base
+        )
+    )
     ctx = recorder._merged(NormalizedEvent(kind="post_edit", **base))
     assert ctx.task == "Write parser"
-    recorder.observe(NormalizedEvent(kind="plan", plan_partial=True, steps=[{"id": "1", "content": "", "status": "completed"}], **base))
+    recorder.observe(
+        NormalizedEvent(
+            kind="plan", plan_partial=True, steps=[{"id": "1", "content": "", "status": "completed"}], **base
+        )
+    )
     assert recorder._merged(NormalizedEvent(kind="post_edit", **base)).task == ""
 
 

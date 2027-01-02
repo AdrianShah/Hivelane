@@ -115,9 +115,7 @@ def test_edit_check_histogram_has_the_documented_buckets() -> None:
     samples = _scrape(TestClient(app))
 
     bounds = [
-        key.split('le="')[1].rstrip('"}')
-        for key in samples
-        if key.startswith("hivelane_edit_check_seconds_bucket")
+        key.split('le="')[1].rstrip('"}') for key in samples if key.startswith("hivelane_edit_check_seconds_bucket")
     ]
     assert bounds == ["0.001", "0.005", "0.01", "0.025", "0.05", "0.1", "0.25", "+Inf"]
 

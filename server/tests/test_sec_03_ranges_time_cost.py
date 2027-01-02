@@ -11,7 +11,7 @@ from typing import Any, Optional
 import pytest
 from fastapi.testclient import TestClient
 
-from server import main, room as room_module
+from server import decision, main
 from server.limits import TokenBucket
 from server.main import app
 from server.models import PROTOCOL_VERSION
@@ -71,14 +71,14 @@ def test_ranges_time_merges_the_requester_ranges_a_bounded_number_of_times(
     touch = _touch(seen)
 
     calls = 0
-    real = room_module._merged_ranges
+    real = decision._merged_ranges
 
     def counting(xs: list[tuple[int, int]]) -> list[tuple[int, int]]:
         nonlocal calls
         calls += 1
         return real(xs)
 
-    monkeypatch.setattr(room_module, "_merged_ranges", counting)
+    monkeypatch.setattr(decision, "_merged_ranges", counting)
     assert touch.ranges_time(ranges, 10) == 900.0 + 255
     assert calls <= 4
 

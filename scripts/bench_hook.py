@@ -264,7 +264,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     return 0
 
 
-def time_relay_round_trip(command: list[str], stdin: bytes, env: dict[str, str], work: Path, runs: int, warmup: int) -> list[float]:
+def time_relay_round_trip(
+    command: list[str], stdin: bytes, env: dict[str, str], work: Path, runs: int, warmup: int
+) -> list[float]:
     import asyncio
     import contextlib
     import io
@@ -275,8 +277,22 @@ def time_relay_round_trip(command: list[str], stdin: bytes, env: dict[str, str],
     relay_port = unused_port()
     relay_env = dict(env, HIVELANE_ENV="development", ROOM_CREATE_LIMIT="0", WS_ATTEMPT_LIMIT="0")
     relay = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "server.main:app", "--host", "127.0.0.1", "--port", str(relay_port), "--log-level", "warning"],
-        cwd=Path(__file__).resolve().parents[1], env=relay_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "server.main:app",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(relay_port),
+            "--log-level",
+            "warning",
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        env=relay_env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
     )
     try:
         deadline = time.monotonic() + 20
@@ -294,7 +310,11 @@ def time_relay_round_trip(command: list[str], stdin: bytes, env: dict[str, str],
         port = unused_port()
         # The room's owner token: a join without it waits for an owner's approval.
         daemon = Daemon(
-            room, "bench", server=f"ws://127.0.0.1:{relay_port}/ws", port=port, root=str(work),
+            room,
+            "bench",
+            server=f"ws://127.0.0.1:{relay_port}/ws",
+            port=port,
+            root=str(work),
             owner_token=created.get("owner_token"),
         )
         daemon.ensure_token()

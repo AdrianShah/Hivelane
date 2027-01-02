@@ -1,0 +1,42 @@
+/* Who is in a lane: the dot on the avatar and the agent's badge (PersonBits.tsx). */
+
+@layer components {
+
+.lane-avatar__dot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 999px;
+  border: 2px solid rgb(var(--c-surface-card));
+}
+
+.agent-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.1rem 0.45rem 0.1rem 0.2rem;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: rgb(var(--c-lavender));
+  background: rgb(var(--c-lavender) / 0.1);
+  border: 1px solid rgb(var(--c-lavender) / 0.25);
+  white-space: nowrap;
+}
+
+.agent-badge__mark {
+  display: inline-grid;
+  place-items: center;
+  width: 1.05rem;
+  height: 1.05rem;
+  border-radius: 999px;
+  font-family: 'Geist Mono', ui-monospace, monospace;
+  font-size: 8.5px;
+  font-weight: 800;
+  color: rgb(var(--c-on-accent));
+  background: rgb(var(--c-lavender) / 0.85);
+}
+
+} /* @layer components */

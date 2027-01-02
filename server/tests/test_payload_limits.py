@@ -15,7 +15,8 @@ from starlette.websockets import WebSocketDisconnect
 try:
     from server import config, main, metrics
     from server.limits import TokenBucket
-    from server.main import WS_CLOSE_FRAME_TOO_LARGE, app
+    from server.main import app
+    from server.ws_frames import WS_CLOSE_FRAME_TOO_LARGE
     from server.models import E2E_MAX_CHARS, PROTOCOL_VERSION
     from server.room import Room
     from server.room_manager import RoomManager
@@ -34,7 +35,8 @@ except ImportError:  # Render rootDir=server
     import main  # type: ignore[no-redef]
     import metrics  # type: ignore[no-redef]
     from limits import TokenBucket  # type: ignore[no-redef]
-    from main import WS_CLOSE_FRAME_TOO_LARGE, app  # type: ignore[no-redef]
+    from main import app  # type: ignore[no-redef]
+    from ws_frames import WS_CLOSE_FRAME_TOO_LARGE  # type: ignore[no-redef]
     from models import E2E_MAX_CHARS, PROTOCOL_VERSION  # type: ignore[no-redef]
     from room import Room  # type: ignore[no-redef]
     from room_manager import RoomManager  # type: ignore[no-redef]

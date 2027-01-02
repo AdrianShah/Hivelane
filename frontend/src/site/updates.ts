@@ -17,6 +17,25 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    slug: 'faster-site-steadier-plans',
+    date: '2027-01-01',
+    kind: 'changelog',
+    title: 'A faster site and steadier plans',
+    summary: 'The website loads faster, an agent keeps its tasks when Hivelane restarts, and a few small things are fixed.',
+    items: [
+      'A first visit to the website downloads over a third less, because the dashboard is only fetched when you open a room.',
+      "When Hivelane restarts on your machine, an agent's plan finds its tasks again instead of adding each one a second time.",
+      'A conflict alert names the time window your room is set to. It always said one minute before.',
+      'hivelane order goes to the front of the line, so it no longer runs out of time after a reconnect.',
+      'In the access settings, members who are online have a green dot, and the small charts no longer cover the text beside them.',
+      'The Conflicts page shows every held edit on a file. It showed only the one held longest.',
+      'After a lost connection, the dashboard no longer lists the same requests between agents a second time.',
+      'A plan that an agent makes while it is offline becomes tasks as soon as the connection is back.',
+      'If you run your own relay: rate limits now refill bit by bit instead of all at once, and the dashboard no longer allows scripts from the Tailwind CDN or inline styles.',
+    ],
+    prs: [194, 196, 198, 205, 206, 207, 208, 213, 214, 215],
+  },
+  {
     slug: 'while-you-were-away',
     date: '2026-12-28',
     kind: 'changelog',

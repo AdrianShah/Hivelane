@@ -1,11 +1,12 @@
 """Regression tests for the relay infrastructure/security review (04): rate-limit
 keys, config refusals, CSP hashes, the 500 path, store reads that fail closed,
-history replay bounds, gauge caching, Gemini hardening and log redaction."""
+history replay bounds, gauge caching and log redaction."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import threading
 from pathlib import Path
 from typing import Any
@@ -48,10 +49,8 @@ def test_ipv6_clients_share_a_budget_per_64() -> None:
 
 
 def test_one_64_cannot_rotate_past_the_limit() -> None:
-    limiter = limits.FixedWindowLimiter(limit=3, window_seconds=60, max_keys=100)
-    results = [
-        limiter.check(limits.ip_rate_key(f"2001:db8::{n:x}"), now=0.0).allowed for n in range(10)
-    ]
+    limiter = limits.SlidingWindowLimiter(limit=3, window_seconds=60, max_keys=100)
+    results = [limiter.check(limits.ip_rate_key(f"2001:db8::{n:x}"), now=0.0).allowed for n in range(10)]
     assert results.count(True) == 3
 
 
@@ -68,9 +67,9 @@ def test_redis_limiter_checks_run_off_the_event_loop() -> None:
     seen: list[threading.Thread] = []
 
     class Client(FakeRedis):
-        def pipeline(self, transaction: bool = True):  # type: ignore[override]
+        def eval(self, *args: Any) -> Any:
             seen.append(threading.current_thread())
-            return super().pipeline(transaction)
+            return self._eval(*args)
 
     store = limits.RedisCounterStore(Client())
     limiter = limits.build_limiter("t", limit=5, window_seconds=60, max_keys=10, store=store)
@@ -88,18 +87,14 @@ def test_private_webhooks_need_an_opt_in_and_never_in_production() -> None:
         config.load_settings({**PRODUCTION, "HIVELANE_WEBHOOKS_ALLOW_PRIVATE": "1"})
 
 
-@pytest.mark.parametrize(
-    "name", ["HIVELANE_MAX_FRAME_BYTES", "HIVELANE_MAX_DIFF_BYTES", "HIVELANE_MAX_TEXT_BYTES"]
-)
+@pytest.mark.parametrize("name", ["HIVELANE_MAX_FRAME_BYTES", "HIVELANE_MAX_DIFF_BYTES", "HIVELANE_MAX_TEXT_BYTES"])
 def test_production_refuses_unlimited_payload_caps(name: str) -> None:
     assert config.load_settings({name: "0"}) is not None  # fine for a dev relay
     with pytest.raises(config.ConfigError, match=name):
         config.load_settings({**PRODUCTION, name: "0"})
 
 
-@pytest.mark.parametrize(
-    "regex", [r"https://.*example\.com", r"https://[a-z]*example\.com", r"https://app-.*"]
-)
+@pytest.mark.parametrize("regex", [r"https://.*example\.com", r"https://[a-z]*example\.com", r"https://app-.*"])
 def test_production_refuses_unanchored_origin_wildcards(regex: str) -> None:
     with pytest.raises(config.ConfigError, match="look-alike"):
         config.load_settings({**PRODUCTION, "CORS_ORIGIN_REGEX": regex})
@@ -130,13 +125,30 @@ def test_dashboard_csp_allows_inline_scripts_by_hash_only(tmp_path: Path) -> Non
     csp = response.headers["content-security-policy"]
     script_src = next(p for p in csp.split("; ") if p.startswith("script-src"))
     assert "'unsafe-inline'" not in script_src
-    assert headers.csp_hash(body.replace("\r\n", "\n")) in script_src
+    # The page's own files and that one script, no other host.
+    assert script_src == "script-src 'self' " + headers.csp_hash(body.replace("\r\n", "\n"))
+    style_src = next(p for p in csp.split("; ") if p.startswith("style-src"))
+    assert "'unsafe-inline'" not in style_src
     assert "connect-src 'self' ws: wss: https:" in csp
 
 
 def test_the_real_dashboard_index_has_hashable_inline_scripts() -> None:
     html = (REPO_ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
-    assert dashboard.inline_script_hashes(html)  # theme + Tailwind config
+    assert len(dashboard.inline_script_hashes(html)) == 1  # the theme before first paint
+
+
+def test_the_dashboard_has_no_markup_that_the_style_policy_would_block() -> None:
+    """style-src has no 'unsafe-inline', so a <style> element or a style="..."
+    attribute in markup would silently do nothing on a relay-served dashboard.
+    React's style={...} props are fine: they are set through the DOM."""
+    blocked = re.compile(r"""<style\b|\sstyle=["'`]|createElement\(["'`]style|setAttribute\(["'`]style""")
+    frontend = REPO_ROOT / "frontend"
+    sources = [p for p in (frontend / "src").rglob("*") if p.suffix in (".ts", ".tsx")]
+    assert sources
+    for path in [frontend / "index.html", *sources]:
+        # The favicon is an image, with styles of its own: no page policy applies.
+        text = path.read_text(encoding="utf-8").split("export function faviconSvg", 1)[0]
+        assert not blocked.search(text), path
 
 
 def test_a_500_still_carries_the_security_headers() -> None:
@@ -230,6 +242,7 @@ def test_history_chunks_are_bounded_by_bytes_too() -> None:
 def test_room_replay_budget_caps_bytes_per_minute() -> None:
     now = [0.0]
     budget = history.RoomReplayBudget(bytes_per_minute=1000, clock=lambda: now[0])
+
     class Room:
         pass
 
@@ -270,7 +283,13 @@ def test_logged_room_codes_and_paths_are_masked_and_capped() -> None:
 def test_client_values_cannot_forge_log_lines() -> None:
     formatter = logging_config.RedactingFormatter(logging.Formatter("%(levelname)s %(message)s"))
     record = logging.LogRecord(
-        "relay", logging.INFO, "", 0, "%s left", ("maya\nERROR forged line\r",), None,
+        "relay",
+        logging.INFO,
+        "",
+        0,
+        "%s left",
+        ("maya\nERROR forged line\r",),
+        None,
     )
     line = formatter.format(record)
     assert "\n" not in line and "\r" not in line
@@ -284,8 +303,13 @@ def test_inline_script_hashes_accept_end_tags_with_junk() -> None:
 
 def test_access_log_paths_are_masked() -> None:
     record = logging.LogRecord(
-        "uvicorn.access", logging.INFO, "", 0, '%s - "%s %s HTTP/%s" %d',
-        ("1.2.3.4:5", "GET", "/rooms/ABCDEFGH/webhooks", "1.1", 200), None,
+        "uvicorn.access",
+        logging.INFO,
+        "",
+        0,
+        '%s - "%s %s HTTP/%s" %d',
+        ("1.2.3.4:5", "GET", "/rooms/ABCDEFGH/webhooks", "1.1", 200),
+        None,
     )
     logging_config.RedactingFilter().filter(record)
     assert "ABCDEFGH" not in record.getMessage() and "/webhooks" in record.getMessage()

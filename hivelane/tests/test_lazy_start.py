@@ -220,9 +220,7 @@ def test_hook_really_starts_the_daemon_and_only_then_imports_subprocess(
     loaded_line = next(line for line in stderr.splitlines() if line.startswith("LOADED="))
     loaded = {name.split(".")[0] for name in ast.literal_eval(loaded_line.removeprefix("LOADED="))}
     assert "subprocess" in loaded, "the spawn branch did not run"
-    closure = subprocess.run(
-        [sys.executable, "-c", SUBPROCESS_CLOSURE], capture_output=True, check=True, timeout=30
-    )
+    closure = subprocess.run([sys.executable, "-c", SUBPROCESS_CLOSURE], capture_output=True, check=True, timeout=30)
     allowed = {name.split(".")[0] for name in ast.literal_eval(closure.stdout.decode())}
     extra = loaded - allowed
     assert not extra & HEAVY, f"hook imported {sorted(extra & HEAVY)}"

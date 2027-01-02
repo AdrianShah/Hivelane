@@ -383,6 +383,12 @@ def light_taskbar() -> bool:
 
 # --- Win32 ---------------------------------------------------------------------------
 
+# Loaded on Windows only, declared everywhere: other platforms import this
+# module for its drawing and its text, and mypy checks the calls below on all.
+user32: ctypes.CDLL
+gdi32: ctypes.CDLL
+shell32: ctypes.CDLL
+kernel32: ctypes.CDLL
 if sys.platform == "win32":  # pragma: no branch - this file only runs on Windows
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
@@ -596,7 +602,9 @@ def _find_chrome() -> Optional[str]:
     candidates = [
         shutil.which("chrome"),
         os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), r"Google\Chrome\Application\chrome.exe"),
-        os.path.join(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), r"Google\Chrome\Application\chrome.exe"),
+        os.path.join(
+            os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), r"Google\Chrome\Application\chrome.exe"
+        ),
         os.path.join(os.environ.get("LOCALAPPDATA", ""), r"Google\Chrome\Application\chrome.exe"),
     ]
     for p in candidates:
@@ -621,12 +629,13 @@ def _open_url(url: str) -> None:
         kernel32.CloseHandle(pi.hProcess)
         kernel32.CloseHandle(pi.hThread)
         return
-    try:
-        os.startfile(url)
-        return
-    except (OSError, AttributeError):
-        # Best-effort launch: fall back to ShellExecute if os.startfile fails.
-        pass
+    if sys.platform == "win32":  # always true here; os.startfile exists nowhere else
+        try:
+            os.startfile(url)
+            return
+        except (OSError, AttributeError):
+            # Best-effort launch: fall back to ShellExecute if os.startfile fails.
+            pass
     shell32.ShellExecuteW(None, "open", url, None, None, 1)
 
 
@@ -651,10 +660,11 @@ class Bee:
         self.covers: dict[tuple[str, float], list[tuple[int, ...]]] = {}
         self.icons: dict[tuple[str, float], int] = {}
         self.palette = LIGHT if light_taskbar() else DARK
-        try:
-            ctypes.windll.shcore.SetProcessDpiAwareness(2)
-        except (AttributeError, OSError):
-            user32.SetProcessDPIAware()
+        if sys.platform == "win32":  # always true here; ctypes.windll exists nowhere else
+            try:
+                ctypes.windll.shcore.SetProcessDpiAwareness(2)
+            except (AttributeError, OSError):
+                user32.SetProcessDPIAware()
         self.size = user32.GetSystemMetrics(49) or 16  # SM_CXSMICON, at this display's scale
         # Set before the window exists: it gets messages while being created.
         self.taskbar_created = user32.RegisterWindowMessageW("TaskbarCreated")

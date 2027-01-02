@@ -147,8 +147,8 @@ def undelivered_context(thread: dict[str, Any]) -> str:
 
 class NegotiationInbox:
     def __init__(self, conn: Any) -> None:
-        # conn: the hivelane.daemon.RoomConnection this inbox belongs to (not
-        # imported: the daemon imports this module).
+        # conn: the hivelane.room_connection.RoomConnection this inbox belongs to (not
+        # imported: that module imports this one).
         self.conn = conn
         self.threads: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self._waiters: dict[str, asyncio.Future[NegotiateReply]] = {}
@@ -419,9 +419,16 @@ class NegotiationInbox:
         shown = []
         for tid, held in reversed(self.held.items()):
             thread = self.threads.get(tid) or {}
-            shown.append({**held, "file_path": thread.get("file_path"), "symbols": thread.get("symbols") or [],
-                          "text": thread.get("text") if held["kind"] == "ask" else thread.get("reply"),
-                          "state": thread.get("state"), "expires_at": thread.get("expires_at")})
+            shown.append(
+                {
+                    **held,
+                    "file_path": thread.get("file_path"),
+                    "symbols": thread.get("symbols") or [],
+                    "text": thread.get("text") if held["kind"] == "ask" else thread.get("reply"),
+                    "state": thread.get("state"),
+                    "expires_at": thread.get("expires_at"),
+                }
+            )
         return shown
 
     def approve(self, tid: str, now: Optional[float] = None) -> Optional[dict[str, Any]]:
@@ -499,8 +506,10 @@ class NegotiationInbox:
             if session not in (ANY, session_id) and now - made_at < RETARGET_SECONDS:
                 continue
             thread = self.threads.get(tid)
-            if thread is not None and thread.get("incoming") and (
-                thread.get("state") != "open" or now >= float(thread.get("expires_at") or 0)
+            if (
+                thread is not None
+                and thread.get("incoming")
+                and (thread.get("state") != "open" or now >= float(thread.get("expires_at") or 0))
             ):
                 del self._context[tid]
                 continue

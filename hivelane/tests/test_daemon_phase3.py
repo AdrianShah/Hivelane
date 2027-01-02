@@ -13,9 +13,10 @@ from typing import Any, Optional
 import pytest
 from websockets.asyncio.server import ServerConnection
 
-from hivelane import daemon as daemon_module
+from hivelane import room_connection
 from hivelane import gitinfo
-from hivelane.daemon import Daemon, unified_diff
+from hivelane.daemon import Daemon
+from hivelane.edit_content import unified_diff
 from hivelane.tests.test_daemon_multi_repo import StubRelay, event, isolated, wait_for  # noqa: F401
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -39,14 +40,28 @@ class PlanRelay(StubRelay):
             data = json.loads(raw)
             if data.get("type") == "join":
                 self.joins[room].append(data)
-                await ws.send(json.dumps({"type": "user_joined", "user_id": str(data.get("name") or "").lower(), "agent": data.get("agent") or "unknown"}))
+                await ws.send(
+                    json.dumps(
+                        {
+                            "type": "user_joined",
+                            "user_id": str(data.get("name") or "").lower(),
+                            "agent": data.get("agent") or "unknown",
+                        }
+                    )
+                )
                 continue
             self.frames[room].append(data)
             if data.get("type") == "edit_check":
-                await ws.send(json.dumps({
-                    "type": "edit_check_response", "request_id": data["request_id"],
-                    "decision": "allow", "file_path": data["file_path"],
-                }))
+                await ws.send(
+                    json.dumps(
+                        {
+                            "type": "edit_check_response",
+                            "request_id": data["request_id"],
+                            "decision": "allow",
+                            "file_path": data["file_path"],
+                        }
+                    )
+                )
             elif data.get("type") == "plan":
                 if self.plan_gate is not None:
                     await self.plan_gate.wait()
@@ -76,7 +91,9 @@ async def started(repo: Path, relay: StubRelay, **kwargs: Any) -> Daemon:
     return daemon
 
 
-SOURCE = "import os\n\n\nclass Room:\n    def check_edit(self, path):\n        return path\n\n\ndef other():\n    return 1\n"
+SOURCE = (
+    "import os\n\n\nclass Room:\n    def check_edit(self, path):\n        return path\n\n\ndef other():\n    return 1\n"
+)
 
 
 def test_edit_check_and_activity_carry_symbols_ranges_and_branch(tmp_path: Path) -> None:
@@ -86,10 +103,15 @@ def test_edit_check_and_activity_carry_symbols_ranges_and_branch(tmp_path: Path)
     async def scenario() -> None:
         async with PlanRelay() as relay:
             daemon = await started(repo, relay)
-            await daemon.handle_event(event(
-                "pre_edit", repo, target, old_content=SOURCE,
-                edit_hints=[{"old": "        return path", "new": "        return path.strip()"}],
-            ))
+            await daemon.handle_event(
+                event(
+                    "pre_edit",
+                    repo,
+                    target,
+                    old_content=SOURCE,
+                    edit_hints=[{"old": "        return path", "new": "        return path.strip()"}],
+                )
+            )
             (check,) = relay.of_type("ROOM", "edit_check")
             assert check["symbols"] == ["Room.check_edit"]
             assert check["line_ranges"] == [[6, 6]]
@@ -116,20 +138,34 @@ def test_edit_check_and_activity_carry_symbols_ranges_and_branch(tmp_path: Path)
 def test_plan_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repo = make_git_repo(tmp_path / "repo")
     monkeypatch.setattr(
-        daemon_module, "tracked_files", lambda root, now=None: ["server/room.py", "hivelane/daemon.py", "README.md"]
+        room_connection, "tracked_files", lambda root, now=None: ["server/room.py", "hivelane/daemon.py", "README.md"]
     )
 
     async def scenario() -> None:
         async with PlanRelay() as relay:
-            relay.plan_reply = {"type": "plan_conflicts", "conflicts": [
-                {"file_path": "server/room.py", "user_id": "sam", "agent": "cursor", "kind": "edited",
-                 "summary": "split rooms", "seconds_ago": 90},
-            ]}
+            relay.plan_reply = {
+                "type": "plan_conflicts",
+                "conflicts": [
+                    {
+                        "file_path": "server/room.py",
+                        "user_id": "sam",
+                        "agent": "cursor",
+                        "kind": "edited",
+                        "summary": "split rooms",
+                        "seconds_ago": 90,
+                    },
+                ],
+            }
             daemon = await started(repo, relay)
-            ack = await daemon.handle_event(event(
-                "plan", repo, summary="refactor room.py and hivelane/daemon.py",
-                files=["room.py", "./hivelane/daemon.py", "missing.py"], symbols=["Room.check_edit"],
-            ))
+            ack = await daemon.handle_event(
+                event(
+                    "plan",
+                    repo,
+                    summary="refactor room.py and hivelane/daemon.py",
+                    files=["room.py", "./hivelane/daemon.py", "missing.py"],
+                    symbols=["Room.check_edit"],
+                )
+            )
             (plan,) = relay.of_type("ROOM", "plan")
             assert plan["user_id"] == "ada"
             assert plan["files"] == ["server/room.py", "hivelane/daemon.py"]
@@ -153,14 +189,17 @@ def test_plan_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
 
 def test_late_plan_conflicts_ride_on_the_next_ack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repo = make_git_repo(tmp_path / "repo")
-    monkeypatch.setattr(daemon_module, "tracked_files", lambda root, now=None: ["server/room.py"])
+    monkeypatch.setattr(room_connection, "tracked_files", lambda root, now=None: ["server/room.py"])
 
     async def scenario() -> None:
         async with PlanRelay() as relay:
             relay.plan_gate = asyncio.Event()
-            relay.plan_reply = {"type": "plan_conflicts", "conflicts": [
-                {"file_path": "server/room.py", "user_id": "kai", "kind": "planned", "seconds_ago": 5},
-            ]}
+            relay.plan_reply = {
+                "type": "plan_conflicts",
+                "conflicts": [
+                    {"file_path": "server/room.py", "user_id": "kai", "kind": "planned", "seconds_ago": 5},
+                ],
+            }
             daemon = await started(repo, relay, edit_check_timeout=0.1)
             ack = await daemon.handle_event(event("plan", repo, summary="x", files=["server/room.py"]))
             assert ack.decision == "allow"  # the reply missed it
@@ -187,10 +226,19 @@ def test_peer_signature_change_warns_callers(tmp_path: Path) -> None:
     async def scenario() -> None:
         async with PlanRelay() as relay:
             daemon = await started(repo, relay)
-            await relay.push({"type": "hivelane_feed", "events": [{
-                "type": "activity_update", "user_id": "sam", "timestamp": time.time() - 180,
-                "changes": [{"file_path": "pkg/util.py", "diff": unified_diff("pkg/util.py", old, new)}],
-            }]})
+            await relay.push(
+                {
+                    "type": "hivelane_feed",
+                    "events": [
+                        {
+                            "type": "activity_update",
+                            "user_id": "sam",
+                            "timestamp": time.time() - 180,
+                            "changes": [{"file_path": "pkg/util.py", "diff": unified_diff("pkg/util.py", old, new)}],
+                        }
+                    ],
+                }
+            )
             conn = daemon._connections()[0]
             await wait_for(lambda: conn.deps._changes, "peer change recorded")
             ack = await daemon.handle_event(event("pre_edit", repo, repo / "src" / "main.py", old_content=caller))
@@ -198,8 +246,12 @@ def test_peer_signature_change_warns_callers(tmp_path: Path) -> None:
             assert "caller of `foo`" in ack.reason and "sam changed 3 min ago" in ack.reason
 
             # Our own edit is remembered too.
-            await daemon.handle_event(event("pre_edit", repo, repo / "pkg" / "b.py", old_content="def bar(x):\n    pass\n"))
-            await daemon.handle_event(event("post_edit", repo, repo / "pkg" / "b.py", new_content="def bar(x, y):\n    pass\n"))
+            await daemon.handle_event(
+                event("pre_edit", repo, repo / "pkg" / "b.py", old_content="def bar(x):\n    pass\n")
+            )
+            await daemon.handle_event(
+                event("post_edit", repo, repo / "pkg" / "b.py", new_content="def bar(x, y):\n    pass\n")
+            )
             ack = await daemon.handle_event(
                 event("pre_edit", repo, repo / "src" / "c.py", old_content="from pkg import b\n\nb.bar(1)\n")
             )

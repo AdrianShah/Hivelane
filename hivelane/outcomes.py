@@ -152,9 +152,7 @@ class DecisionRecord:
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> "DecisionRecord":
         peers = [Peer(**_known(Peer, p)) for p in data.get("peers") or [] if isinstance(p, dict)]
-        evidence = [
-            Evidence(**_known(Evidence, e)) for e in data.get("evidence") or [] if isinstance(e, dict)
-        ]
+        evidence = [Evidence(**_known(Evidence, e)) for e in data.get("evidence") or [] if isinstance(e, dict)]
         fields = _known(cls, data)
         fields["peers"] = peers
         fields["evidence"] = evidence
@@ -204,9 +202,7 @@ def add_evidence(record: DecisionRecord, evidence: Evidence) -> bool:
             return False
     if evidence.kind == "feedback":
         # One vote per record and source: a later vote replaces it.
-        record.evidence = [
-            e for e in record.evidence if not (e.kind == "feedback" and e.source == evidence.source)
-        ]
+        record.evidence = [e for e in record.evidence if not (e.kind == "feedback" and e.source == evidence.source)]
     record.evidence.append(evidence)
     if len(record.evidence) > MAX_EVIDENCE:
         record.evidence = record.evidence[-MAX_EVIDENCE:]
@@ -229,11 +225,7 @@ def resolve(record: DecisionRecord, now: Optional[float] = None) -> Label:
     now = time.time() if now is None else now
     usable = [e for e in record.evidence if record.t - 1 <= e.t <= record.t + HORIZON_SECONDS]
     votes = sorted(
-        (
-            e
-            for e in usable
-            if e.kind == "feedback" and e.useful is not None and e.source in LOCAL_VOTE_SOURCES
-        ),
+        (e for e in usable if e.kind == "feedback" and e.useful is not None and e.source in LOCAL_VOTE_SOURCES),
         key=lambda e: e.t,
     )
     if votes:
@@ -295,11 +287,7 @@ def class_keys(record: DecisionRecord) -> tuple[str, str]:
 def eligible(record: DecisionRecord) -> bool:
     """Could calibration ever quiet this decision? Blocks, task reservations
     and warnings about an actual shared definition: never."""
-    return (
-        record.decision == "warn"
-        and record.scope not in NEVER_QUIET_SCOPES
-        and not record.overlapping()
-    )
+    return record.decision == "warn" and record.scope not in NEVER_QUIET_SCOPES and not record.overlapping()
 
 
 def wilson_upper(harmful: float, n: float, z: float = WILSON_Z) -> float:
@@ -423,9 +411,13 @@ class Calibrator:
                     "conflict_rate_upper": round(stats.upper(), 3),
                     "quiet": bool(decided),
                     "why": (
-                        "not enough labelled outcomes" if decided is None
-                        else "recent conflict" if stats.last_harmful and self.now - stats.last_harmful < REARM_SECONDS
-                        else "quiet" if decided else "conflict rate too high"
+                        "not enough labelled outcomes"
+                        if decided is None
+                        else "recent conflict"
+                        if stats.last_harmful and self.now - stats.last_harmful < REARM_SECONDS
+                        else "quiet"
+                        if decided
+                        else "conflict rate too high"
                     ),
                 }
             )
@@ -451,8 +443,14 @@ def ledger(records: Iterable[DecisionRecord], now: Optional[float] = None, since
     """
     now = time.time() if now is None else now
     out: dict[str, Any] = {
-        "warnings": 0, "blocks": 0, "likely_prevented": 0, "conflicts_anyway": 0,
-        "false_alarms": 0, "false_alarms_voted": 0, "unlabelled": 0, "quieted": 0,
+        "warnings": 0,
+        "blocks": 0,
+        "likely_prevented": 0,
+        "conflicts_anyway": 0,
+        "false_alarms": 0,
+        "false_alarms_voted": 0,
+        "unlabelled": 0,
+        "quieted": 0,
         "since": 0.0,
     }
     by_scope: dict[str, dict[str, int]] = {}
@@ -481,9 +479,7 @@ def ledger(records: Iterable[DecisionRecord], now: Optional[float] = None, since
         else:
             out["unlabelled"] += 1
     out["since"] = first
-    out["by_scope"] = [
-        {"scope": scope, **by_scope[scope]} for scope in SCOPES if scope in by_scope
-    ]
+    out["by_scope"] = [{"scope": scope, **by_scope[scope]} for scope in SCOPES if scope in by_scope]
     return out
 
 
@@ -630,10 +626,22 @@ EXPORTABLE_SCOPES = frozenset({"symbol", "file", "branch", "plan"})
 # Kept verbatim: generic names the engine's always-warn rules look at.
 _PUBLIC_NAMES = frozenset(
     {
-        "package.json", "pyproject.toml", "go.mod", "Cargo.toml", "Dockerfile",
-        "requirements.txt", "package-lock.json", "yarn.lock", "pnpm-lock.yaml",
-        "poetry.lock", "Cargo.lock", "uv.lock", "tsconfig.json", ".env",
-        ".github", "workflows",
+        "package.json",
+        "pyproject.toml",
+        "go.mod",
+        "Cargo.toml",
+        "Dockerfile",
+        "requirements.txt",
+        "package-lock.json",
+        "yarn.lock",
+        "pnpm-lock.yaml",
+        "poetry.lock",
+        "Cargo.lock",
+        "uv.lock",
+        "tsconfig.json",
+        ".env",
+        ".github",
+        "workflows",
     }
 )
 _PUBLIC_SYMBOLS = frozenset({"<imports>", "<module>"})
@@ -655,8 +663,12 @@ class Anonymizer:
         parts = rel.replace("\\", "/").split("/")
         out = []
         for index, part in enumerate(parts):
-            if part in _PUBLIC_NAMES or (part.startswith("requirements") and part.endswith(".txt")) \
-                    or part.startswith(".env") or (part.startswith("tsconfig") and part.endswith(".json")):
+            if (
+                part in _PUBLIC_NAMES
+                or (part.startswith("requirements") and part.endswith(".txt"))
+                or part.startswith(".env")
+                or (part.startswith("tsconfig") and part.endswith(".json"))
+            ):
                 out.append(part)
                 continue
             last = index == len(parts) - 1
@@ -692,11 +704,29 @@ def export_session(record: DecisionRecord, anon: Anonymizer, now: Optional[float
         symbols = [anon.symbol(s) for s in peer.symbols]
         branch = anon.branch(peer.branch) if peer.branch else anon.branch(record.branch)
         if peer.kind == "planned":
-            events.append({"t": t, "user": user, "kind": "plan", "prompt": "planned work",
-                           "files": [file], "symbols": symbols, "branch": branch})
+            events.append(
+                {
+                    "t": t,
+                    "user": user,
+                    "kind": "plan",
+                    "prompt": "planned work",
+                    "files": [file],
+                    "symbols": symbols,
+                    "branch": branch,
+                }
+            )
         elif peer.kind == "edited":
-            events.append({"t": t, "user": user, "kind": "post_edit", "file": file,
-                           "symbols": symbols, "line_ranges": [], "branch": branch})
+            events.append(
+                {
+                    "t": t,
+                    "user": user,
+                    "kind": "post_edit",
+                    "file": file,
+                    "symbols": symbols,
+                    "line_ranges": [],
+                    "branch": branch,
+                }
+            )
     if not events:
         return None
     events.append(
@@ -726,7 +756,9 @@ def export_session(record: DecisionRecord, anon: Anonymizer, now: Optional[float
 
 
 def export_sessions(
-    records: Iterable[DecisionRecord], out_dir: Path, anon: Optional[Anonymizer] = None,
+    records: Iterable[DecisionRecord],
+    out_dir: Path,
+    anon: Optional[Anonymizer] = None,
     now: Optional[float] = None,
 ) -> dict[str, int]:
     """Write every exportable labelled record to out_dir/<name>.json.

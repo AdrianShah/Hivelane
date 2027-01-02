@@ -107,7 +107,9 @@ def test_members_and_dashboards_get_the_order_and_only_they_get_it() -> None:
     assert [s["user_id"] for s in plan["steps"]] == ["alice", "bob"]
     assert [s["branch"] for s in plan["steps"]] == ["feat/alice", "feat/bob"]
     assert plan["steps"][1]["rebase_onto"] == ["alice"]
-    assert plan["summary"].startswith("Land alice's branch first; bob then rebases over server/room.py (Room.check_edit).")
+    assert plan["summary"].startswith(
+        "Land alice's branch first; bob then rebases over server/room.py (Room.check_edit)."
+    )
     assert plan["pairs"][0]["files"][0]["scope"] == "symbol"
     assert seen["request_id"] == "d1" and seen["plans"] == answer["plans"]
     # A repo nobody reports in has an empty plan, not an error.
@@ -157,14 +159,24 @@ def test_an_e2e_room_answers_in_hashes_and_hands_back_each_members_blob() -> Non
     with client.websocket_connect(f"/ws/{room_id}") as ada, client.websocket_connect(f"/ws/{room_id}") as raj:
         _join(ada, "ada", {"e2e": True})
         _join(raj, "raj", {"e2e": True})
-        ada.send_json(_pending(path, [symbol], [[1, 90]], base_rev="h:" + "c" * 32, branch="h:" + "d" * 32, e2e="3.ada-blob"))
-        raj.send_json(_pending(path, [symbol], [[3, 4]], base_rev="h:" + "c" * 32, branch="h:" + "e" * 32, e2e="3.raj-blob"))
+        ada.send_json(
+            _pending(path, [symbol], [[1, 90]], base_rev="h:" + "c" * 32, branch="h:" + "d" * 32, e2e="3.ada-blob")
+        )
+        raj.send_json(
+            _pending(path, [symbol], [[3, 4]], base_rev="h:" + "c" * 32, branch="h:" + "e" * 32, e2e="3.raj-blob")
+        )
         raj.send_json({"type": "merge_order_request", "request_id": "q"})
         answer = _next_frame(raj, "merge_order")
     (plan,) = answer["plans"]
     assert [s["user_id"] for s in plan["steps"]] == ["ada", "raj"]
     assert [s["e2e"] for s in plan["steps"]] == ["3.ada-blob", "3.raj-blob"]
-    assert plan["pairs"][0]["files"][0] == {"path": path, "scope": "symbol", "symbols": [symbol], "lines": 0, "weight": 1.0}
+    assert plan["pairs"][0]["files"][0] == {
+        "path": path,
+        "scope": "symbol",
+        "symbols": [symbol],
+        "lines": 0,
+        "weight": 1.0,
+    }
     assert path in plan["summary"]
 
 
@@ -212,7 +224,5 @@ def test_line_ranges_count_toward_the_rooms_pending_bytes() -> None:
     room.add_member("a", object(), "cursor")
     room.record_pending(PendingChanges(user_id="a", files=[PendingFile(path="x.py")]), 1.0)
     bare = room.pending_bytes
-    room.record_pending(
-        PendingChanges(user_id="a", files=[PendingFile(path="x.py", line_ranges=[(1, 2)] * 10)]), 2.0
-    )
+    room.record_pending(PendingChanges(user_id="a", files=[PendingFile(path="x.py", line_ranges=[(1, 2)] * 10)]), 2.0)
     assert room.pending_bytes == bare + 160

@@ -12,7 +12,8 @@ from typing import Any
 import pytest
 
 from hivelane import areas, crypto
-from hivelane.daemon import Daemon, RoomConnection
+from hivelane.daemon import Daemon
+from hivelane.room_connection import RoomConnection
 from hivelane.mcp_server import TOOLS
 from hivelane.protocol import EditCheckRequest, RoomSettings
 from hivelane.tasks_cli import reserves, task_line
@@ -22,8 +23,28 @@ needs_crypto = pytest.mark.skipif(not crypto.available(), reason="needs the e2e 
 
 @pytest.mark.parametrize(
     "raw",
-    ["api", "api/", "./api", "/api/", "api/**", "api/*", "api\\v1", " web/[id] ", "h:" + "a" * 32,
-     "", "/", ".", "**", "..", "../x", "api/../web", "api/*/x", "a\x1b[2J", "a\nb", "x" * 2000],
+    [
+        "api",
+        "api/",
+        "./api",
+        "/api/",
+        "api/**",
+        "api/*",
+        "api\\v1",
+        " web/[id] ",
+        "h:" + "a" * 32,
+        "",
+        "/",
+        ".",
+        "**",
+        "..",
+        "../x",
+        "api/../web",
+        "api/*/x",
+        "a\x1b[2J",
+        "a\nb",
+        "x" * 2000,
+    ],
 )
 def test_the_client_and_the_relay_normalise_areas_alike(raw: str) -> None:
     sanitize = pytest.importorskip("server.sanitize")
@@ -86,7 +107,13 @@ def test_typed_areas_become_path_keys_and_impossible_ones_are_refused(tmp_path: 
 
 
 def test_areas_show_as_directories_and_can_be_given_by_an_agent() -> None:
-    task: dict[str, Any] = {"task_id": "T1", "status": "open", "title": "Backend", "areas": ["api"], "files": ["main.py"]}
+    task: dict[str, Any] = {
+        "task_id": "T1",
+        "status": "open",
+        "title": "Backend",
+        "areas": ["api"],
+        "files": ["main.py"],
+    }
     assert reserves(task) == ["api/", "main.py"]
     assert "Backend  (api/, main.py)" in task_line(task)
     add = next(tool for tool in TOOLS if tool["name"] == "task_add")

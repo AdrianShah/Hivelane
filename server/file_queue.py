@@ -176,11 +176,7 @@ class FileQueues:
     def claimers(self, key: QueueKey, *, exclude: str = "") -> dict[str, float]:
         """Members holding a claim on key (user_id -> claimed_at), as of the
         last sweep, other than exclude."""
-        return {
-            user_id: at
-            for user_id, at in self._claims.get(key, {}).items()
-            if user_id != exclude
-        }
+        return {user_id: at for user_id, at in self._claims.get(key, {}).items() if user_id != exclude}
 
     # --- writing ----------------------------------------------------------------
 
@@ -211,7 +207,7 @@ class FileQueues:
                     if symbols is not None:
                         entry.symbols = list(symbols)
                     if line_ranges is not None:
-                        entry.line_ranges = [tuple(r) for r in line_ranges]
+                        entry.line_ranges = [(start, end) for start, end in line_ranges]
                     entry.branch = branch or entry.branch
                     return index + 1
             if self.max_length > 0 and len(queue) >= self.max_length:
@@ -228,7 +224,7 @@ class FileQueues:
                 refreshed_at=now,
                 e2e=e2e,
                 symbols=list(symbols or []),
-                line_ranges=[tuple(r) for r in (line_ranges or [])],
+                line_ranges=[(start, end) for start, end in line_ranges or []],
                 branch=branch,
             )
         )
@@ -252,9 +248,7 @@ class FileQueues:
         else:
             del self._queues[key]
 
-    def prioritize(
-        self, key: QueueKey, user_id: str, agent: str, now: float, *, e2e: str = ""
-    ) -> QueueEntry:
+    def prioritize(self, key: QueueKey, user_id: str, agent: str, now: float, *, e2e: str = "") -> QueueEntry:
         """An owner let user_id go first: its entry (made if it had none)
         moves to the front of key's line, released to it at once with
         OWNER_GRACE_SECONDS to take the file. Everyone else keeps their order

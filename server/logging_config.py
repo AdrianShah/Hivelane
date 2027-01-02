@@ -45,9 +45,7 @@ _MAX_TEMPLATES = 2048
 
 # Attributes LogRecord always carries; anything else was attached by the caller
 # via `extra=` and belongs in the payload.
-_STANDARD = frozenset(
-    logging.LogRecord("", 0, "", 0, "", None, None).__dict__
-) | {"asctime", "message", "taskName"}
+_STANDARD = frozenset(logging.LogRecord("", 0, "", 0, "", None, None).__dict__) | {"asctime", "message", "taskName"}
 
 # "room ABCDEFGH", "Room ABCDEFGH:", "rooms ABCDEFGH" (codes are 6-8 of A-Z0-9).
 _ROOM_WORD = re.compile(r"(\b(?i:rooms?)\s+)([A-Z0-9]{6,8})\b")

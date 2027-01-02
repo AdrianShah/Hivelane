@@ -13,7 +13,9 @@ import pytest
 
 from hivelane import config as config_module
 from hivelane import exploration as ex
-from hivelane.daemon import Daemon, ExplorationOp, RoomConnection
+from hivelane.daemon import Daemon
+from hivelane.local_api import ExplorationOp
+from hivelane.room_connection import RoomConnection
 from hivelane.events import NormalizedEvent
 
 AUTH = ("server/auth/session.py", "server/auth/tokens.py", "server/auth/middleware.py", "server/auth/jwt.py")
@@ -38,13 +40,15 @@ def _live(conn: RoomConnection) -> RoomConnection:
 
 def _sent(conn: RoomConnection) -> list[dict]:
     out = []
-    while not conn._outbox.empty():
-        out.append(json.loads(conn._outbox.get_nowait()))
+    while not conn.outbox.bulk.empty():
+        out.append(json.loads(conn.outbox.bulk.get_nowait()))
     return out
 
 
 def _read(root: Path, rel: str, session: str = "s1", agent: str = "claude-code") -> NormalizedEvent:
-    return NormalizedEvent(kind="explore", agent=agent, session_id=session, cwd=str(root), file_path=str(root / rel), tool="Read")
+    return NormalizedEvent(
+        kind="explore", agent=agent, session_id=session, cwd=str(root), file_path=str(root / rel), tool="Read"
+    )
 
 
 class Clock:
@@ -64,7 +68,12 @@ def _daemon(root: Path, port: int, **kwargs: Any) -> tuple[Daemon, Clock]:
 
 
 def _peer_update(
-    user: str, paths: tuple[str, ...], *, at: float, summaries: list[dict] | None = None, repo_id: str = "",
+    user: str,
+    paths: tuple[str, ...],
+    *,
+    at: float,
+    summaries: list[dict] | None = None,
+    repo_id: str = "",
     now: float | None = None,
 ) -> dict:
     return {
@@ -179,13 +188,27 @@ def test_a_teammates_reads_and_summary_become_a_note(repo: Path) -> None:
         daemon, clock = _daemon(repo, 4686)
         conn = daemon.connection
         repo_id = await conn.repo_id_for_cwd(str(repo), daemon._default)  # type: ignore[arg-type]
-        conn._dispatch_frame({
-            "type": "hivelane_feed",
-            "events": [_peer_update(
-                "bob", AUTH[:3], at=clock.now - 540, repo_id=repo_id, now=clock.now,
-                summaries=[{"area": "server/auth", "text": 'Sessions: session.py; "tokens" rotate hourly', "at": clock.now - 500}],
-            )],
-        })
+        conn._dispatch_frame(
+            {
+                "type": "hivelane_feed",
+                "events": [
+                    _peer_update(
+                        "bob",
+                        AUTH[:3],
+                        at=clock.now - 540,
+                        repo_id=repo_id,
+                        now=clock.now,
+                        summaries=[
+                            {
+                                "area": "server/auth",
+                                "text": 'Sessions: session.py; "tokens" rotate hourly',
+                                "at": clock.now - 500,
+                            }
+                        ],
+                    )
+                ],
+            }
+        )
         return (await daemon.handle_event(_read(repo, AUTH[3], "me"))).context
 
     note = asyncio.run(scenario())
@@ -215,10 +238,15 @@ def test_a_newer_summary_is_worth_a_second_note(repo: Path) -> None:
         conn._dispatch_frame(_peer_update("bob", AUTH, at=clock.now, repo_id=repo_id))
         notes = [(await daemon.handle_event(_read(repo, "server/auth/extra.py", "me"))).context]
         clock.now += 120
-        conn._dispatch_frame(_peer_update(
-            "bob", (), at=clock.now, repo_id=repo_id,
-            summaries=[{"area": "server/auth", "text": "jwt.py signs, middleware.py checks", "at": clock.now}],
-        ))
+        conn._dispatch_frame(
+            _peer_update(
+                "bob",
+                (),
+                at=clock.now,
+                repo_id=repo_id,
+                summaries=[{"area": "server/auth", "text": "jwt.py signs, middleware.py checks", "at": clock.now}],
+            )
+        )
         notes.append((await daemon.handle_event(_read(repo, AUTH[0], "me"))).context)
         clock.now += 120
         notes.append((await daemon.handle_event(_read(repo, AUTH[1], "me"))).context)
@@ -241,14 +269,16 @@ def test_e2e_teammate_paths_are_matched_by_hash_and_named_from_disk(repo: Path) 
         assert conn.e2e_key is not None
         repo_id = await conn.repo_id_for_cwd(str(repo), daemon._default)  # type: ignore[arg-type]
         blob = key.seal("exploration", {"v": 1, "area": "server/auth", "text": "secret design notes", "files": []})
-        conn._dispatch_frame({
-            "type": "exploration_update",
-            "user_id": "bob",
-            "repo_id": conn._wire_repo_id(repo_id),
-            "paths": [{"path": key.hash(p), "area": key.hash("server/auth"), "at": clock.now} for p in AUTH],
-            "summaries": [{"area": key.hash("server/auth"), "text": "", "files": [], "e2e": blob, "at": clock.now}],
-            "timestamp": clock.now,
-        })
+        conn._dispatch_frame(
+            {
+                "type": "exploration_update",
+                "user_id": "bob",
+                "repo_id": conn._wire_repo_id(repo_id),
+                "paths": [{"path": key.hash(p), "area": key.hash("server/auth"), "at": clock.now} for p in AUTH],
+                "summaries": [{"area": key.hash("server/auth"), "text": "", "files": [], "e2e": blob, "at": clock.now}],
+                "timestamp": clock.now,
+            }
+        )
         note = (await daemon.handle_event(_read(repo, "server/auth/extra.py", "me"))).context
         daemon.exploration.flush()
         return note, _sent(conn)
@@ -266,7 +296,9 @@ def test_e2e_teammate_paths_are_matched_by_hash_and_named_from_disk(repo: Path) 
 # --- measurement --------------------------------------------------------------------
 
 
-def test_reads_avoided_counted_only_when_the_agent_stays_and_capped(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_reads_avoided_counted_only_when_the_agent_stays_and_capped(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(ex, "AVOIDED_CAP_PER_NOTE", 2)
 
     async def scenario(stay: bool) -> dict:
@@ -279,10 +311,16 @@ def test_reads_avoided_counted_only_when_the_agent_stays_and_capped(repo: Path, 
             # bob keeps working in server/auth/ (an edit there), reading one of
             # the four files alice read; three stay unread, two are counted.
             await daemon.handle_event(_read(repo, AUTH[0], "bob"))
-            await daemon.handle_event(NormalizedEvent(
-                kind="post_edit", agent="claude-code", session_id="bob", cwd=str(repo),
-                file_path=str(repo / "server/auth/extra.py"), new_content="x\n",
-            ))
+            await daemon.handle_event(
+                NormalizedEvent(
+                    kind="post_edit",
+                    agent="claude-code",
+                    session_id="bob",
+                    cwd=str(repo),
+                    file_path=str(repo / "server/auth/extra.py"),
+                    new_content="x\n",
+                )
+            )
         else:
             await daemon.handle_event(_read(repo, "web/app.ts", "bob"))
         before = daemon.exploration.stats_for(daemon.connection)
@@ -310,10 +348,17 @@ def test_reads_are_batched_into_one_report_with_stats(repo: Path) -> None:
         conn = _live(daemon.connection)
         for rel in AUTH[:2]:
             await daemon.handle_event(_read(repo, rel, "alice"))
-        await daemon.handle_event(NormalizedEvent(
-            kind="explore", agent="claude-code", session_id="alice", cwd=str(repo),
-            file_path=str(repo / "server"), search="def login", tool="Grep",
-        ))
+        await daemon.handle_event(
+            NormalizedEvent(
+                kind="explore",
+                agent="claude-code",
+                session_id="alice",
+                cwd=str(repo),
+                file_path=str(repo / "server"),
+                search="def login",
+                tool="Grep",
+            )
+        )
         assert daemon.exploration.flush() is False
         return _sent(conn)
 
@@ -365,11 +410,17 @@ def test_share_sends_a_summary_and_paths_mode_keeps_it_local(repo: Path) -> None
         daemon, clock = _daemon(repo, 4695 if mode == "summaries" else 4696)
         daemon._default.exploration = mode  # type: ignore[union-attr]
         conn = _live(daemon.connection)
-        reply = await daemon.exploration_op(ExplorationOp(
-            cwd=str(repo / "server"), op="share", area="auth",
-            text="Sessions in session.py, AKIAABCDEFGHIJKLMNOP is the test key",
-            files=["auth/session.py"], session_id="alice", agent="claude-code",
-        ))
+        reply = await daemon.exploration_op(
+            ExplorationOp(
+                cwd=str(repo / "server"),
+                op="share",
+                area="auth",
+                text="Sessions in session.py, AKIAABCDEFGHIJKLMNOP is the test key",
+                files=["auth/session.py"],
+                session_id="alice",
+                agent="claude-code",
+            )
+        )
         daemon.exploration.flush()
         frames = _sent(conn)
         # Another local agent reading there gets it.
@@ -398,10 +449,15 @@ def test_share_refuses_a_useless_summary_and_show_lists_teammates(repo: Path) ->
         conn = daemon.connection
         repo_id = await conn.repo_id_for_cwd(str(repo), daemon._default)  # type: ignore[arg-type]
         short = await daemon.exploration_op(ExplorationOp(cwd=str(repo), op="share", area="server", text="ok"))
-        conn._dispatch_frame(_peer_update(
-            "bob", AUTH, at=clock.now - 120, repo_id=repo_id,
-            summaries=[{"area": "server/auth", "text": "the auth layer, mapped", "at": clock.now - 100}],
-        ))
+        conn._dispatch_frame(
+            _peer_update(
+                "bob",
+                AUTH,
+                at=clock.now - 120,
+                repo_id=repo_id,
+                summaries=[{"area": "server/auth", "text": "the auth layer, mapped", "at": clock.now - 100}],
+            )
+        )
         shown = await daemon.exploration_op(ExplorationOp(cwd=str(repo), op="show"))
         return short, shown
 
@@ -425,12 +481,25 @@ def test_status_carries_the_mode_and_counters(repo: Path) -> None:
 
 
 def test_status_lines_print_the_value() -> None:
-    from hivelane import cli
+    from hivelane import status_cli
 
-    lines = cli._format_repo({
-        "root": "/r", "room": "R", "relay": "x", "name": "n", "agent": "claude-code", "connected": True,
-        "exploration": {"mode": "summaries", "notes": 3, "reads_avoided": 2, "tokens_saved": 1234, "duplicate_reads": 9},
-    })
+    lines = status_cli._format_repo(
+        {
+            "root": "/r",
+            "room": "R",
+            "relay": "x",
+            "name": "n",
+            "agent": "claude-code",
+            "connected": True,
+            "exploration": {
+                "mode": "summaries",
+                "notes": 3,
+                "reads_avoided": 2,
+                "tokens_saved": 1234,
+                "duplicate_reads": 9,
+            },
+        }
+    )
     text = "\n".join(lines)
     assert "shared exploration (summaries): 3 notes to your agents; ~2 re-reads avoided (~1,234 tokens" in text
 

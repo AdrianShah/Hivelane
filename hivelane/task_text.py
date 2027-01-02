@@ -173,7 +173,11 @@ def describe(task: Task, tasks: Iterable[Task] = (), me: str = "") -> str:
     they are only named). me: the user's own name in the room."""
     out = [_author(task, me)]
     title = line(task.get("title"), MAX_TITLE_CHARS)
-    out.append(f'Task {line(task.get("task_id"), 16)}: "{title}"' if title else "Task text: (encrypted, and this machine cannot open it)")
+    out.append(
+        f'Task {line(task.get("task_id"), 16)}: "{title}"'
+        if title
+        else "Task text: (encrypted, and this machine cannot open it)"
+    )
     if task.get("body"):
         out.extend(quoted(task["body"], MAX_BODY_CHARS, MAX_BODY_LINES))
     if strings(task.get("files")):

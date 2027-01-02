@@ -7,14 +7,17 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from hivelane.adapters import base, claude_code, codex, gemini_cli
+from hivelane.adapters import claude_code, codex, gemini_cli, hook_install
 from hivelane.events import NormalizedEvent
 
 
 def payload(tool: str, tool_input: dict, cwd: Path, event: str = "PostToolUse") -> dict:
     return {
-        "session_id": "s1", "cwd": str(cwd), "hook_event_name": event,
-        "tool_name": tool, "tool_input": tool_input,
+        "session_id": "s1",
+        "cwd": str(cwd),
+        "hook_event_name": event,
+        "tool_name": tool,
+        "tool_input": tool_input,
     }
 
 
@@ -76,14 +79,14 @@ def test_hook_settings_match_plan_tools_and_reinstall_upgrades() -> None:
     }
     mine = {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo hi"}]}
     settings = {"hooks": {"PostToolUse": [mine, old_group]}}
-    changes = base.merge_hooks(settings, desired)
+    changes = hook_install.merge_hooks(settings, desired)
     assert "PostToolUse" in changes
     post = settings["hooks"]["PostToolUse"]
     assert mine in post and old_group not in post and desired["PostToolUse"][0] in post
     # Idempotent: a second install changes nothing.
     snapshot = json.dumps(settings, sort_keys=True)
-    base.merge_hooks(settings, desired)
-    base.merge_hooks(settings, desired)
+    hook_install.merge_hooks(settings, desired)
+    hook_install.merge_hooks(settings, desired)
     assert json.dumps(settings, sort_keys=True) == snapshot
 
 
@@ -102,7 +105,9 @@ def test_gemini_replace_hints(tmp_path: Path) -> None:
     target = tmp_path / "a.py"
     target.write_text("x = 1\n")
     (event,) = gemini_cli.normalize_payload(
-        payload("replace", {"file_path": str(target), "old_string": "x = 1", "new_string": "x = 3"}, tmp_path, "BeforeTool")
+        payload(
+            "replace", {"file_path": str(target), "old_string": "x = 1", "new_string": "x = 3"}, tmp_path, "BeforeTool"
+        )
     )
     assert event["edit_hints"] == [{"old": "x = 1", "new": "x = 3"}]
 
@@ -132,7 +137,8 @@ def test_codex_patch_hints(tmp_path: Path) -> None:
     )
     by_path = {Path(e["file_path"]).name: e for e in events}
     assert by_path["app.py"]["edit_hints"] == [
-        {"old": "b = 2\nc = 3", "new": "b = 20"}, {"old": "e = 5", "new": "f = 6"},
+        {"old": "b = 2\nc = 3", "new": "b = 20"},
+        {"old": "e = 5", "new": "f = 6"},
     ]
     assert by_path["new.py"]["edit_hints"] is None
 
@@ -140,7 +146,7 @@ def test_codex_patch_hints(tmp_path: Path) -> None:
 def test_plan_ack_reason_is_room_text_and_gets_cleaned() -> None:
     # A teammate's plan summary is room text: it must not add lines or close
     # quotes in what the agent reads as Hivelane's own heads-up.
-    from hivelane.daemon import plan_conflict_note
+    from hivelane.room_connection import plan_conflict_note
     from hivelane.protocol import PlanConflict, PlanConflicts
 
     note = plan_conflict_note(

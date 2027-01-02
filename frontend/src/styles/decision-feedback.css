@@ -1,0 +1,60 @@
+/* A decision's scope tag and its votes (DecisionFeedbackButtons.tsx). */
+
+@layer components {
+
+.decision-chip:has(.feedback-pair) {
+  flex-wrap: wrap;
+  white-space: normal;
+  border-radius: 0.75rem;
+}
+
+.scope-tag {
+  padding: 0 0.35rem;
+  border-radius: 0.3rem;
+  font-size: 10px;
+  color: var(--soft-fg);
+  background: var(--tag-bg);
+  white-space: nowrap;
+}
+
+.feedback-pair {
+  display: inline-flex;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+
+.feedback-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  font-size: 10px;
+  color: var(--soft-fg);
+  border: 1px solid var(--neutral-border);
+  background: var(--panel-bg);
+  cursor: pointer;
+}
+
+.feedback-btn:hover:not(:disabled) {
+  border-color: rgb(var(--c-on-muted) / 0.6);
+}
+
+.feedback-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.feedback-btn:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.feedback-btn.is-chosen {
+  opacity: 1;
+  color: var(--chosen-fg);
+  border-color: var(--chosen-border);
+  background: var(--chosen-bg);
+}
+
+} /* @layer components */

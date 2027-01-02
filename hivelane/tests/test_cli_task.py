@@ -30,15 +30,25 @@ def scripted(m: Machine, replies: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def _task(**fields: Any) -> dict[str, Any]:
     base = {
-        "task_id": "T1", "title": "Add rate limiting", "files": ["server/api.py"], "depends_on": [],
-        "status": "open", "created_by": "sam", "created_at": 1.0, "updated_at": 1.0, "notes": [],
+        "task_id": "T1",
+        "title": "Add rate limiting",
+        "files": ["server/api.py"],
+        "depends_on": [],
+        "status": "open",
+        "created_by": "sam",
+        "created_at": 1.0,
+        "updated_at": 1.0,
+        "notes": [],
     }
     return {**base, **fields}
 
 
 def test_add_sends_files_and_dependencies(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:
     sent = scripted(machine, [{"ok": True, "task": _task()}])
-    assert cli.main(["task", "add", "Add rate limiting", "--files", "server/api.py, server/limits.py", "--after", "T0"]) == 0
+    assert (
+        cli.main(["task", "add", "Add rate limiting", "--files", "server/api.py, server/limits.py", "--after", "T0"])
+        == 0
+    )
     assert sent[0]["op"] == "create"
     assert sent[0]["files"] == ["server/api.py", "server/limits.py"]
     assert sent[0]["depends_on"] == ["T0"]
@@ -71,7 +81,10 @@ def test_claim_next_waits_until_one_is_ready(
 ) -> None:
     monkeypatch.setattr(tasks_cli, "CLAIM_RETRY_SECONDS", 0.0)
     claimed = _task(status="claimed", claimer="ada", lease_until=time.time() + 1800)
-    sent = scripted(machine, [{"ok": False, "reason": "none_ready"}, {"ok": False, "reason": "none_ready"}, {"ok": True, "task": claimed}])
+    sent = scripted(
+        machine,
+        [{"ok": False, "reason": "none_ready"}, {"ok": False, "reason": "none_ready"}, {"ok": True, "task": claimed}],
+    )
     assert cli.main(["task", "claim", "--next", "--wait", "1m", "--lease", "45m"]) == 0
     assert len(sent) == 3
     assert all(body["next"] is True and body["lease_seconds"] == 2700 for body in sent)
@@ -129,8 +142,16 @@ def test_add_for_a_teammate_and_list_shows_plans_and_suggestions(
     lease = time.time() + 600
     tasks = [
         _task(suggested_for="ben"),
-        _task(task_id="T2", status="claimed", claimer="ada", lease_until=lease, title="Wire it",
-              source="agent_plan", lane="ada-claude", active=True),
+        _task(
+            task_id="T2",
+            status="claimed",
+            claimer="ada",
+            lease_until=lease,
+            title="Wire it",
+            source="agent_plan",
+            lane="ada-claude",
+            active=True,
+        ),
     ]
     scripted(machine, [{"ok": True, "me": "ada", "tasks": tasks}])
     assert cli.main(["task", "list"]) == 0
@@ -155,9 +176,7 @@ def test_import_github_adds_new_labelled_issues_once(
     ]
     commands: list[list[str]] = []
     monkeypatch.setattr(tasks_cli.shutil, "which", lambda name: "gh")
-    monkeypatch.setattr(
-        tasks_cli.subprocess, "run", lambda cmd, **kw: commands.append(cmd) or _Gh(json.dumps(issues))
-    )
+    monkeypatch.setattr(tasks_cli.subprocess, "run", lambda cmd, **kw: commands.append(cmd) or _Gh(json.dumps(issues)))
     listed = {"ok": True, "tasks": [_task(title="#7 Login loops")]}
     sent = scripted(machine, [listed, {"ok": True, "task": _task(task_id="T2")}])
     assert cli.main(["task", "import-github", "--label", "ready"]) == 0
@@ -173,7 +192,8 @@ def test_import_github_skips_issues_the_mirror_made(
 ) -> None:
     monkeypatch.setattr(tasks_cli.shutil, "which", lambda name: "gh")
     monkeypatch.setattr(
-        tasks_cli.subprocess, "run",
+        tasks_cli.subprocess,
+        "run",
         lambda cmd, **kw: _Gh('[{"number": 7, "title": "Add rate limiting", "body": "", "url": "u7"}]'),
     )
     sent = scripted(machine, [{"ok": True, "tasks": [_task(issue=7)]}])

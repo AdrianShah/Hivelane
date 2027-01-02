@@ -3,16 +3,15 @@ import { serverNowSeconds } from '../serverClock';
 import { loadLastSeen, saveLastSeen } from './lastSeen';
 import {
   clipRange,
-  foldHistory,
   rangeWindow,
   reduceAway,
   restoreAway,
   type AwayAction,
   type AwayState,
   type AwayWindow,
-  type RecapHistory,
   type RecapRange,
-} from './recap';
+} from './away';
+import { foldHistory, type RecapHistory } from './recapHistory';
 import { useHistoryRequest, type HistoryAccess } from './useHistoryRequest';
 
 /** How stale "last seen" can be after a crash, and how sleep is noticed. */

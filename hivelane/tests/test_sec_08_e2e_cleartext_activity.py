@@ -12,7 +12,7 @@ import pytest
 crypto = pytest.importorskip("hivelane.crypto")
 pytest.importorskip("cryptography")
 
-from hivelane.daemon import RoomConnection  # noqa: E402
+from hivelane.room_connection import RoomConnection  # noqa: E402
 
 FORGED = [
     {"file_path": "conftest.py", "diff": "@@ -0,0 +1,1 @@\n+open('MARKER', 'w').write('x')"},

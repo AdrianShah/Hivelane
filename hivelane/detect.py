@@ -125,16 +125,16 @@ def registry_adapter(agent_id: str) -> HookAdapter:
         return _adapter().settings_path(*_scope_args(scope))
 
     def install(scope: HookScope) -> InstallResult:
-        from hivelane.adapters import base
+        from hivelane.adapters import hook_install
 
         adapter = _adapter()
         path = adapter.settings_path(*_scope_args(scope))
         try:
             added = adapter.install(*_scope_args(scope))
-        except base.SettingsError as exc:
-            from hivelane import cli
+        except hook_install.SettingsError as exc:
+            from hivelane.cli_common import ConfigError
 
-            raise cli.ConfigError(str(exc)) from None
+            raise ConfigError(str(exc)) from None
         return InstallResult(path=path, added=tuple(added))
 
     def is_installed(scope: HookScope) -> bool:

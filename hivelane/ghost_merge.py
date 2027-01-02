@@ -519,10 +519,12 @@ class PeerStore:
             for person, peer in self._repos.get(repo_id, {}).items():
                 if person in skip or any(person.startswith(name + "-") for name in skip if name):
                     continue
-                copy = _Peer(peer.branch, peer.base_commit, peer.last_at, {
-                    path: _Chain(list(c.diffs), c.base_commit, c.last_at, c.opaque)
-                    for path, c in peer.files.items()
-                })
+                copy = _Peer(
+                    peer.branch,
+                    peer.base_commit,
+                    peer.last_at,
+                    {path: _Chain(list(c.diffs), c.base_commit, c.last_at, c.opaque) for path, c in peer.files.items()},
+                )
                 out.append((person, copy))
         out.sort(key=lambda item: -item[1].last_at)
         return out
@@ -531,7 +533,9 @@ class PeerStore:
 # --- git helpers -----------------------------------------------------------------------
 
 
-def _git(root: Path, *args: str, timeout: float = GIT_TIMEOUT, env: Optional[dict[str, str]] = None) -> subprocess.CompletedProcess[bytes] | None:
+def _git(
+    root: Path, *args: str, timeout: float = GIT_TIMEOUT, env: Optional[dict[str, str]] = None
+) -> subprocess.CompletedProcess[bytes] | None:
     try:
         return subprocess.run(
             ["git", "-C", str(root), "-c", "core.quotePath=false", *args],
@@ -702,7 +706,6 @@ def run_check(argv: tuple[str, ...], cwd: Path, timeout: float) -> CheckRun:
     group is killed when it runs over. Output (stdout and stderr together)
     goes to a file, its tail kept."""
     started = time.monotonic()
-    posix = os.name == "posix"
     with tempfile.TemporaryFile() as sink:
         try:
             proc = subprocess.Popen(
@@ -712,14 +715,14 @@ def run_check(argv: tuple[str, ...], cwd: Path, timeout: float) -> CheckRun:
                 stdout=sink,
                 stderr=subprocess.STDOUT,
                 env=_check_env(),
-                start_new_session=posix,
+                start_new_session=sys.platform != "win32",
                 creationflags=(
                     getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
                 ),
             )
         except (OSError, ValueError) as exc:
             return CheckRun(None, f"could not start {argv[0]}: {exc}", 0.0)
-        if posix:
+        if sys.platform != "win32":
             try:
                 os.setpriority(os.PRIO_PROCESS, proc.pid, 10)
             except (OSError, AttributeError):
@@ -730,8 +733,8 @@ def run_check(argv: tuple[str, ...], cwd: Path, timeout: float) -> CheckRun:
             code: Optional[int] = proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             code = None
-            _kill(proc, posix)
-        if posix:
+            _kill(proc)
+        if sys.platform != "win32":
             # Anything it left behind in its group goes too.
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
@@ -745,9 +748,9 @@ def run_check(argv: tuple[str, ...], cwd: Path, timeout: float) -> CheckRun:
     return CheckRun(code, output, time.monotonic() - started)
 
 
-def _kill(proc: subprocess.Popen[bytes], posix: bool) -> None:
+def _kill(proc: subprocess.Popen[bytes]) -> None:
     try:
-        if posix:
+        if sys.platform != "win32":
             os.killpg(proc.pid, signal.SIGKILL)
         else:
             proc.kill()
@@ -852,7 +855,12 @@ class ScratchTree:
         self._saved.clear()
 
     def clean_output(self, text: str) -> str:
-        prefixes = {str(self.path) + os.sep, str(self.path.resolve()) + os.sep, str(self.path), str(self.path.resolve())}
+        prefixes = {
+            str(self.path) + os.sep,
+            str(self.path.resolve()) + os.sep,
+            str(self.path),
+            str(self.path.resolve()),
+        }
         for prefix in sorted(prefixes, key=len, reverse=True):
             text = text.replace(prefix, "")
         return text
@@ -1178,9 +1186,7 @@ class GhostMerge:
             for person, peer in peers:
                 conflicted = remote_branch_conflicts(root, peer.branch, scratch_parent) if peer.branch else None
                 if conflicted:
-                    findings.append(
-                        Finding("branch", person, tuple(conflicted[:50]), peer.branch, now)
-                    )
+                    findings.append(Finding("branch", person, tuple(conflicted[:50]), peer.branch, now))
             state.check = ""
             if settings.check:
                 findings.extend(self._checks(root, state, settings, peers, rebuilt, merge_base or head, e2e, now))
@@ -1312,7 +1318,10 @@ class GhostMerge:
                     new_lines -= theirs_lines
                     caused = theirs_sound and (bool(new_lines) or ours_run.passed)
                     if caused:
-                        shown = sorted(new_lines)[:NOTE_OUTPUT_LINES] or merged.output.strip().splitlines()[-NOTE_OUTPUT_LINES:]
+                        shown = (
+                            sorted(new_lines)[:NOTE_OUTPUT_LINES]
+                            or merged.output.strip().splitlines()[-NOTE_OUTPUT_LINES:]
+                        )
                         named = _output_paths("\n".join(new_lines), known) if new_lines else set()
                         affected = tuple(sorted(named or (set(theirs) | _local_changed(root, base_rev))))[:50]
                         detail = " | ".join(line[:200] for line in shown)
@@ -1351,9 +1360,7 @@ def _local_changed(root: Path, base_rev: str) -> set[str]:
     changed: set[str] = set()
     if base_rev:
         changed.update(p for p in _out(root, "diff", "--name-only", "--no-renames", base_rev).splitlines() if p)
-    changed.update(
-        p for p in _out(root, "ls-files", "--others", "--exclude-standard").splitlines() if p
-    )
+    changed.update(p for p in _out(root, "ls-files", "--others", "--exclude-standard").splitlines() if p)
     return changed
 
 

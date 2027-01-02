@@ -5,7 +5,7 @@ import { avatarSvg, type AvatarState } from '../brand/mascot';
  * The guard bee as an avatar, centred in a square box (size × size): the
  * avatar drawing is wider than it is tall, so it is fitted inside the box
  * rather than stretched. Ring colour and motion carry the state
- * (.v3-bee.is-<state> in index.css):
+ * (.v3-bee.is-<state> in v3/styles/bee.css):
  *
  *   editing   green ring, bob + wing buzz
  *   idle      no colour, slow float

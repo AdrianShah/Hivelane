@@ -67,7 +67,9 @@ def test_a_plan_is_shared_paused_and_survives_a_relay_restart(
 
     assert brief(sam, "get")["brief"] is None
     published = brief(
-        adrian, "publish", start=True,
+        adrian,
+        "publish",
+        start=True,
         brief={"title": "Snack finder", "goal": "Find snacks nearby", "contracts": "GET /snacks"},
         tasks=[
             {"key": "scaffold", "title": "Set up", "files": ["package.json"]},
@@ -90,14 +92,17 @@ def test_a_plan_is_shared_paused_and_survives_a_relay_restart(
     _lose_the_room(room, [adrian, sam])
     # A daemon goes on knowing the brief while it is offline: ask the relay first.
     wait_until(
-        lambda: relay_main.room_manager.get(room).brief.current is not None
-        and all(c.daemon.connection.live and heard(c, "paused") for c in (adrian, sam)),
+        lambda: (
+            relay_main.room_manager.get(room).brief.current is not None
+            and all(c.daemon.connection.live and heard(c, "paused") for c in (adrian, sam))
+        ),
         what="the plan to come back",
     )
     back = brief(sam, "get", reveal=True)
     assert (back["brief"]["rev"], back["brief"]["author_bound"]) == (1, False)
     assert [(t["title"], t["areas"], len(t["depends_on"])) for t in back["tasks"]] == [
-        ("Set up", [], 0), ("Write the routes", ["api"], 1),
+        ("Set up", [], 0),
+        ("Write the routes", ["api"], 1),
     ]
 
     assert brief(adrian, "clear")["ok"]

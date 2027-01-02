@@ -1,20 +1,17 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import Icon from '../components/Icon';
+import type { AwayWindow, RecapRange } from '../dashboard/away';
+import { buildRecap, collisionDetail, taskDetail } from '../dashboard/recap';
+import { recapSource } from '../dashboard/recapHistory';
 import {
-  buildRecap,
-  collisionDetail,
   collisionText,
   personText,
   planText,
-  recapSource,
   recapSummary,
   recapText,
   stillText,
-  taskDetail,
-  type AwayWindow,
-  type RecapForYou,
-  type RecapRange,
-} from '../dashboard/recap';
+} from '../dashboard/recapText';
+import type { RecapForYou } from '../dashboard/recapTypes';
 import { landingText, taskText, type RecapTaskKind } from '../dashboard/recapTasks';
 import { isMine } from '../dashboard/identity';
 import { formatDuration } from '../dashboard/stats';

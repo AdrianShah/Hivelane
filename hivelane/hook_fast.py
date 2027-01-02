@@ -280,11 +280,9 @@ def prove_daemon(port: int, token: Optional[str], deadline: float, timeout: floa
     daemon from before the proof existed) gets nothing: the hook fails open
     with OFFLINE_UNVERIFIED instead of sending the token, prompt and file."""
     nonce = os.urandom(16).hex()
-    request = (
-        f"GET /health?nonce={nonce} HTTP/1.1\r\n"
-        f"Host: {LOOPBACK}:{port}\r\n"
-        f"Connection: close\r\n\r\n"
-    ).encode("ascii")
+    request = (f"GET /health?nonce={nonce} HTTP/1.1\r\nHost: {LOOPBACK}:{port}\r\nConnection: close\r\n\r\n").encode(
+        "ascii"
+    )
     try:
         reply = _parse_response(_exchange(port, request, deadline, timeout))
     except BadResponse as exc:
@@ -590,7 +588,7 @@ def spawn_daemon(port: int) -> Any:
             "cwd": home,
             "close_fds": True,
         }
-        if os.name == "nt":
+        if sys.platform == "win32":
             # DETACHED_PROCESS already means no console (CREATE_NO_WINDOW is
             # ignored alongside it, per the CreateProcess docs).
             flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
@@ -771,8 +769,8 @@ def run_agent(agent_id: str, port: int, hold: float = 0.0) -> int:
             # Nothing stricter than allow was learnt before the daemon went
             # away: this is the offline case. A block or warn already in hand
             # still decides, below, it must never be lost to a later failure.
-            event, exc = failure
-            if exc.not_running and maybe_start_daemon(
+            event, unreachable = failure
+            if unreachable.not_running and maybe_start_daemon(
                 str(event.get("cwd") or ""), port, str(event.get("file_path") or "")
             ):
                 if event.get("kind") == "intent":
@@ -781,7 +779,7 @@ def run_agent(agent_id: str, port: int, hold: float = 0.0) -> int:
                         sys.stdout.write(starting.stdout)
                         wrote = True
                 return 0
-            notice = adapter.render_notice(event, str(exc))
+            notice = adapter.render_notice(event, str(unreachable))
             if notice.stdout and claim_offline_notice():
                 sys.stdout.write(notice.stdout)
                 wrote = True
@@ -806,4 +804,3 @@ def run_agent(agent_id: str, port: int, hold: float = 0.0) -> int:
                     sys.stdout.write(text)
             except BaseException:  # noqa: BLE001
                 pass
-

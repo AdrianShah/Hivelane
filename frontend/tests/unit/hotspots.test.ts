@@ -12,7 +12,7 @@ import {
   outcomeText,
   pairsText,
 } from '../../src/dashboard/hotspots.ts';
-import { foldHistory } from '../../src/dashboard/recap.ts';
+import { foldHistory } from '../../src/dashboard/recapHistory.ts';
 import {
   MAX_TIMELINE,
   createSessionLog,

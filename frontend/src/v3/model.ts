@@ -1,7 +1,7 @@
 /**
- * What the v3 shell and its views read. App.tsx owns the relay connection
- * and every piece of state; it hands the views this one object, so views stay
- * presentational and the connection logic stays in one place.
+ * What the v3 shell and its views read. App.tsx owns every piece of state and
+ * the relay connection (dashboard/relayConnection.ts); it hands the views this
+ * one object, so views stay presentational and know nothing of the socket.
  */
 import type { ExplorationTotals } from '../dashboard/exploration';
 import type { AppView } from '../components/Sidebar';
@@ -9,7 +9,7 @@ import type { FeedbackMap, Vote } from '../detection';
 import type { LaneDerived } from '../dashboard/laneFacts';
 import type { LaneState } from '../dashboard/laneState';
 import type { PreventionSummary } from '../dashboard/prevented';
-import type { RecapRange } from '../dashboard/recap';
+import type { RecapRange } from '../dashboard/away';
 import type { SessionLog } from '../dashboard/sessionLog';
 import type { PlanControl } from '../dashboard/usePlanControl';
 import type { RoomStats } from '../dashboard/stats';
