@@ -123,6 +123,7 @@ class RoomCipher:
         key = self.key
         if key is None:
             return
+
         def listed(value: Any) -> list[Any]:
             return value if isinstance(value, list) else []
 
@@ -203,8 +204,14 @@ class RoomCipher:
             # Title, body and note text only in the blob; files hashed so the
             # relay can still match reservations against edit_checks.
             content = (
-                message.title or message.body or message.text or message.files
-                or message.areas or message.check or message.branch or message.commit
+                message.title
+                or message.body
+                or message.text
+                or message.files
+                or message.areas
+                or message.check
+                or message.branch
+                or message.commit
             )
             blob = (
                 key.seal(
@@ -240,9 +247,7 @@ class RoomCipher:
             )
         if isinstance(message, IntentMessage):
             blob = key.seal("intent", {"v": 1, "prompt": message.prompt})
-            return message.model_copy(
-                update={"prompt": "", "e2e": blob, "repo_id": self.wire_repo_id(message.repo_id)}
-            )
+            return message.model_copy(update={"prompt": "", "e2e": blob, "repo_id": self.wire_repo_id(message.repo_id)})
         if isinstance(message, EditCheckRequest):
             rel = message.file_path
             names, ranges = list(message.symbols), list(message.line_ranges)
@@ -298,9 +303,10 @@ class RoomCipher:
                 FileChange(
                     file_path=self.hash(change.file_path),
                     diff="",
-                    symbols=[] if warn_only else [
-                        self.hash(s)
-                        for s in (placed_symbols(change.symbols) if change.line_ranges else change.symbols)
+                    symbols=[]
+                    if warn_only
+                    else [
+                        self.hash(s) for s in (placed_symbols(change.symbols) if change.line_ranges else change.symbols)
                     ],
                     line_ranges=[] if warn_only else list(change.line_ranges),
                     version=change.version,

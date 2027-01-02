@@ -212,10 +212,7 @@ def test_store_without_an_access_column_is_migrated(tmp_path: Path) -> None:
 
     state_path = str(tmp_path / "old.db")
     conn = sqlite3.connect(state_path)
-    conn.execute(
-        "CREATE TABLE rooms (room_id TEXT PRIMARY KEY, created_at REAL NOT NULL, "
-        "settings TEXT)"
-    )
+    conn.execute("CREATE TABLE rooms (room_id TEXT PRIMARY KEY, created_at REAL NOT NULL, settings TEXT)")
     conn.execute("INSERT INTO rooms VALUES ('ABCDEFGH', ?, NULL)", (time.time(),))
     conn.commit()
     conn.close()
@@ -307,9 +304,7 @@ def test_owner_approves_a_waiting_member(relay: RoomManager) -> None:
             assert request["timestamp"] > 0
             assert "approval" in pending["reason"]
 
-            owner.send_json(
-                {"type": "join_decision", "request_id": request["request_id"], "approve": True}
-            )
+            owner.send_json({"type": "join_decision", "request_id": request["request_id"], "approve": True})
             _let_in(sam, request["request_id"])
             assert _admitted(sam)
             resolved = _next(owner, "join_resolved")
@@ -331,9 +326,7 @@ def test_owner_declines_a_waiting_member(relay: RoomManager) -> None:
         with client.websocket_connect(f"/ws/{room_id}") as sam:
             _join(sam, "sam")
             request = _next(owner, "join_request")
-            owner.send_json(
-                {"type": "join_decision", "request_id": request["request_id"], "approve": False}
-            )
+            owner.send_json({"type": "join_decision", "request_id": request["request_id"], "approve": False})
             reason, code = _refused(sam)
         assert _next(owner, "join_resolved")["outcome"] == "declined"
 
@@ -344,9 +337,7 @@ def test_owner_declines_a_waiting_member(relay: RoomManager) -> None:
     assert metrics.ws_rejections_total.value("approval_declined") == 1
 
 
-def test_a_waiting_member_times_out(
-    relay: RoomManager, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_waiting_member_times_out(relay: RoomManager, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(join_handshake, "JOIN_APPROVAL_TIMEOUT_SECONDS", 0.3)
     client = TestClient(app)
     room_id, token = _create(client)
@@ -382,9 +373,7 @@ def test_joiners_wait_without_an_owner_online_until_timeout(
         assert _refused(sam)[0] == REASON_APPROVAL_TIMED_OUT
 
 
-def test_the_pending_queue_is_bounded(
-    relay: RoomManager, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_pending_queue_is_bounded(relay: RoomManager, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(access, "MAX_PENDING_JOINS", 1)
     client = TestClient(app)
     room_id, token = _create(client)
@@ -434,9 +423,7 @@ def test_spectators_need_approval_too(relay: RoomManager) -> None:
             request = _next(owner, "join_request")
             assert request["name"] == SPECTATOR_DISPLAY_NAME
 
-            owner.send_json(
-                {"type": "join_decision", "request_id": request["request_id"], "approve": True}
-            )
+            owner.send_json({"type": "join_decision", "request_id": request["request_id"], "approve": True})
             # Admitted: told so, handed a member token (so a reload is not
             # asked again), then the normal spectator catch-up follows.
             assert viewer.receive_json() == {
@@ -488,9 +475,7 @@ def test_an_owner_member_can_decide(relay: RoomManager) -> None:
         with client.websocket_connect(f"/ws/{room_id}") as sam:
             _join(sam, "sam")
             request = _next(lead, "join_request")
-            lead.send_json(
-                {"type": "join_decision", "request_id": request["request_id"], "approve": True}
-            )
+            lead.send_json({"type": "join_decision", "request_id": request["request_id"], "approve": True})
             _let_in(sam, request["request_id"])
             assert _admitted(sam)
 
@@ -508,16 +493,12 @@ def test_non_owner_decisions_are_ignored(relay: RoomManager) -> None:
             with client.websocket_connect(f"/ws/{room_id}") as sam:
                 _join(sam, "sam")
                 request = _next(owner, "join_request")
-                priya.send_json(
-                    {"type": "join_decision", "request_id": request["request_id"], "approve": True}
-                )
+                priya.send_json({"type": "join_decision", "request_id": request["request_id"], "approve": True})
                 assert _admitted(priya)  # priya's decision has been handled
                 room = relay.get(room_id)
                 assert room is not None and room.pending_count == 1
 
-                owner.send_json(
-                    {"type": "join_decision", "request_id": request["request_id"], "approve": False}
-                )
+                owner.send_json({"type": "join_decision", "request_id": request["request_id"], "approve": False})
                 assert _refused(sam)[0] == REASON_APPROVAL_DECLINED
 
 
@@ -566,9 +547,7 @@ def test_an_owner_who_connects_later_sees_who_is_waiting(relay: RoomManager) -> 
             _spectate(owner, owner_token=token)
             request = _next(owner, "join_request")
             assert request["request_id"] == pending["request_id"]
-            owner.send_json(
-                {"type": "join_decision", "request_id": request["request_id"], "approve": True}
-            )
+            owner.send_json({"type": "join_decision", "request_id": request["request_id"], "approve": True})
             _let_in(sam, request["request_id"])
             assert _admitted(sam)
 
@@ -588,9 +567,7 @@ def test_approved_joiner_whose_name_was_taken_meanwhile_is_asked_again(
             with client.websocket_connect(f"/ws/{room_id}") as sam:
                 _join(sam, "sam", owner_token=token)  # the owner's own daemon
                 assert _admitted(sam)
-                owner.send_json(
-                    {"type": "join_decision", "request_id": request["request_id"], "approve": True}
-                )
+                owner.send_json({"type": "join_decision", "request_id": request["request_id"], "approve": True})
                 assert _next(impostor, "name_rejected")["reason"] == "Name taken"
 
 
@@ -629,16 +606,22 @@ def test_repo_binding_lookup_and_owner_rebind(relay: RoomManager) -> None:
 
     # Owner endpoint enforces authentication and validates conflicts.
     assert client.post(f"/rooms/{room_id}/repo", json={"repo_key": _REPO_KEY_B}).status_code == 403
-    assert client.post(
-        f"/rooms/{room_id}/repo",
-        json={"repo_key": _REPO_KEY_B},
-        headers={"X-Hivelane-Owner-Token": "wrong"},
-    ).status_code == 403
-    assert client.post(
-        "/rooms/NOPE9999/repo",
-        json={"repo_key": _REPO_KEY_B},
-        headers={"X-Hivelane-Owner-Token": token},
-    ).status_code == 404
+    assert (
+        client.post(
+            f"/rooms/{room_id}/repo",
+            json={"repo_key": _REPO_KEY_B},
+            headers={"X-Hivelane-Owner-Token": "wrong"},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/rooms/NOPE9999/repo",
+            json={"repo_key": _REPO_KEY_B},
+            headers={"X-Hivelane-Owner-Token": token},
+        ).status_code
+        == 404
+    )
 
     rebound = client.post(
         f"/rooms/{room_id}/repo",

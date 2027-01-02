@@ -169,8 +169,8 @@ class Autopilot:
         self.clock: Callable[[], float] = time.monotonic
         self.sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep
         self.notify: Callable[[str, str], Any] = desktop.notify
-        self.later: Callable[[float, Callable[[], None]], Any] = (
-            lambda seconds, call: asyncio.get_running_loop().call_later(seconds, call)
+        self.later: Callable[[float, Callable[[], None]], Any] = lambda seconds, call: (
+            asyncio.get_running_loop().call_later(seconds, call)
         )
         self._approvals: Any = None
         self._chats: OrderedDict[str, Chat] = OrderedDict()
@@ -508,9 +508,7 @@ class Autopilot:
                     return ack, seen
             return None, seen
 
-    async def _claim(
-        self, conn: "RoomConnection", repo_id: str, chat: Chat, task: Task
-    ) -> tuple[Optional[Task], str]:
+    async def _claim(self, conn: "RoomConnection", repo_id: str, chat: Chat, task: Task) -> tuple[Optional[Task], str]:
         task_id = str(task["task_id"])
         try:
             answer = await conn.task_request(
@@ -578,9 +576,7 @@ class Autopilot:
             if not given:
                 self._give_back(conn, repo_id, str(claimed["task_id"]), chat.tag)
 
-    async def _landing(
-        self, event: NormalizedEvent, binding: "RepoBinding", task: Task, tasks: list[Task]
-    ) -> str:
+    async def _landing(self, event: NormalizedEvent, binding: "RepoBinding", task: Task, tasks: list[Task]) -> str:
         """What to pull first and how the work lands (hivelane/landing.py).
         When that cannot be told, the careful way: a pull request."""
         from hivelane.repos import repo_root

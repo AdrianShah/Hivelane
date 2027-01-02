@@ -96,6 +96,5 @@ def resolve_name(explicit: Optional[str], configured: Optional[str], root: Path)
         if name_problem(name) is None:
             return name, source
     raise ConfigError(
-        f"could not work out a display name; pass --name NAME (1-{NAME_MAX_LENGTH} "
-        "letters, digits, '-' or '_')"
+        f"could not work out a display name; pass --name NAME (1-{NAME_MAX_LENGTH} letters, digits, '-' or '_')"
     )

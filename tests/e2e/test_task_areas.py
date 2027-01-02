@@ -17,9 +17,7 @@ from hivelane import areas, crypto
 if TYPE_CHECKING:
     from .conftest import Cluster
 
-pytestmark = pytest.mark.skipif(
-    shutil.which("git") is None, reason="needs git: path keys hang off the repo root"
-)
+pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git: path keys hang off the repo root")
 
 PASSPHRASE = "a shared secret only the team has"
 SEALED = {
@@ -37,10 +35,16 @@ def _repo(tmp_path: Path) -> Path:
 
 
 def _pre_edit(client: Any, repo: Path, rel: str) -> dict[str, Any]:
-    return client.post({
-        "kind": "pre_edit", "agent": "claude-code", "session_id": f"s-{client.name}",
-        "cwd": str(repo), "file_path": str(repo / rel), "old_content": "",
-    })
+    return client.post(
+        {
+            "kind": "pre_edit",
+            "agent": "claude-code",
+            "session_id": f"s-{client.name}",
+            "cwd": str(repo),
+            "file_path": str(repo / rel),
+            "old_content": "",
+        }
+    )
 
 
 def _task(client: Any, repo: Path, op: str, **fields: Any) -> dict[str, Any]:
@@ -48,10 +52,13 @@ def _task(client: Any, repo: Path, op: str, **fields: Any) -> dict[str, Any]:
 
 
 def _start(cluster: Cluster, room: str, extra: dict[str, Any]) -> list[Any]:
-    return cluster.start_daemons(room, [
-        {"name": "adrian", "batch_seconds": 0.05, **extra},
-        {"name": "sam", "agent": "cursor", "batch_seconds": 0.05, **extra},
-    ])
+    return cluster.start_daemons(
+        room,
+        [
+            {"name": "adrian", "batch_seconds": 0.05, **extra},
+            {"name": "sam", "agent": "cursor", "batch_seconds": 0.05, **extra},
+        ],
+    )
 
 
 @pytest.mark.parametrize("sealed", [False, pytest.param(True, marks=needs_crypto)])

@@ -25,8 +25,17 @@ from hivelane.protocol import AgentKind, Decision, PeerTouch
 # turn_end: the agent finished its turn and is about to go idle
 # (hivelane/autopilot.py); `hold` says how long the hook can wait for an answer.
 EventKind = Literal[
-    "intent", "pre_edit", "post_edit", "plan", "delegate", "subagent_start", "subagent_stop",
-    "pre_shell", "post_shell", "explore", "turn_end",
+    "intent",
+    "pre_edit",
+    "post_edit",
+    "plan",
+    "delegate",
+    "subagent_start",
+    "subagent_stop",
+    "pre_shell",
+    "post_shell",
+    "explore",
+    "turn_end",
 ]
 
 

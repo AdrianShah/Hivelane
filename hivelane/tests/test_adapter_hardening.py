@@ -116,8 +116,13 @@ def test_read_text_caps_size_and_sniffs_binary(tmp_path: Path) -> None:
 def test_hook_event_for_a_huge_file_carries_no_content(tmp_path: Path) -> None:
     big = tmp_path / "huge.log"
     big.write_bytes(b"z" * (2 * base.MAX_CONTENT_BYTES))
-    payload = {"session_id": "s", "cwd": str(tmp_path), "hook_event_name": "PreToolUse",
-               "tool_name": "Write", "tool_input": {"file_path": str(big), "content": "x"}}
+    payload = {
+        "session_id": "s",
+        "cwd": str(tmp_path),
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Write",
+        "tool_input": {"file_path": str(big), "content": "x"},
+    }
     (event,) = claude_code.ADAPTER.normalize(payload)
     assert event["old_content"] is None
     assert len(hook_json.dumps(event)) < 4096
@@ -189,8 +194,14 @@ def test_cursor_reinstall_upgrades_and_adds_version(tmp_path: Path) -> None:
 
 def test_gemini_failed_tool_is_not_an_edit(workdir: Path) -> None:
     """#30"""
-    payload = {"session_id": "s", "cwd": str(workdir), "hook_event_name": "AfterTool", "tool_name": "replace",
-               "tool_input": {"file_path": "room.py"}, "tool_response": {"error": "old_string not found"}}
+    payload = {
+        "session_id": "s",
+        "cwd": str(workdir),
+        "hook_event_name": "AfterTool",
+        "tool_name": "replace",
+        "tool_input": {"file_path": "room.py"},
+        "tool_response": {"error": "old_string not found"},
+    }
     assert gemini_cli.ADAPTER.normalize(payload) == []
     payload["tool_response"] = {"llmContent": "ok"}
     assert [e["kind"] for e in gemini_cli.ADAPTER.normalize(payload)] == ["post_edit"]
@@ -219,8 +230,16 @@ def test_hivelane_commands_are_recognised(command: str, agent: str) -> None:
 
 @pytest.mark.parametrize(
     "command",
-    ["./scripts/lint-hivelane hooks.sh", "echo hivelane hook claude-code", "hivelane hook nope", "hivelane up",
-     "my-hivelane hook claude-code", "hivelane hooks claude-code", None, 3],
+    [
+        "./scripts/lint-hivelane hooks.sh",
+        "echo hivelane hook claude-code",
+        "hivelane hook nope",
+        "hivelane up",
+        "my-hivelane hook claude-code",
+        "hivelane hooks claude-code",
+        None,
+        3,
+    ],
 )
 def test_lookalike_commands_are_not_ours(command: Any) -> None:
     """#4: only hivelane itself (or behind a launcher) counts; in `echo
@@ -266,8 +285,12 @@ def test_absolute_path_entry_is_not_duplicated(tmp_path: Path) -> None:
     """#6 / T9"""
     absolute = r'"C:\venv\Scripts\hivelane.exe" hook claude-code'
     desired = claude_code.hook_settings()
-    settings = {"hooks": {e: [{**g, "hooks": [{**h, "command": absolute} for h in g["hooks"]]} for g in groups]
-                          for e, groups in desired.items()}}
+    settings = {
+        "hooks": {
+            e: [{**g, "hooks": [{**h, "command": absolute} for h in g["hooks"]]} for g in groups]
+            for e, groups in desired.items()
+        }
+    }
     assert hook_install.merge_hooks(settings, desired) == []
     assert all(len(groups) == len(desired[e]) for e, groups in settings["hooks"].items())
     assert sorted(hook_install.remove_hooks(settings)) == sorted(desired)
@@ -406,12 +429,18 @@ def test_hook_command_falls_back_to_an_absolute_path(
 
 @pytest.mark.parametrize(
     "token,ok",
-    [("t" * 43, True), ("short", False), ("a" * 31, False), ("a" * 32, True), ("a" * 600, False),
-     ("a" * 40 + "=", False), ("a" * 40 + "+", False), ("a-b_" * 10, True)],
+    [
+        ("t" * 43, True),
+        ("short", False),
+        ("a" * 31, False),
+        ("a" * 32, True),
+        ("a" * 600, False),
+        ("a" * 40 + "=", False),
+        ("a" * 40 + "+", False),
+        ("a-b_" * 10, True),
+    ],
 )
-def test_hook_and_auth_agree_on_tokens(
-    token: str, ok: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_hook_and_auth_agree_on_tokens(token: str, ok: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """#26"""
     assert hook_fast.MIN_TOKEN_CHARS == auth.MIN_TOKEN_CHARS
     assert hook_fast.MAX_TOKEN_CHARS == auth.MAX_TOKEN_CHARS

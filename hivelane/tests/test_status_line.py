@@ -38,9 +38,9 @@ def test_the_line_never_fails(tmp_path: Path) -> None:
     assert status_cli.format_status_line({"repos": [repo(tmp_path, connected=False)]}, tmp_path, color=False).endswith(
         "connecting"
     )
-    assert status_cli.format_status_line({"repos": [repo(tmp_path, fatal="room gone")]}, tmp_path, color=False).endswith(
-        "stopped"
-    )
+    assert status_cli.format_status_line(
+        {"repos": [repo(tmp_path, fatal="room gone")]}, tmp_path, color=False
+    ).endswith("stopped")
     # The single-room `hivelane join` daemon's flat shape.
     flat = {"room": "ZZZZZZZZ", "connected": True, "peers": [], "root": str(tmp_path)}
     assert status_cli.format_status_line(flat, tmp_path, color=False) == "⬡ ● ZZZZZZZZ · 1 agent"

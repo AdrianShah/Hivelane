@@ -73,7 +73,7 @@ def test_a_shared_note_has_the_shorter_cap() -> None:
 
 
 def test_context_is_one_clean_capped_line() -> None:
-    text = base.ack_context({"context": "a\nb`c\"‮" + "x" * 5000})
+    text = base.ack_context({"context": 'a\nb`c"‮' + "x" * 5000})
     assert "\n" not in text and "`" not in text and '"' not in text and "‮" not in text
     assert len(text) <= base.MAX_CONTEXT_CHARS
 

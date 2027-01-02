@@ -121,7 +121,9 @@ def _unlanded(task: Mapping[str, Any]) -> bool:
 
 
 def _held_up(task_id: str, tasks: Iterable[Mapping[str, Any]]) -> list[str]:
-    return [str(t.get("task_id")) for t in tasks if t.get("status") == "open" and task_id in (t.get("depends_on") or [])]
+    return [
+        str(t.get("task_id")) for t in tasks if t.get("status") == "open" and task_id in (t.get("depends_on") or [])
+    ]
 
 
 # --- judging one task (blocking: runs in a worker thread) ------------------------
@@ -140,7 +142,10 @@ def _pr_has_commit(root: Path, number: int, commit: str) -> bool:
     try:
         done = subprocess.run(
             [gh, "pr", "view", str(int(number)), "--repo", repo, "--json", "headRefOid"],
-            capture_output=True, stdin=subprocess.DEVNULL, timeout=GH_TIMEOUT, check=False,
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            timeout=GH_TIMEOUT,
+            check=False,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         head = landing_git.clean_commit(json.loads(done.stdout or b"{}").get("headRefOid"))
@@ -160,7 +165,9 @@ def _unpushed(root: Path, branch: str, commit: str) -> bool:
     )
 
 
-def judge(root: Path, task: Mapping[str, Any], policy: Any, *, home: Optional[Path] = None, mine: bool = True) -> Verdict:
+def judge(
+    root: Path, task: Mapping[str, Any], policy: Any, *, home: Optional[Path] = None, mine: bool = True
+) -> Verdict:
     """What task waits for, as this machine sees it. home: the directory it
     was finished from. mine: it was finished here, so its work can be looked
     for when no commit was recorded."""
@@ -208,9 +215,7 @@ def judge(root: Path, task: Mapping[str, Any], policy: Any, *, home: Optional[Pa
     return verdict
 
 
-def _judge_pr(
-    root: Path, verdict: Verdict, policy: Any, branch: str, commit: str, number: int, shared: str
-) -> Verdict:
+def _judge_pr(root: Path, verdict: Verdict, policy: Any, branch: str, commit: str, number: int, shared: str) -> Verdict:
     verdict.waits_for = "pull_request"
     on_shared = branch == shared
     state = None
@@ -357,7 +362,9 @@ class LandingWatch:
         conn = binding.connection
         roots = [await asyncio.to_thread(self._root, binding)]
         if binding.root is None:
-            roots += [home for (server, room, _), home in self._homes.items() if (server, room) == (conn.server, conn.room)]
+            roots += [
+                home for (server, room, _), home in self._homes.items() if (server, room) == (conn.server, conn.room)
+            ]
         found: dict[tuple[str, str, str], Path] = {}
         for root in dict.fromkeys(root for root in roots if root is not None):
             if root.is_dir():
@@ -402,10 +409,9 @@ class LandingWatch:
             return 0
         tasks = [t for t in reply.get("tasks") or [] if t.get("landing")]
         created = [t for t in tasks if self._is_me(conn, t.get("created_by")) and not t.get("dashboard_tag")]
-        ours = [
-            t for t in tasks
-            if _unlanded(t) and (self._is_me(conn, t.get("claimer")) or t in created)
-        ][:MAX_CHECKED]
+        ours = [t for t in tasks if _unlanded(t) and (self._is_me(conn, t.get("claimer")) or t in created)][
+            :MAX_CHECKED
+        ]
         landed = 0
         if ours:
             policy = await asyncio.to_thread(_rules().read_policy, root)
@@ -466,7 +472,9 @@ class LandingWatch:
 
     # --- finishing a task ----------------------------------------------------------
 
-    async def where(self, binding: "RepoBinding", repo_id: str, cwd: str, task_id: str, given: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    async def where(
+        self, binding: "RepoBinding", repo_id: str, cwd: str, task_id: str, given: dict[str, Any]
+    ) -> tuple[dict[str, Any], str]:
         """(branch, commit and pr to send with `done`, what to tell whoever
         finished it). given: what they named themselves, which wins. Never
         raises, and never keeps a task from being finished."""
@@ -564,7 +572,9 @@ class LandingWatch:
             commit = landing_git.clean_commit(other.get("commit"))
             number = int(other.get("pr") or 0)
             place = f"pull request #{number}" if number else f"commit {commit[:10]}" if commit else ""
-            line = f"- {dep} \"{_words(other.get('title')) or '(no title)'}\", by {_words(other.get('claimer'), 32) or '?'}"
+            line = (
+                f'- {dep} "{_words(other.get("title")) or "(no title)"}", by {_words(other.get("claimer"), 32) or "?"}'
+            )
             line += f", {place}" if place else ""
             here = bool(commit) and landing_git.contains(root, "HEAD", commit) is True
             if here:
@@ -600,7 +610,9 @@ class LandingWatch:
         target = shared or "the shared branch"
         if how == "pr":
             reason = "" if policy.mode == "choose" else f" ({_words(policy.reason, 200).rstrip('.')})"
-            lines.append(f"This repo lands work through pull requests{reason}: push your branch and open one against {target}. Do not push to {target} directly.")
+            lines.append(
+                f"This repo lands work through pull requests{reason}: push your branch and open one against {target}. Do not push to {target} directly."
+            )
         else:
             lines.append(f"This repo lands work by direct pushes to {target}: commit, `git pull --rebase`, then push.")
         if task.get("landing"):
@@ -634,9 +646,13 @@ class LandingWatch:
         rules = _rules()
         policy, team = rules.read_policy(root), _team(root)
         return {
-            "landing": rules.effective(policy, team), "mode": policy.mode, "reason": policy.reason, "team": team,
+            "landing": rules.effective(policy, team),
+            "mode": policy.mode,
+            "reason": policy.reason,
+            "team": team,
             "branch": policy.branch or landing_git.short(landing_git.shared_ref(root)),
-            "auto_merge": policy.auto_merge, "source": policy.source,
+            "auto_merge": policy.auto_merge,
+            "source": policy.source,
         }
 
     async def _tasks(self, binding: "RepoBinding", root: Path) -> tuple[tuple[str, str, str], dict[str, Any]]:
@@ -674,13 +690,21 @@ class LandingWatch:
             mine = self._is_me(conn, task.get("claimer"))
             if verdict.landed and mine:
                 self._soon(key)
-            rows.append({
-                "task_id": task.get("task_id"), "title": task.get("title"), "claimer": task.get("claimer"),
-                "mine": mine, "landing": task.get("landing"), "branch": verdict.branch or task.get("branch"),
-                "commit": verdict.commit or task.get("commit"), "pr": verdict.pr or task.get("pr"),
-                "waits_for": verdict.waits_for, "detail": verdict.detail,
-                "holds_up": _held_up(str(task.get("task_id")), tasks),
-            })
+            rows.append(
+                {
+                    "task_id": task.get("task_id"),
+                    "title": task.get("title"),
+                    "claimer": task.get("claimer"),
+                    "mine": mine,
+                    "landing": task.get("landing"),
+                    "branch": verdict.branch or task.get("branch"),
+                    "commit": verdict.commit or task.get("commit"),
+                    "pr": verdict.pr or task.get("pr"),
+                    "waits_for": verdict.waits_for,
+                    "detail": verdict.detail,
+                    "holds_up": _held_up(str(task.get("task_id")), tasks),
+                }
+            )
         return {"ok": True, "me": reply.get("me"), **await asyncio.to_thread(self._policy, root), "tasks": rows}
 
     async def _mark(self, binding: "RepoBinding", root: Path, task_id: str, body: dict[str, Any]) -> dict[str, Any]:

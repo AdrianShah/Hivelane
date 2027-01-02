@@ -172,10 +172,7 @@ async def serve_connection(room_manager: RoomManager, socket: WebSocket, room_id
             await socket.accept()
             await socket.send_json(
                 RateLimited(
-                    reason=(
-                        "Too many connection attempts from this address. "
-                        "Wait a moment and reconnect."
-                    ),
+                    reason=("Too many connection attempts from this address. Wait a moment and reconnect."),
                     retry_after=allowance.retry_after_seconds,
                 ).model_dump()
             )
@@ -342,9 +339,7 @@ async def serve_spectator(
     voter = f"socket:{id(socket)}"
     quota = limits.TokenBucket(SPECTATOR_MESSAGE_LIMIT) if SPECTATOR_MESSAGE_LIMIT > 0 else None
     catch_up: list[BaseModel] = [room.settings_update(), room.policy_update()]
-    catch_up.extend(
-        user_joined(room, existing) for existing in room.member_ids
-    )
+    catch_up.extend(user_joined(room, existing) for existing in room.member_ids)
     catch_up.extend(room.latest_intents())
     catch_up.extend(room.active_plans())
     catch_up.extend(room.pending_updates())
@@ -546,8 +541,6 @@ async def serve_member(
             for thread in expired:
                 with contextlib.suppress(Exception):
                     await negotiation.notify(room, thread)
-            log.info(
-                "%s left room %s (%d in room)", user_id, redact_code(room_id), room.member_count
-            )
+            log.info("%s left room %s (%d in room)", user_id, redact_code(room_id), room.member_count)
             with contextlib.suppress(Exception):
                 await room.broadcast(UserLeft(user_id=user_id))

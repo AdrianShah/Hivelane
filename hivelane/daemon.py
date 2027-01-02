@@ -502,6 +502,7 @@ class Daemon:
         answer["repo_id"] = repo_id
         answer["root"] = str(binding.root) if binding.root is not None else ""
         return answer
+
     def _negotiation_conns(self, binding: RepoBinding) -> list[RoomConnection]:
         """The repo's connection and its agents' own lane connections: a
         request may have reached any of them."""
@@ -532,8 +533,13 @@ class Daemon:
                 for thread in answer.get("threads") or conn.negotiation.status():
                     threads[thread["thread_id"]] = thread
             ordered = sorted(threads.values(), key=lambda t: float(t.get("updated_at") or 0), reverse=True)
-            return {"ok": bool(threads) or not reasons, "reason": reasons[0] if reasons and not threads else "",
-                    "room": primary.room, "me": primary.name, "threads": ordered}
+            return {
+                "ok": bool(threads) or not reasons,
+                "reason": reasons[0] if reasons and not threads else "",
+                "room": primary.room,
+                "me": primary.name,
+                "threads": ordered,
+            }
         if body.op in ("reply", "yield", "cancel"):
             for conn in conns:
                 thread_id = conn.negotiation.resolve(body.thread_id)
@@ -649,11 +655,7 @@ class Daemon:
             "repo_id": self._binding_repo_id(binding),
             "fatal": conn.fatal,
             # What the team's file set (history_hours only when it says so).
-            "settings": (
-                conn.settings.model_dump(exclude_unset=True)
-                if conn.settings is not None
-                else None
-            ),
+            "settings": (conn.settings.model_dump(exclude_unset=True) if conn.settings is not None else None),
             "ignore": list(binding.ignore.patterns),
             "share_diffs": binding.share_diffs,
             "shell_edits": binding.shell_edits,
@@ -668,19 +670,16 @@ class Daemon:
             "require_approval": conn.require_approval,
             "awaiting_approval": dict(conn.awaiting_approval) if conn.awaiting_approval else None,
             "join_requests": [
-                {k: v for k, v in request.items() if k != "received_at"}
-                for request in conn.pending_join_requests()
+                {k: v for k, v in request.items() if k != "received_at"} for request in conn.pending_join_requests()
             ],
             # Every agent on this machine working in the repo (see Lane).
             "lanes": [lane.describe() for lane in self.lanes.of(conn)],
             # Negotiation threads this repo's agents are party to
             # (hivelane/negotiate.py): what `hivelane status` shows, and the
             # only place an agent that cannot take hook context sees them.
-            "negotiations": [
-                thread
-                for c in self._negotiation_conns(binding)
-                for thread in c.negotiation.status()
-            ][:20],
+            "negotiations": [thread for c in self._negotiation_conns(binding) for thread in c.negotiation.status()][
+                :20
+            ],
             # Teammates' messages held for the user's approval: a count only
             # (the content is shown by `hivelane requests` on a terminal).
             "approvals_pending": sum(len(c.negotiation.held) for c in self._negotiation_conns(binding)),
@@ -758,9 +757,7 @@ class Daemon:
         if binding is not None:
             conn = binding.connection
             if not (
-                binding.auto
-                and conn.fatal_at is not None
-                and time.monotonic() - conn.fatal_at > FATAL_RETRY_SECONDS
+                binding.auto and conn.fatal_at is not None and time.monotonic() - conn.fatal_at > FATAL_RETRY_SECONDS
             ):
                 return binding
             # Turned away a while ago; the room may exist by now.
@@ -858,18 +855,11 @@ class Daemon:
 
     # --- registration ------------------------------------------------------------
 
-    def _shared_connection(
-        self, server: str, room: str, name: str, agent: str
-    ) -> Optional[RoomConnection]:
+    def _shared_connection(self, server: str, room: str, name: str, agent: str) -> Optional[RoomConnection]:
         """A live connection the relay already knows this name by, in this room."""
         ws_url = f"{server.rstrip('/')}/{room}"
         for conn in self._connections():
-            if (
-                conn.ws_url == ws_url
-                and conn.name == name
-                and conn.fatal is None
-                and not conn._closed
-            ):
+            if conn.ws_url == ws_url and conn.name == name and conn.fatal is None and not conn._closed:
                 return conn
         return None
 
@@ -1007,8 +997,7 @@ class Daemon:
                 edit_check_timeout=self._timing["edit_check_timeout"],
                 settings=room_settings,
                 rename_hint=(
-                    "Pick another name (`name` in ~/.hivelane/config.toml or "
-                    "HIVELANE_NAME) and reconnect the repo."
+                    "Pick another name (`name` in ~/.hivelane/config.toml or HIVELANE_NAME) and reconnect the repo."
                 ),
                 e2e_key=e2e_key,
                 owner_token=owner_token,
@@ -1131,9 +1120,7 @@ class Daemon:
         own_names = self.lanes.own_names(binding.connection) if event.kind == "pre_edit" else []
         if lane is not None and event.kind == "pre_edit":
             same_chat, siblings = self.lanes.family_names(lane)
-            ack = await conn.handle_event(
-                event, binding, same_chat=same_chat, siblings=siblings, own_names=own_names
-            )
+            ack = await conn.handle_event(event, binding, same_chat=same_chat, siblings=siblings, own_names=own_names)
             # Still applied: a relay older than same_chat ignores the lists,
             # and then only this ack (not the room's feed) reflects them.
             ack = self.lanes.family_ack(lane, ack)
@@ -1164,7 +1151,9 @@ class Daemon:
         bounded_put(self._status_told, key, True, SESSION_ROOT_MEMORY)
         status = f"{adapter_base.STATUS_ON} for this repo"
         if not conn.live:
-            status += ", but its room is not connected yet; it keeps trying by itself, edits go through unchecked until then"
+            status += (
+                ", but its room is not connected yet; it keeps trying by itself, edits go through unchecked until then"
+            )
         return ack.model_copy(update={"status": status})
 
     async def _with_negotiation(
@@ -1206,6 +1195,7 @@ class Daemon:
             return self.shell.post_shell(event, self.handle_event)  # its task copies the flag
         finally:
             _IN_SHELL_WATCH.reset(token)
+
     # --- shared exploration memory (hivelane/exploration.py) ------------------------
 
     @staticmethod
@@ -1221,10 +1211,7 @@ class Daemon:
         if root is None:
             return EventAck()
         paths = ([event.file_path] if event.file_path else []) + list(event.files or [])
-        rels = [
-            rel for rel in explore_mod.repo_relative(paths, event.cwd, root)
-            if not binding.ignore.matches(rel)
-        ]
+        rels = [rel for rel in explore_mod.repo_relative(paths, event.cwd, root) if not binding.ignore.matches(rel)]
         if not rels:
             return EventAck()
         repo_id = await conn.repo_id_for_cwd(event.cwd, binding)
@@ -1680,9 +1667,7 @@ def _room_settings(
     return RoomSettings.model_validate(settings)
 
 
-def _room_key(
-    settings: Optional[RoomSettings], passphrase: Optional[str], room: str
-) -> Optional[crypto.RoomKey]:
+def _room_key(settings: Optional[RoomSettings], passphrase: Optional[str], room: str) -> Optional[crypto.RoomKey]:
     """The derived key for an e2e room, or None (not e2e, or no passphrase:
     the connection then refuses to join rather than send cleartext)."""
     if settings is None or not settings.e2e or not passphrase:

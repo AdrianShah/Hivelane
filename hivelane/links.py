@@ -126,10 +126,7 @@ class InviteTarget:
         )
 
     def __repr__(self) -> str:
-        return (
-            f"InviteTarget(room={self.room!r}, relay={self.relay!r}, "
-            f"key={self.key!r}, invite={self.invite!r})"
-        )
+        return f"InviteTarget(room={self.room!r}, relay={self.relay!r}, key={self.key!r}, invite={self.invite!r})"
 
 
 def _canonical_room(raw: str) -> str:
@@ -222,7 +219,7 @@ def agent_join_prompt(relay: str, room: str, *, insecure: bool = False, invite: 
     code = _canonical_room(room)
     return (
         f"Join Hivelane room {code} in this repo: install hivelane if needed "
-        f"(`{INSTALL_COMMAND}`), then run `hivelane up --room \"{share_link(relay, room, invite)}\" -y{flags}`."
+        f'(`{INSTALL_COMMAND}`), then run `hivelane up --room "{share_link(relay, room, invite)}" -y{flags}`.'
     )
 
 

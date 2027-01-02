@@ -89,7 +89,9 @@ def register_join(sub: Any, port_help: str, root_help: str) -> None:
         "(without writing .hivelane.toml), and connects the daemon.",
     )
     join_cmd.add_argument("target", metavar="LINK_OR_ROOM", help="invite link (from `hivelane invite`) or room code")
-    join_cmd.add_argument("--relay", default=None, metavar="URL", help="relay URL (default: link's ?relay=, else config/default)")
+    join_cmd.add_argument(
+        "--relay", default=None, metavar="URL", help="relay URL (default: link's ?relay=, else config/default)"
+    )
     join_cmd.add_argument("--name", default=None, help="display name (default: config, git user.name, OS user)")
     join_cmd.add_argument("--root", default=None, metavar="PATH", help=root_help)
     join_cmd.add_argument("--port", type=int, default=None, help=port_help)

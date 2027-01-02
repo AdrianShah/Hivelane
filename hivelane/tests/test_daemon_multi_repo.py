@@ -75,16 +75,20 @@ class StubRelay:
                     else:
                         # Like the real relay: the joiner hears its own
                         # user_joined, which is what admits it.
-                        await ws.send(json.dumps({"type": "user_joined", "user_id": str(data.get("name") or "").lower(), "agent": data.get("agent") or "unknown"}))
+                        await ws.send(
+                            json.dumps(
+                                {
+                                    "type": "user_joined",
+                                    "user_id": str(data.get("name") or "").lower(),
+                                    "agent": data.get("agent") or "unknown",
+                                }
+                            )
+                        )
                     continue
                 self.frames[room].append(data)
                 if data.get("type") == "edit_check":
                     decision = self.decision.get(room, "allow")
-                    others = (
-                        [{"user_id": "sam", "agent": "cursor", "seconds_ago": 3.0}]
-                        if decision != "allow"
-                        else []
-                    )
+                    others = [{"user_id": "sam", "agent": "cursor", "seconds_ago": 3.0}] if decision != "allow" else []
                     await ws.send(
                         json.dumps(
                             {
@@ -167,19 +171,13 @@ def test_events_route_to_their_own_repos_room(tmp_path: Path) -> None:
             await daemon.start()
             await daemon.register(one, "ROOMA", relay=relay.url, name="ada")
             await daemon.register(two, "ROOMB", relay=relay.url, name="ada")
-            await wait_for(
-                lambda: all(r["connected"] for r in daemon.status()["repos"]), "both rooms"
-            )
+            await wait_for(lambda: all(r["connected"] for r in daemon.status()["repos"]), "both rooms")
 
             # From a subdirectory of repo one: keyed on its root, checked in its room.
-            blocked = await daemon.handle_event(
-                event("pre_edit", one / "src", one / "src" / "app.py")
-            )
+            blocked = await daemon.handle_event(event("pre_edit", one / "src", one / "src" / "app.py"))
             assert blocked.decision == "block"
             assert blocked.file_path == "src/app.py"
-            allowed = await daemon.handle_event(
-                event("pre_edit", two, two / "src" / "app.py")
-            )
+            allowed = await daemon.handle_event(event("pre_edit", two, two / "src" / "app.py"))
             assert allowed.decision == "allow"
             await daemon.handle_event(event("intent", two, prompt="tidy repo two"))
             await wait_for(lambda: relay.of_type("ROOMB", "intent"), "repo two's intent")
@@ -191,9 +189,7 @@ def test_events_route_to_their_own_repos_room(tmp_path: Path) -> None:
             assert relay.of_type("ROOMA", "intent") == []
 
             # A repo nobody registered and with no config fails open, silently.
-            ack = await daemon.handle_event(
-                event("pre_edit", elsewhere, elsewhere / "x.py")
-            )
+            ack = await daemon.handle_event(event("pre_edit", elsewhere, elsewhere / "x.py"))
             assert ack.decision == "allow"
             assert sum(len(frames) for frames in relay.frames.values()) == 3
 
@@ -261,9 +257,7 @@ def test_registered_repo_wins_over_single_room_default(tmp_path: Path) -> None:
             daemon = Daemon("MAIN", "ada", server=relay.url)
             await daemon.start()
             await daemon.register(repo, "SIDE", relay=relay.url, name="ada")
-            await wait_for(
-                lambda: all(r["connected"] for r in daemon.status()["repos"]), "both rooms"
-            )
+            await wait_for(lambda: all(r["connected"] for r in daemon.status()["repos"]), "both rooms")
             await daemon.handle_event(event("intent", repo, prompt="side work"))
             await daemon.handle_event(event("intent", other, prompt="main work"))
             await wait_for(
@@ -324,7 +318,13 @@ def test_repo_is_adopted_from_its_project_config(tmp_path: Path) -> None:
             # The version is a fingerprint of the file (hashed, not its text).
             version = hashlib.sha256(b"b\n").hexdigest()[:32]
             assert activity["changes"] == [
-                {"file_path": "src/a.py", "diff": "", "symbols": ["<module>"], "line_ranges": [[1, 1]], "version": version}
+                {
+                    "file_path": "src/a.py",
+                    "diff": "",
+                    "symbols": ["<module>"],
+                    "line_ranges": [[1, 1]],
+                    "version": version,
+                }
             ]
 
             entry = daemon.status()["repos"][0]
@@ -337,9 +337,7 @@ def test_repo_is_adopted_from_its_project_config(tmp_path: Path) -> None:
     asyncio.run(scenario())
 
 
-def test_unconfigured_directories_are_cached_briefly(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_unconfigured_directories_are_cached_briefly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[str] = []
     real = daemon_module.discover_repo
 
@@ -513,9 +511,7 @@ def test_admin_endpoints_register_remove_and_shut_down(tmp_path: Path) -> None:
             run = asyncio.create_task(daemon.run())
             base = f"http://127.0.0.1:{port}"
             headers = {auth.TOKEN_HEADER: daemon.ensure_token()}
-            async with httpx.AsyncClient(
-                base_url=base, timeout=5.0, trust_env=False, headers=headers
-            ) as http:
+            async with httpx.AsyncClient(base_url=base, timeout=5.0, trust_env=False, headers=headers) as http:
                 await wait_for_http(http)
                 body = {
                     "root": str(repo),
@@ -531,11 +527,15 @@ def test_admin_endpoints_register_remove_and_shut_down(tmp_path: Path) -> None:
                 assert response.status_code == 200, response.text
                 entry = response.json()
                 assert (entry["root"], entry["room"], entry["name"], entry["agent"]) == (
-                    str(repo), "TEAM", "ada", "codex",
+                    str(repo),
+                    "TEAM",
+                    "ada",
+                    "codex",
                 )
                 await wait_for(lambda: relay.joins["TEAM"], "the join")
                 assert relay.joins["TEAM"][0]["settings"] == {
-                    "block_window_seconds": 10.0, "warn_window_seconds": 40.0,
+                    "block_window_seconds": 10.0,
+                    "warn_window_seconds": 40.0,
                 }
 
                 # Re-registering unchanged does not bounce the connection.
@@ -554,9 +554,7 @@ def test_admin_endpoints_register_remove_and_shut_down(tmp_path: Path) -> None:
 
                 removed = await http.post("/repos/remove", json={"root": str(repo)})
                 assert removed.json() == {"removed": True}
-                assert (await http.post("/repos/remove", json={"root": str(repo)})).json() == {
-                    "removed": False
-                }
+                assert (await http.post("/repos/remove", json={"root": str(repo)})).json() == {"removed": False}
                 # Disconnected stays disconnected, .hivelane.toml notwithstanding.
                 ack = await http.post(
                     "/events",

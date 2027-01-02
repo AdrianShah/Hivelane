@@ -127,9 +127,7 @@ def test_background_daemon_lifecycle(port: int, home: Path, tmp_path: Path) -> N
     assert f"registered {repo.resolve()}" in log
 
 
-def test_a_daemon_that_dies_on_start_is_reported_with_its_output(
-    port: int, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_daemon_that_dies_on_start_is_reported_with_its_output(port: int, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         hook_fast,
         "daemon_command",
@@ -218,8 +216,15 @@ def test_windows_startup_script(user_dirs: dict[str, Any], home: Path) -> None:
     message = service.install_autostart(4601, platform="win32")
 
     path = (
-        user_dirs["user"] / "AppData" / "Roaming" / "Microsoft" / "Windows" / "Start Menu"
-        / "Programs" / "Startup" / "hivelane-daemon.vbs"
+        user_dirs["user"]
+        / "AppData"
+        / "Roaming"
+        / "Microsoft"
+        / "Windows"
+        / "Start Menu"
+        / "Programs"
+        / "Startup"
+        / "hivelane-daemon.vbs"
     )
     assert str(path) in message
     script = path.read_text(encoding="utf-8")

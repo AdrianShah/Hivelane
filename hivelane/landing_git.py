@@ -210,8 +210,13 @@ def _committed(root: Path | str, rev: str, since: float, scope: list[str], email
     """Whether rev has a commit this person made after `since` that touches
     scope (any file, without one). Commits a pull brought in do not count."""
     code, out = git(
-        root, "log", f"--max-count={MAX_COMMITS}", f"--since={int(since - CLOCK_SLACK)}",
-        "--format=%ce%x00%ae", rev, "--",
+        root,
+        "log",
+        f"--max-count={MAX_COMMITS}",
+        f"--since={int(since - CLOCK_SLACK)}",
+        "--format=%ce%x00%ae",
+        rev,
+        "--",
         # Literal: a file really can be called `app/[id]/page.tsx`.
         *(f":(top,literal){entry}" for entry in scope[:MAX_SCOPE]),
     )
@@ -228,8 +233,8 @@ def worktrees(root: Path | str) -> list[tuple[Path, str]]:
         lines = block.splitlines()
         if not lines or not lines[0].startswith("worktree ") or "bare" in lines:
             continue
-        branch = next((line[len(prefix):] for line in lines if line.startswith(prefix)), "")
-        path = Path(lines[0][len("worktree "):])
+        branch = next((line[len(prefix) :] for line in lines if line.startswith(prefix)), "")
+        path = Path(lines[0][len("worktree ") :])
         if path.is_dir():
             found.append((path, clean_branch(branch)))
     return found[:MAX_WORKTREES]
@@ -284,8 +289,12 @@ def locate(root: Path | str, task: Mapping[str, Any], *, settled: bool = True) -
 
     elsewhere: dict[str, Work] = {}
     code, out = git(
-        root, "for-each-ref", f"--count={MAX_BRANCHES}", "--sort=-committerdate",
-        "--format=%(refname:strip=2)%00%(objectname)%00%(committerdate:unix)", "refs/heads",
+        root,
+        "for-each-ref",
+        f"--count={MAX_BRANCHES}",
+        "--sort=-committerdate",
+        "--format=%(refname:strip=2)%00%(objectname)%00%(committerdate:unix)",
+        "refs/heads",
     )
     for row in out.splitlines() if code == 0 else []:
         name, _, rest = row.partition("\0")

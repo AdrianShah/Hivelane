@@ -144,7 +144,10 @@ def register(sub: Any, run_hook: Callable[[argparse.Namespace], int]) -> None:
         hook_cmd = hook_sub.add_parser(agent_id, help=f"handle one {label} hook invocation")
         hook_cmd.add_argument("--port", type=int, default=None)
         hook_cmd.add_argument(
-            "--hold", type=int, default=0, metavar="SECONDS",
+            "--hold",
+            type=int,
+            default=0,
+            metavar="SECONDS",
             help="let a blocked edit wait this long for its turn, or a finished agent for its next task "
             "(keep it well under the hook's timeout; 0: never)",
         )

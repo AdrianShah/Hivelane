@@ -204,8 +204,12 @@ class AgentLanes:
             task = self._take_delegation(event.session_id, event.subagent_type)
             if task:
                 intent = NormalizedEvent(
-                    kind="intent", agent=event.agent, session_id=event.session_id,
-                    cwd=event.cwd, prompt=task, subagent_id=event.subagent_id,
+                    kind="intent",
+                    agent=event.agent,
+                    session_id=event.session_id,
+                    cwd=event.cwd,
+                    prompt=task,
+                    subagent_id=event.subagent_id,
                     subagent_type=event.subagent_type,
                 )
                 await lane.conn.handle_event(intent, binding)
@@ -216,16 +220,16 @@ class AgentLanes:
         now = time.monotonic()
         agent = event.agent if event.agent in AGENT_KINDS else "unknown"
         lane = Lane(
-            agent=agent, session_id=event.session_id, subagent_id=event.subagent_id or "",
-            subagent_type=event.subagent_type or "", conn=primary, primary=primary,
+            agent=agent,
+            session_id=event.session_id,
+            subagent_id=event.subagent_id or "",
+            subagent_type=event.subagent_type or "",
+            conn=primary,
+            primary=primary,
         )
         worktree = linked_worktree(binding.root)
         holder = self._holders.get(id(primary))
-        if (
-            not event.subagent_id
-            and not worktree
-            and (holder is None or now - holder.last_used > LANE_IDLE_SECONDS)
-        ):
+        if not event.subagent_id and not worktree and (holder is None or now - holder.last_used > LANE_IDLE_SECONDS):
             # The person's first main session in the main checkout is who the
             # repo's own connection stands for, whichever tool it runs in: the
             # connection takes that session's agent as its label. A session in
@@ -268,12 +272,7 @@ class AgentLanes:
         conn.outcomes = self._outcomes
         conn.start()
         deadline = time.monotonic() + LANE_JOIN_WAIT
-        while (
-            not conn.live
-            and conn.fatal is None
-            and conn.awaiting_approval is None
-            and time.monotonic() < deadline
-        ):
+        while not conn.live and conn.fatal is None and conn.awaiting_approval is None and time.monotonic() < deadline:
             await asyncio.sleep(0.02)
         if not conn.live:
             # Not admitted in time (an approval room, a taken name, a full

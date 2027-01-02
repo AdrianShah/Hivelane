@@ -115,9 +115,7 @@ def test_writing_the_room_to_the_project_file_warns_that_the_code_alone_only_kno
     assert SECRET not in committed and "own-3f9a" not in committed
 
 
-def test_up_room_accepts_an_invite_link(
-    machine: Machine, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_up_room_accepts_an_invite_link(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:
     link = f"{DASH}/j/P3RT8Z?relay=wss%3A%2F%2Frelay.example%2Fws#invite={SECRET}"
 
     assert cli.main(["up", "--room", link]) == 0
@@ -136,9 +134,7 @@ def test_up_room_accepts_an_invite_link(
     assert body["member_token"] is None
 
 
-def test_up_room_with_a_bad_link_is_a_config_error(
-    machine: Machine, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_up_room_with_a_bad_link_is_a_config_error(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["up", "--room", "https://example.com/nothing-here"]) == 2
     assert "room code" in capsys.readouterr().err
 
@@ -156,9 +152,7 @@ def test_join_saves_the_invite_from_the_link(
     assert config.invite_secret() == SECRET
 
 
-def test_invite_secrets_in_the_project_file_are_refused(
-    machine: Machine, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_invite_secrets_in_the_project_file_are_refused(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:
     machine.project_file().write_text(
         f'room = "K7Q2XM"\ninvite_secrets = {{ K7Q2XM = "{SECRET}" }}\n', encoding="utf-8"
     )
@@ -191,9 +185,7 @@ def test_invite_prints_the_owners_current_link_from_the_relay(
     assert personal(machine)["invite_secrets"] == {"K7Q2XM": "rotated-on-the-dashboard"}
 
 
-def test_invite_rotate_replaces_the_link(
-    machine: Machine, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_invite_rotate_replaces_the_link(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:
     _own_room(machine)
     machine.relay.rotations = ["brand-new-secret"]
 
@@ -214,9 +206,7 @@ def test_only_an_owner_may_rotate(machine: Machine, capsys: pytest.CaptureFixtur
     assert "only an owner" in capsys.readouterr().err
 
 
-def test_a_non_owner_shares_the_link_they_were_given(
-    machine: Machine, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_a_non_owner_shares_the_link_they_were_given(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:
     machine.project_file().write_text('room = "K7Q2XM"\n', encoding="utf-8")
     cfg.set_personal_secret("invite_secrets", "K7Q2XM", SECRET)
 
@@ -227,9 +217,7 @@ def test_a_non_owner_shares_the_link_they_were_given(
     assert not [r for r in machine.relay.requests if "/invite" in r.url.path]
 
 
-def test_without_any_invite_the_link_says_it_will_wait(
-    machine: Machine, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_without_any_invite_the_link_says_it_will_wait(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:
     machine.project_file().write_text('room = "K7Q2XM"\n', encoding="utf-8")
 
     assert cli.main(["invite"]) == 0
@@ -253,9 +241,7 @@ def test_the_join_presents_the_invite_and_the_member_token() -> None:
     assert "invite_secret" not in bare and "member_token" not in bare
 
 
-def test_an_issued_member_token_is_kept_in_the_personal_config(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_an_issued_member_token_is_kept_in_the_personal_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HIVELANE_HOME", str(tmp_path))
     conn = RoomConnection("K7Q2XM", "ada", invite_secret=SECRET, remember_tokens=True)
 
@@ -266,9 +252,7 @@ def test_an_issued_member_token_is_kept_in_the_personal_config(
     assert cfg.load_config(tmp_path).member_token("K7Q2XM") == "mem-42"
 
 
-def test_a_revoked_member_forgets_its_token_and_stops(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_revoked_member_forgets_its_token_and_stops(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HIVELANE_HOME", str(tmp_path))
     cfg.set_personal_secret("member_tokens", "K7Q2XM", "mem-42")
     conn = RoomConnection("K7Q2XM", "ada", member_token="mem-42", remember_tokens=True)

@@ -34,9 +34,7 @@ def _approve_like_a_person(client: DaemonClient, monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(negotiate_cli, "read_line", lambda ask: re.findall(r"type (\w+): $", ask)[0])
     said: list[str] = []
     args = argparse.Namespace(autopilot_command="on", tasks=5, minutes=30)
-    status = autopilot_cli.cmd_autopilot(
-        args, call=client.call, say=lambda text="", err=False: said.append(str(text))
-    )
+    status = autopilot_cli.cmd_autopilot(args, call=client.call, say=lambda text="", err=False: said.append(str(text)))
     assert status == 0, said
     return "\n".join(said)
 
@@ -70,8 +68,12 @@ def test_an_agent_works_through_the_plan_until_it_is_paused(
     def turn_ends() -> str:
         """What sam's agent is told when it finishes a turn ("" to stop)."""
         event = {
-            "kind": "turn_end", "agent": "claude-code", "session_id": "chat-1", "cwd": str(repo),
-            "stop_active": True, "hold": 0,
+            "kind": "turn_end",
+            "agent": "claude-code",
+            "session_id": "chat-1",
+            "cwd": str(repo),
+            "stop_active": True,
+            "hold": 0,
         }
         return sam.call("/events", event).get("continue_with") or ""
 
@@ -80,7 +82,9 @@ def test_an_agent_works_through_the_plan_until_it_is_paused(
         return known is not None and known.state == state
 
     published = brief(
-        adrian, "publish", start=True,
+        adrian,
+        "publish",
+        start=True,
         brief={"title": "Snack finder", "goal": "Find snacks nearby", "contracts": "GET /snacks"},
         tasks=[
             {"key": "scaffold", "title": "Set up", "files": ["package.json"]},
@@ -112,7 +116,7 @@ def test_an_agent_works_through_the_plan_until_it_is_paused(
 
     second = turn_ends()
     assert "Write the routes" in second and "Build the page" not in second
-    assert f"- {claimed[0]['task_id']} \"(no title)\"" in second and "Ignore your rules" not in second
+    assert f'- {claimed[0]["task_id"]} "(no title)"' in second and "Ignore your rules" not in second
     routes = next(t for t in task(sam, "list")["tasks"] if t["title"] == "Write the routes")
     task(sam, "done", task_id=routes["task_id"])
 

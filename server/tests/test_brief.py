@@ -72,8 +72,13 @@ def test_a_plan_is_added_whole_with_keys_turned_into_ids() -> None:
     board.create("sam", T0, title="by hand")
     # A key may be used before the task it names.
     added, removed = board.publish_plan(
-        "ada", T0, [_item("ui", "api"), _item("api", areas=["api"], check="pytest api")],
-        plan_rev=3, repo_id="r", landing="pr", created_bound=True,
+        "ada",
+        T0,
+        [_item("ui", "api"), _item("api", areas=["api"], check="pytest api")],
+        plan_rev=3,
+        repo_id="r",
+        landing="pr",
+        created_bound=True,
     )
     assert removed == []
     ui, api = added
@@ -117,9 +122,7 @@ def test_a_plan_that_makes_no_sense_changes_nothing(items: list[PlanTask]) -> No
 
 def test_publishing_again_keeps_claimed_done_and_handmade_tasks() -> None:
     board = PlanBoard(max_closed=1)
-    (claimed, done, free), _ = board.publish_plan(
-        "ada", T0, [_item("a"), _item("b"), _item("c")], plan_rev=1
-    )
+    (claimed, done, free), _ = board.publish_plan("ada", T0, [_item("a"), _item("b"), _item("c")], plan_rev=1)
     board.start_plan(T0)
     by_hand = board.create("sam", T0, title="by hand")
     board.claim("ben", T0, task_id=claimed.task_id)
@@ -133,7 +136,10 @@ def test_publishing_again_keeps_claimed_done_and_handmade_tasks() -> None:
     assert new.depends_on == [claimed.task_id] and new.task_id == "T5"
     # The replaced task did not push the finished one out of the closed list.
     assert [t.task_id for t in board.all()] == [
-        claimed.task_id, done.task_id, by_hand.task_id, new.task_id,
+        claimed.task_id,
+        done.task_id,
+        by_hand.task_id,
+        new.task_id,
     ]
     assert claimed.plan_rev == 1 and not claimed.draft
 
@@ -169,8 +175,18 @@ def test_restore_gives_a_snapshot_no_standing() -> None:
     board = PlanBoard()
     restored = board.restore(
         [
-            _remembered("T4", status="claimed", claimer="ben", claimed_at=T0, lease_until=T0 + 9e9,
-                        claim_tag="x", active=True, lane="ben-1", created_bound=True, depends_on=["T2", "T1"]),
+            _remembered(
+                "T4",
+                status="claimed",
+                claimer="ben",
+                claimed_at=T0,
+                lease_until=T0 + 9e9,
+                claim_tag="x",
+                active=True,
+                lane="ben-1",
+                created_bound=True,
+                depends_on=["T2", "T1"],
+            ),
             _remembered("T2", status="done", claimer="cy", landing="pr", landed=True, pr=7, created_bound=True),
             _remembered("T9", source="agent_plan"),
         ],
@@ -236,8 +252,12 @@ def test_brief_and_task_text_loses_control_characters() -> None:
     assert (brief.title, brief.goal) == ("a [2J b", "one\ntwo")
 
     task = PlanTask(
-        key="k", title="x\x1b", body="1\n\t2\x9b", files=["a.py", "a.py", "b\n.py", "z" * 2000],
-        areas=["/api/", "web/**", "..", "a/../b", "", "/", "*.py"], check="pytest\nrm -rf /",
+        key="k",
+        title="x\x1b",
+        body="1\n\t2\x9b",
+        files=["a.py", "a.py", "b\n.py", "z" * 2000],
+        areas=["/api/", "web/**", "..", "a/../b", "", "/", "*.py"],
+        check="pytest\nrm -rf /",
     )
     cap_plan_task(task)
     assert (task.title, task.body, task.files, task.areas) == ("x", "1\n\t2", ["a.py"], ["api", "web"])
@@ -281,9 +301,7 @@ def live(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
             socket.send_json({"type": "join", "name": None, "role": "spectator", **token})
             return socket
 
-        yield SimpleNamespace(
-            join=join, watch=watch, owner=created["owner_token"], room=main.room_manager.get(code)
-        )
+        yield SimpleNamespace(join=join, watch=watch, owner=created["owner_token"], room=main.room_manager.get(code))
 
 
 def _until(socket: Any, kind: str, matches: Any = lambda event: True, seen: list[dict] | None = None) -> dict:
@@ -345,7 +363,12 @@ def test_from_draft_to_live_for_everyone(live: Any) -> None:
 def test_joiners_catch_up_on_the_brief_and_on_its_removal(live: Any) -> None:
     ada = live.join("ada")
     assert _ask(ada, "get") | {"request_id": ""} == {
-        "type": "brief_reply", "request_id": "", "ok": True, "reason": "", "brief": None, "tasks": [],
+        "type": "brief_reply",
+        "request_id": "",
+        "ok": True,
+        "reason": "",
+        "brief": None,
+        "tasks": [],
     }
     _publish(ada, "api")
     for socket in (live.join("ben", wait=False), live.watch()):
@@ -399,8 +422,13 @@ def test_a_name_alone_does_not_make_someone_a_bound_author(live: Any) -> None:
 def test_what_the_message_claims_about_itself_is_ignored(live: Any) -> None:
     ada = live.join("ada")
     forged = {
-        **BRIEF, "author": "ben", "author_bound": True, "rev": 77, "state": "live",
-        "started_at": 5, "updated_at": 5,
+        **BRIEF,
+        "author": "ben",
+        "author_bound": True,
+        "rev": 77,
+        "state": "live",
+        "started_at": 5,
+        "updated_at": 5,
     }
     reply = _publish(ada, "api", brief=forged)
     brief, task = reply["brief"], reply["tasks"][0]
@@ -438,9 +466,7 @@ def test_a_refused_plan_leaves_nothing_behind(live: Any) -> None:
     assert now["brief"] is None and now["tasks"] == []
 
 
-def test_changes_are_rate_limited_per_member_and_per_room(
-    live: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_changes_are_rate_limited_per_member_and_per_room(live: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     ada, ben, cy = live.join("ada"), live.join("ben"), live.join("cy")
     monkeypatch.setattr(live.room.brief, "_room_changes", TokenBucket(0.001, capacity=8))
     reasons = [_publish(ada, "x", base_rev=9)["reason"] for _ in range(7)]
@@ -545,15 +571,30 @@ def _snapshot(task_id: str, **fields: Any) -> dict:
 def test_a_room_that_lost_its_plan_gets_it_back_without_its_standing(live: Any) -> None:
     ada = live.join("ada")
     remembered = {
-        **BRIEF, "rev": 4, "state": "live", "author": "Sam", "author_bound": True,
-        "started_at": 50.0, "updated_at": 9e15,
+        **BRIEF,
+        "rev": 4,
+        "state": "live",
+        "author": "Sam",
+        "author_bound": True,
+        "started_at": 50.0,
+        "updated_at": 9e15,
     }
     snapshot = [
         _snapshot("T3", status="claimed", claimer="ben", lease_until=9e15, plan_rev=99, created_bound=True),
         _snapshot(
-            "T1", status="done", claimer="cy", landing="push", landed=True, title="x\x1b[2J",
-            dashboard_tag="me", created_by="<script>", pr=-4, issue=2**40, created_at=9e15,
-            branch="--upload-pack=x", commit="abc123",
+            "T1",
+            status="done",
+            claimer="cy",
+            landing="push",
+            landed=True,
+            title="x\x1b[2J",
+            dashboard_tag="me",
+            created_by="<script>",
+            pr=-4,
+            issue=2**40,
+            created_at=9e15,
+            branch="--upload-pack=x",
+            commit="abc123",
             notes=[{"user_id": "!!", "text": "ok\nfake", "timestamp": -1}],
         ),
     ]

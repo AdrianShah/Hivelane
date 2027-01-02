@@ -73,9 +73,7 @@ class FakeService:
         return 0
 
     # repos
-    def connect_repo(
-        self, port: int, root: Path, config: Any, *, via_repo_lookup: bool = False
-    ) -> dict[str, Any]:
+    def connect_repo(self, port: int, root: Path, config: Any, *, via_repo_lookup: bool = False) -> dict[str, Any]:
         self.calls.append(("connect_repo", port, Path(root), config))
         entry: dict[str, Any] = {
             "root": str(root),

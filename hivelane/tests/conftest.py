@@ -6,9 +6,7 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
-def _isolated_hivelane_home(
-    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
-) -> None:
+def _isolated_hivelane_home(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory) -> None:
     """Hooks and CLI commands run in-process (and in subprocesses, which
     inherit the environment) must never read or write the developer's real
     ~/.hivelane (token, hook_state, room keys). Tests that care about the home

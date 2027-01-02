@@ -62,22 +62,124 @@ GLOB_CHARS = frozenset("*?[")
 NAME_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
 
 # Commands that never write a file on their own (a redirection still counts).
-READ_ONLY_PROGRAMS = frozenset({
-    "ls", "ll", "la", "cat", "bat", "head", "tail", "less", "more", "grep", "egrep", "fgrep", "rg",
-    "ag", "ack", "fd", "wc", "echo", "printf", "pwd", "which", "where", "type", "file", "stat",
-    "du", "df", "tree", "diff", "cmp", "comm", "uniq", "cut", "tr", "jq", "yq", "true", "false",
-    "test", "[", "[[", "date", "whoami", "uname", "hostname", "ps", "id", "basename", "dirname",
-    "realpath", "readlink", "sleep", "cd", "pushd", "popd", "export", "unset", "alias", "set",
-    "sha1sum", "sha256sum", "shasum", "md5", "md5sum", "column", "nl", "od", "xxd", "hexdump",
-    "strings", "env", "printenv", "locale", "nproc", "uptime", "history", "man", "help", ":",
-    "exit", "return",
-})
-READ_ONLY_GIT = frozenset({
-    "status", "log", "diff", "show", "rev-parse", "ls-files", "ls-tree", "blame", "grep",
-    "describe", "shortlog", "reflog", "cat-file", "rev-list", "merge-base", "name-rev",
-    "whatchanged", "show-ref", "for-each-ref", "check-ignore", "count-objects", "fetch",
-    "remote", "branch", "tag", "config", "help", "version", "--version",
-})
+READ_ONLY_PROGRAMS = frozenset(
+    {
+        "ls",
+        "ll",
+        "la",
+        "cat",
+        "bat",
+        "head",
+        "tail",
+        "less",
+        "more",
+        "grep",
+        "egrep",
+        "fgrep",
+        "rg",
+        "ag",
+        "ack",
+        "fd",
+        "wc",
+        "echo",
+        "printf",
+        "pwd",
+        "which",
+        "where",
+        "type",
+        "file",
+        "stat",
+        "du",
+        "df",
+        "tree",
+        "diff",
+        "cmp",
+        "comm",
+        "uniq",
+        "cut",
+        "tr",
+        "jq",
+        "yq",
+        "true",
+        "false",
+        "test",
+        "[",
+        "[[",
+        "date",
+        "whoami",
+        "uname",
+        "hostname",
+        "ps",
+        "id",
+        "basename",
+        "dirname",
+        "realpath",
+        "readlink",
+        "sleep",
+        "cd",
+        "pushd",
+        "popd",
+        "export",
+        "unset",
+        "alias",
+        "set",
+        "sha1sum",
+        "sha256sum",
+        "shasum",
+        "md5",
+        "md5sum",
+        "column",
+        "nl",
+        "od",
+        "xxd",
+        "hexdump",
+        "strings",
+        "env",
+        "printenv",
+        "locale",
+        "nproc",
+        "uptime",
+        "history",
+        "man",
+        "help",
+        ":",
+        "exit",
+        "return",
+    }
+)
+READ_ONLY_GIT = frozenset(
+    {
+        "status",
+        "log",
+        "diff",
+        "show",
+        "rev-parse",
+        "ls-files",
+        "ls-tree",
+        "blame",
+        "grep",
+        "describe",
+        "shortlog",
+        "reflog",
+        "cat-file",
+        "rev-list",
+        "merge-base",
+        "name-rev",
+        "whatchanged",
+        "show-ref",
+        "for-each-ref",
+        "check-ignore",
+        "count-objects",
+        "fetch",
+        "remote",
+        "branch",
+        "tag",
+        "config",
+        "help",
+        "version",
+        "--version",
+    }
+)
 # find actions that write or run something.
 FIND_WRITES = frozenset({"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls"})
 
@@ -95,7 +197,29 @@ WRAPPERS: dict[str, tuple[frozenset[str], int]] = {
     "ionice": (frozenset({"-c", "-n", "-p"}), 0),
     "stdbuf": (frozenset({"-i", "-o", "-e"}), 0),
     "timeout": (frozenset({"-s", "-k", "--signal", "--kill-after"}), 1),
-    "xargs": (frozenset({"-I", "-i", "-n", "-P", "-d", "-L", "-l", "-s", "-E", "-e", "-a", "--max-args", "--max-procs", "--delimiter", "--arg-file", "--replace"}), 0),
+    "xargs": (
+        frozenset(
+            {
+                "-I",
+                "-i",
+                "-n",
+                "-P",
+                "-d",
+                "-L",
+                "-l",
+                "-s",
+                "-E",
+                "-e",
+                "-a",
+                "--max-args",
+                "--max-procs",
+                "--delimiter",
+                "--arg-file",
+                "--replace",
+            }
+        ),
+        0,
+    ),
     "npx": (frozenset({"-p", "--package", "-c", "--call"}), 0),
     "bunx": (frozenset({"-p", "--package"}), 0),
     "pnpx": (frozenset(), 0),
@@ -114,7 +238,25 @@ RUNNERS: dict[str, frozenset[str]] = {
     "bun": frozenset({"x", "run"}),
     "rye": frozenset({"run"}),
 }
-RUNNER_VALUE_OPTS = frozenset({"--with", "--python", "-p", "--package", "--from", "--project", "--directory", "--env-file", "--group", "--extra", "-w", "--workspace", "--filter", "-C", "--dir"})
+RUNNER_VALUE_OPTS = frozenset(
+    {
+        "--with",
+        "--python",
+        "-p",
+        "--package",
+        "--from",
+        "--project",
+        "--directory",
+        "--env-file",
+        "--group",
+        "--extra",
+        "-w",
+        "--workspace",
+        "--filter",
+        "-C",
+        "--dir",
+    }
+)
 SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
 PYTHONS = frozenset({"python", "python3", "py"})
 
@@ -719,31 +861,106 @@ def _formatter(prog: str, args: list[_Word], res: _Result) -> bool:
     return False
 
 
-PRETTIER_VALUE_OPTS = frozenset({
-    "--config", "--ignore-path", "--plugin", "--parser", "--log-level", "--cache-location",
-    "--cache-strategy", "--print-width", "--tab-width", "--trailing-comma", "--arrow-parens",
-    "--end-of-line", "--prose-wrap", "--quote-props", "--embedded-language-formatting",
-    "--html-whitespace-sensitivity", "--stdin-filepath", "--config-precedence", "--cursor-offset",
-    "--range-start", "--range-end", "--object-wrap", "--experimental-operator-position",
-})
-BLACK_VALUE_OPTS = frozenset({
-    "-l", "--line-length", "-t", "--target-version", "--config", "--include", "--exclude",
-    "--extend-exclude", "--force-exclude", "--stdin-filename", "-W", "--workers",
-    "--python-cell-magics", "--required-version", "--enable-unstable-feature",
-})
-RUFF_VALUE_OPTS = frozenset({
-    "--config", "--select", "--ignore", "--extend-select", "--extend-ignore", "--per-file-ignores",
-    "--extend-per-file-ignores", "--line-length", "--target-version", "--exclude", "--extend-exclude",
-    "--cache-dir", "--output-format", "--stdin-filename", "--fixable", "--unfixable", "-o",
-    "--output-file", "--range", "--extend-fixable", "--dependency-graph",
-})
-ESLINT_VALUE_OPTS = frozenset({
-    "-c", "--config", "--ext", "--parser", "--parser-options", "--resolve-plugins-relative-to",
-    "--rulesdir", "--plugin", "--rule", "--env", "--global", "--ignore-path", "--ignore-pattern",
-    "-f", "--format", "-o", "--output-file", "--max-warnings", "--cache-location",
-    "--cache-strategy", "--stdin-filename", "--fix-type", "--flag", "--concurrency",
-    "--report-unused-disable-directives-severity",
-})
+PRETTIER_VALUE_OPTS = frozenset(
+    {
+        "--config",
+        "--ignore-path",
+        "--plugin",
+        "--parser",
+        "--log-level",
+        "--cache-location",
+        "--cache-strategy",
+        "--print-width",
+        "--tab-width",
+        "--trailing-comma",
+        "--arrow-parens",
+        "--end-of-line",
+        "--prose-wrap",
+        "--quote-props",
+        "--embedded-language-formatting",
+        "--html-whitespace-sensitivity",
+        "--stdin-filepath",
+        "--config-precedence",
+        "--cursor-offset",
+        "--range-start",
+        "--range-end",
+        "--object-wrap",
+        "--experimental-operator-position",
+    }
+)
+BLACK_VALUE_OPTS = frozenset(
+    {
+        "-l",
+        "--line-length",
+        "-t",
+        "--target-version",
+        "--config",
+        "--include",
+        "--exclude",
+        "--extend-exclude",
+        "--force-exclude",
+        "--stdin-filename",
+        "-W",
+        "--workers",
+        "--python-cell-magics",
+        "--required-version",
+        "--enable-unstable-feature",
+    }
+)
+RUFF_VALUE_OPTS = frozenset(
+    {
+        "--config",
+        "--select",
+        "--ignore",
+        "--extend-select",
+        "--extend-ignore",
+        "--per-file-ignores",
+        "--extend-per-file-ignores",
+        "--line-length",
+        "--target-version",
+        "--exclude",
+        "--extend-exclude",
+        "--cache-dir",
+        "--output-format",
+        "--stdin-filename",
+        "--fixable",
+        "--unfixable",
+        "-o",
+        "--output-file",
+        "--range",
+        "--extend-fixable",
+        "--dependency-graph",
+    }
+)
+ESLINT_VALUE_OPTS = frozenset(
+    {
+        "-c",
+        "--config",
+        "--ext",
+        "--parser",
+        "--parser-options",
+        "--resolve-plugins-relative-to",
+        "--rulesdir",
+        "--plugin",
+        "--rule",
+        "--env",
+        "--global",
+        "--ignore-path",
+        "--ignore-pattern",
+        "-f",
+        "--format",
+        "-o",
+        "--output-file",
+        "--max-warnings",
+        "--cache-location",
+        "--cache-strategy",
+        "--stdin-filename",
+        "--fix-type",
+        "--flag",
+        "--concurrency",
+        "--report-unused-disable-directives-severity",
+    }
+)
 
 
 def _unwrap(words: list[_Word]) -> list[_Word]:
@@ -824,7 +1041,9 @@ def _simple(words: list[_Word], res: _Result, depth: int) -> None:
         return
     if prog in SHELLS:
         for k, word in enumerate(args):
-            if word.value == "-c" or (word.value.startswith("-") and not word.value.startswith("--") and "c" in word.value):
+            if word.value == "-c" or (
+                word.value.startswith("-") and not word.value.startswith("--") and "c" in word.value
+            ):
                 if k + 1 < len(args) and args[k + 1].static and depth < MAX_DEPTH:
                     _analyze_into(args[k + 1].value, res, depth + 1)
                 else:

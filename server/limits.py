@@ -313,8 +313,7 @@ class RedisCounterStore:
         self._down_until = self._clock() + self.retry_seconds
         if first_failure:
             log.warning(
-                "Redis rate-limit store unreachable (%s); falling back to "
-                "per-process limits and retrying every %.0fs",
+                "Redis rate-limit store unreachable (%s); falling back to per-process limits and retrying every %.0fs",
                 exc,
                 self.retry_seconds,
             )
@@ -327,9 +326,7 @@ class RedisSlidingWindowLimiter:
     budget, per instance, until Redis answers again.
     """
 
-    def __init__(
-        self, store: RedisCounterStore, *, name: str, fallback: SlidingWindowLimiter
-    ) -> None:
+    def __init__(self, store: RedisCounterStore, *, name: str, fallback: SlidingWindowLimiter) -> None:
         self.store = store
         self.name = name
         self.fallback = fallback
@@ -401,18 +398,14 @@ def build_limiter(
     max_keys: int,
     store: RedisCounterStore | None,
 ) -> RateLimiter:
-    memory = SlidingWindowLimiter(
-        limit=limit, window_seconds=window_seconds, max_keys=max_keys
-    )
+    memory = SlidingWindowLimiter(limit=limit, window_seconds=window_seconds, max_keys=max_keys)
     if store is None:
         return memory
     return RedisSlidingWindowLimiter(store, name=name, fallback=memory)
 
 
 _client = redis_client(config.REDIS_URL) if config.REDIS_URL else None
-redis_store: RedisCounterStore | None = (
-    RedisCounterStore(_client) if _client is not None else None
-)
+redis_store: RedisCounterStore | None = RedisCounterStore(_client) if _client is not None else None
 # Which store the limiters were built on: "redis" or "memory".
 BACKEND = "redis" if redis_store is not None else "memory"
 
@@ -498,9 +491,7 @@ def client_ip(connection: HTTPConnection) -> str:
         if cloudflare:
             return cloudflare
     if config.TRUST_PROXY_HEADER:
-        forwarded = _valid_ip(
-            _forwarded_client(headers.get("x-forwarded-for", ""), config.TRUSTED_PROXY_HOPS)
-        )
+        forwarded = _valid_ip(_forwarded_client(headers.get("x-forwarded-for", ""), config.TRUSTED_PROXY_HOPS))
         if forwarded:
             return forwarded
     client = connection.client

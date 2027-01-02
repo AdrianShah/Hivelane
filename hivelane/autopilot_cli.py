@@ -66,11 +66,17 @@ def register(sub: Any, port_help: str, run: Callable[[argparse.Namespace], int])
 
     on = actions.add_parser("on", parents=[common], help="read the plan, approve it and turn autopilot on")
     on.add_argument(
-        "--tasks", type=_bounded(approval.MAX_RUN_TASKS), default=None, metavar="N",
+        "--tasks",
+        type=_bounded(approval.MAX_RUN_TASKS),
+        default=None,
+        metavar="N",
         help=f"stop a run after N tasks (asked if not given; default {approval.DEFAULT_MAX_TASKS})",
     )
     on.add_argument(
-        "--minutes", type=_bounded(approval.MAX_RUN_MINUTES), default=None, metavar="N",
+        "--minutes",
+        type=_bounded(approval.MAX_RUN_MINUTES),
+        default=None,
+        metavar="N",
         help=f"stop a run after N minutes (asked if not given; default {approval.DEFAULT_MAX_MINUTES})",
     )
     approve = actions.add_parser(
@@ -119,7 +125,7 @@ def _visible_joiner(text: str, index: int) -> bool:
     before = text[index - 1] if index else ""
     if text[index] in "\ufe0e\ufe0f":
         return bool(before) and (before in "0123456789#*" or unicodedata.category(before)[0] in "SP")
-    after = text[index + 1:index + 2]
+    after = text[index + 1 : index + 2]
     return ord(before or "a") > 0x7F and before not in "\u200c\u200d" and ord(after or "a") > 0x7F
 
 
@@ -143,8 +149,10 @@ def _show_line(text: str, encoding: str) -> tuple[str, bool]:
             bad = not _visible_joiner(text, index)
         else:
             bad = (
-                category in ("Cc", "Cf", "Cs", "Zl", "Zp") or code in _BLANK
-                or 0xE0000 <= code <= 0xE0FFF or marks > _MAX_MARKS
+                category in ("Cc", "Cf", "Cs", "Zl", "Zp")
+                or code in _BLANK
+                or 0xE0000 <= code <= 0xE0FFF
+                or marks > _MAX_MARKS
             )
         hidden = hidden or bad
         if not bad and category not in ("Cn", "Co"):
@@ -310,15 +318,20 @@ def _plan(call: Call, cwd: str) -> Plan:
     for task in listed.get("tasks") or []:
         # Steps of an agent's own plan are that agent's, never up for grabs.
         if (
-            not isinstance(task, dict) or task.get("status") not in ("open", "claimed")
+            not isinstance(task, dict)
+            or task.get("status") not in ("open", "claimed")
             or task.get("source") == "agent_plan"
         ):
             continue
         why = problem(task, plan_digest.TASK_FIELDS)
-        items.append(Item(
-            task=task, digest="" if why else plan_digest.task_digest(task), problem=why,
-            source=approval.outside_source(task),
-        ))
+        items.append(
+            Item(
+                task=task,
+                digest="" if why else plan_digest.task_digest(task),
+                problem=why,
+                source=approval.outside_source(task),
+            )
+        )
     if not isinstance(brief, dict):
         return Plan(None, "", sorted(items, key=_task_order))
     return Plan(brief, plan_digest.brief_digest(brief), sorted(items, key=_task_order))
@@ -379,8 +392,11 @@ def _add_hooks(missing: list[tuple[str, str, Path]], say: Say) -> bool:
     changes = turn_end_hooks.install([agent for agent, _, _ in missing])
     for change in changes:
         if change.error:
-            say(f"hivelane: {change.label} will not carry on by itself; its end-of-turn hook was not added: "
-                f"{change.error}", err=True)
+            say(
+                f"hivelane: {change.label} will not carry on by itself; its end-of-turn hook was not added: "
+                f"{change.error}",
+                err=True,
+            )
             continue
         say(f"hivelane: added the end-of-turn hook to {change.label} in {change.path}")
         if change.agent == "codex":
@@ -402,8 +418,10 @@ def _remove_hooks(store: approval.Approvals, say: Say) -> None:
         return
     for change in changes:
         if change.error:
-            say(f"hivelane: {change.label}'s end-of-turn hook was not removed ({change.error}); "
-                "it does nothing now", err=True)
+            say(
+                f"hivelane: {change.label}'s end-of-turn hook was not removed ({change.error}); it does nothing now",
+                err=True,
+            )
         else:
             say(f"hivelane: removed the end-of-turn hook from {change.label} in {change.path}")
 
@@ -496,8 +514,10 @@ def _cmd_on(args: argparse.Namespace, cwd: str, *, call: Call, say: Say) -> int:
         raise _Stop(f"more than {approval.MAX_TASK_DIGESTS} open tasks; finish or cancel some first")
 
     code = label(config.canonical_room(room), 64)
-    say(f"hivelane: the plan in room {code}, by {label(plan.brief.get('author') or 'someone', 64)}. "
-        "Text after | was written by your team, not by Hivelane.\n")
+    say(
+        f"hivelane: the plan in room {code}, by {label(plan.brief.get('author') or 'someone', 64)}. "
+        "Text after | was written by your team, not by Hivelane.\n"
+    )
     rows = render(plan.brief, plan_digest.BRIEF_FIELDS)
     say("\n".join(rows))
     lines = len(rows) + _show_items(shown, say)
@@ -509,7 +529,8 @@ def _cmd_on(args: argparse.Namespace, cwd: str, *, call: Call, say: Say) -> int:
         "  With autopilot on, your agents claim these tasks and work through them without asking you.\n"
         "  A plan or task that changes needs your approval again. Your agents' own permission prompts still apply.\n"
         "  Tasks added later wait for `hivelane autopilot approve`, except from teammates you trust at full: "
-        + (", ".join(trusted) if trusted else "nobody") + "."
+        + (", ".join(trusted) if trusted else "nobody")
+        + "."
     )
     for item in shown:
         if item.source:
@@ -518,15 +539,19 @@ def _cmd_on(args: argparse.Namespace, cwd: str, *, call: Call, say: Say) -> int:
         say("  The plan is still a draft: nothing starts until someone starts it.")
     missing = _missing_hooks()
     if missing:
-        say("  Turning it on also adds a hook to your own agent settings, for every repo, so that an agent "
-            "asks for\n  its next task when it finishes a turn:")
+        say(
+            "  Turning it on also adds a hook to your own agent settings, for every repo, so that an agent "
+            "asks for\n  its next task when it finishes a turn:"
+        )
         for _, name, path in missing:
             say(f"    {name}: {path}")
     limits = approval.Limits(
-        args.tasks or _ask_number(
-            "stop a run after how many tasks?", approval.DEFAULT_MAX_TASKS, approval.MAX_RUN_TASKS, say),
-        args.minutes or _ask_number(
-            "stop a run after how many minutes?", approval.DEFAULT_MAX_MINUTES, approval.MAX_RUN_MINUTES, say),
+        args.tasks
+        or _ask_number("stop a run after how many tasks?", approval.DEFAULT_MAX_TASKS, approval.MAX_RUN_TASKS, say),
+        args.minutes
+        or _ask_number(
+            "stop a run after how many minutes?", approval.DEFAULT_MAX_MINUTES, approval.MAX_RUN_MINUTES, say
+        ),
     )
     bounds = f"{_count(limits.max_tasks, 'task')} or {_count(limits.max_minutes, 'minute')} a run"
     if not negotiate_cli.confirm_by_person(
@@ -539,14 +564,14 @@ def _cmd_on(args: argparse.Namespace, cwd: str, *, call: Call, say: Say) -> int:
         # The same plan again, perhaps from another repo in this room, whose
         # tasks are not listed here: what you approved there still stands.
         digests = [d for d in before.tasks if d not in digests] + digests
-    store.enable(relay, room, plan.digest, digests[-approval.MAX_TASK_DIGESTS:], limits)
+    store.enable(relay, room, plan.digest, digests[-approval.MAX_TASK_DIGESTS :], limits)
     say(f"hivelane: autopilot is on in room {code}, up to {bounds}. Turn it off any time: hivelane autopilot off")
     return 0 if _add_hooks(missing, say) else 1
 
 
 def _fully_trusted(relay: str, room: str, senders: Mapping[str, bool]) -> list[str]:
     prefix = trust.key(relay, room, "")
-    names = sorted(k[len(prefix):] for k, level in trust.load().items() if k.startswith(prefix) and level == "full")
+    names = sorted(k[len(prefix) :] for k, level in trust.load().items() if k.startswith(prefix) and level == "full")
     return [n if senders.get(n) else f"{n} (once the relay recognises that name)" for n in names]
 
 
@@ -578,12 +603,18 @@ def _cmd_approve(args: argparse.Namespace, cwd: str, *, call: Call, say: Say) ->
         return 0
     if not shown:
         _show_left_out(left_out, say)
-        say("hivelane: no other task waits for your approval" if left_out else "hivelane: no task waits for your approval")
+        say(
+            "hivelane: no other task waits for your approval"
+            if left_out
+            else "hivelane: no task waits for your approval"
+        )
         return 0
     say("hivelane: text after | was written by your team, not by Hivelane.")
     lines = _show_items(shown, say)
     _show_left_out(left_out, say)
-    say(f"\nhivelane: that was {_count(len(shown), 'task')} ({lines} lines); your agents may do them without asking you.")
+    say(
+        f"\nhivelane: that was {_count(len(shown), 'task')} ({lines} lines); your agents may do them without asking you."
+    )
     for item in shown:
         if item.source:
             say(f"  Careful: {item.heading()}. Anyone with the link or a GitHub account may have written it.")
@@ -632,8 +663,10 @@ def _cmd_status(cwd: str, *, call: Call, say: Say) -> int:
     if entry is None:
         say(f"hivelane: autopilot is off in room {code}")
         return 0
-    say(f"hivelane: autopilot is on in room {code}, up to {_count(entry.limits.max_tasks, 'task')} "
-        f"or {_count(entry.limits.max_minutes, 'minute')} a run")
+    say(
+        f"hivelane: autopilot is on in room {code}, up to {_count(entry.limits.max_tasks, 'task')} "
+        f"or {_count(entry.limits.max_minutes, 'minute')} a run"
+    )
     try:
         plan = _plan(call, cwd)
     except Exception as exc:  # noqa: BLE001 - what is stored is still worth showing

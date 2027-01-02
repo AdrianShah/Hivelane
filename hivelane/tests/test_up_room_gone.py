@@ -71,9 +71,7 @@ def test_the_replacement_stays_on_the_remembered_relay(owned: Machine) -> None:
     assert cfg.remembered_room(REPO_ID) == (NEW, "wss://relay.example/ws")
 
 
-def test_an_encrypted_room_is_replaced_by_an_encrypted_one(
-    owned: Machine, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_an_encrypted_room_is_replaced_by_an_encrypted_one(owned: Machine, capsys: pytest.CaptureFixture[str]) -> None:
     pytest.importorskip("cryptography")
     assert cli.main(["up", "--e2e"]) == 0
     old_key = cfg.load_config(owned.repo).room_key(OLD)
@@ -123,7 +121,9 @@ def _unreachable(request: httpx.Request) -> httpx.Response:
 )
 def test_only_a_clear_answer_counts_as_gone(monkeypatch: pytest.MonkeyPatch, answer) -> None:
     monkeypatch.setattr(
-        relay_rooms, "http_client", lambda timeout=1.0: httpx.Client(transport=httpx.MockTransport(answer), timeout=timeout)
+        relay_rooms,
+        "http_client",
+        lambda timeout=1.0: httpx.Client(transport=httpx.MockTransport(answer), timeout=timeout),
     )
     assert relay_rooms.owned_room_gone("wss://relay.example/ws", OLD, "owner-secret") is False
 
@@ -143,9 +143,7 @@ def test_an_explicit_room_is_never_replaced(owned: Machine) -> None:
     assert last_room(owned).room == OLD
 
 
-def test_no_invite_until_the_relay_confirms_the_room(
-    owned: Machine, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_no_invite_until_the_relay_confirms_the_room(owned: Machine, capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["up"]) == 0
     owned.service.outcome = {"connected": False}
     capsys.readouterr()
@@ -158,9 +156,7 @@ def test_no_invite_until_the_relay_confirms_the_room(
     assert "invite-secret" not in out and "Share with teammates" not in out
 
 
-def test_a_room_just_created_is_shared_before_it_connects(
-    owned: Machine, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_a_room_just_created_is_shared_before_it_connects(owned: Machine, capsys: pytest.CaptureFixture[str]) -> None:
     owned.service.outcome = {"connected": False}
     assert cli.main(["up"]) == 0
     assert "invite-secret" in capsys.readouterr().out

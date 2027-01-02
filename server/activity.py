@@ -55,9 +55,7 @@ STORED_DIFF_BYTES = 4 * 1024
 # keeps; the oldest snapshots, across members, are dropped past it. Their
 # diffs are cut to STORED_DIFF_BYTES like a touch's. 0 = unlimited.
 # HIVELANE_MAX_LATEST_UPDATE_BYTES_PER_ROOM.
-MAX_LATEST_UPDATE_BYTES_PER_ROOM = int(
-    env_number("HIVELANE_MAX_LATEST_UPDATE_BYTES_PER_ROOM", 16 * 1024 * 1024)
-)
+MAX_LATEST_UPDATE_BYTES_PER_ROOM = int(env_number("HIVELANE_MAX_LATEST_UPDATE_BYTES_PER_ROOM", 16 * 1024 * 1024))
 # Snapshots kept per member (one per repo; oldest evicted).
 MAX_LATEST_UPDATES_PER_MEMBER = 8
 # Paths longer than this are not tracked at all (real paths are far shorter;
@@ -146,8 +144,7 @@ class TouchTable:
                     symbol_seen = {
                         name: seen
                         for name, seen in (
-                            previous.symbol_seen
-                            or {name: previous.timestamp for name in previous.symbols}
+                            previous.symbol_seen or {name: previous.timestamp for name in previous.symbols}
                         ).items()
                         if now - seen <= retention
                     }
@@ -162,13 +159,9 @@ class TouchTable:
                 fresh = list(dict.fromkeys((int(a), int(b)) for a, b in change.line_ranges))
                 fresh_set = set(fresh)
                 if previous is not None and previous.line_ranges:
-                    earlier = previous.range_seen or [
-                        (a, b, previous.timestamp) for a, b in previous.line_ranges
-                    ]
+                    earlier = previous.range_seen or [(a, b, previous.timestamp) for a, b in previous.line_ranges]
                     range_seen = [
-                        (a, b, seen)
-                        for a, b, seen in earlier
-                        if now - seen <= retention and (a, b) not in fresh_set
+                        (a, b, seen) for a, b, seen in earlier if now - seen <= retention and (a, b) not in fresh_set
                     ]
                 range_seen.extend((a, b, now) for a, b in fresh)
                 del range_seen[:-MAX_RANGES_PER_TOUCH]
@@ -222,11 +215,7 @@ class TouchTable:
         self._last_prune_at = now
         for file_path in list(self._file_activity):
             touches = self._file_activity[file_path]
-            for key in [
-                key
-                for key, touch in touches.items()
-                if now - touch.timestamp > retention
-            ]:
+            for key in [key for key, touch in touches.items() if now - touch.timestamp > retention]:
                 self._drop(file_path, key)
 
     def _drop(self, file_path: str, key: tuple[str, str]) -> None:

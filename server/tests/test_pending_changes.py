@@ -83,9 +83,7 @@ def test_warns_on_someone_elses_unpushed_file_long_after_the_touch_window() -> N
     assert [peer.user_id for peer in verdict.peers] == ["adrian"]
     assert verdict.peers[0].kind == "pending"
     # since is 1500 s before the report, the check 600 s after it.
-    assert verdict.reason == (
-        f"adrian has unpushed changes to {FILE} from 35 min ago; pull or coordinate first"
-    )
+    assert verdict.reason == (f"adrian has unpushed changes to {FILE} from 35 min ago; pull or coordinate first")
 
 
 def test_other_files_and_other_repos_are_not_affected() -> None:
@@ -279,7 +277,9 @@ def test_reports_are_bounded_in_bytes(monkeypatch: Any) -> None:
 
 def test_cap_pending_trims_lists_and_drops_long_paths() -> None:
     message = PendingChanges(
-        files=[PendingFile(path=f"f{i}.py", symbols=[f"s{j}" for j in range(100)]) for i in range(MAX_PENDING_FILES + 5)]
+        files=[
+            PendingFile(path=f"f{i}.py", symbols=[f"s{j}" for j in range(100)]) for i in range(MAX_PENDING_FILES + 5)
+        ]
         + [PendingFile(path="x" * 5000)],
         branch="b" * 1000,
     )
@@ -298,9 +298,7 @@ MAX_FRAMES = 16
 
 
 def _ws_join(socket: Any, name: Optional[str], agent: str = "cursor") -> None:
-    socket.send_json(
-        {"type": "join", "name": name, "agent": agent, "protocol_version": PROTOCOL_VERSION}
-    )
+    socket.send_json({"type": "join", "name": name, "agent": agent, "protocol_version": PROTOCOL_VERSION})
 
 
 def _next_frame(socket: Any, type_name: str) -> dict:

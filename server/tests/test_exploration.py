@@ -33,7 +33,9 @@ except ImportError:  # Render rootDir=server
     )
 
 
-def _report(user: str = "bob", paths: tuple[str, ...] = (), summaries: tuple[tuple[str, str], ...] = (), **extra: Any) -> ExplorationReport:
+def _report(
+    user: str = "bob", paths: tuple[str, ...] = (), summaries: tuple[tuple[str, str], ...] = (), **extra: Any
+) -> ExplorationReport:
     return ExplorationReport(
         user_id=user,
         repo_id=extra.pop("repo_id", "repo"),
@@ -51,7 +53,9 @@ def test_record_merges_stamps_and_returns_only_the_change() -> None:
     assert all(p.at == 100.0 for p in first.paths)
     assert first.agent == "claude-code"
 
-    second = store.record(_report(paths=("server/auth/c.py",), summaries=(("server/auth", "tokens live in jwt.py"),)), 110.0)
+    second = store.record(
+        _report(paths=("server/auth/c.py",), summaries=(("server/auth", "tokens live in jwt.py"),)), 110.0
+    )
     assert second is not None
     assert [p.path for p in second.paths] == ["server/auth/c.py"]
     assert second.summaries[0].at == 110.0
@@ -89,7 +93,12 @@ def test_per_member_and_per_room_caps(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(exploration, "MAX_SUMMARIES", 1)
     monkeypatch.setattr(exploration, "MAX_RECORDS", 2)
     store = exploration.ExplorationStore()
-    store.record(_report(paths=tuple(f"d/{i}.py" for i in range(5)), summaries=(("d", "first summary"), ("e", "second summary"))), 1.0)
+    store.record(
+        _report(
+            paths=tuple(f"d/{i}.py" for i in range(5)), summaries=(("d", "first summary"), ("e", "second summary"))
+        ),
+        1.0,
+    )
     (snapshot,) = store.snapshot(2.0)
     assert [p.path for p in snapshot.paths] == ["d/2.py", "d/3.py", "d/4.py"]
     assert [s.area for s in snapshot.summaries] == ["e"]

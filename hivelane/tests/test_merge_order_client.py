@@ -141,7 +141,9 @@ def test_a_cleartext_answer_comes_back_as_json() -> None:
         conn.connected = True
         _answer_next_request(
             conn,
-            _order_frame(repo_id="repo", summary="Land ada's branch first.", steps=[{"user_id": "ada", "branch": "feat"}]),
+            _order_frame(
+                repo_id="repo", summary="Land ada's branch first.", steps=[{"user_id": "ada", "branch": "feat"}]
+            ),
         )
         return await conn.merge_order_request("repo")
 
@@ -155,7 +157,9 @@ def test_a_cleartext_answer_comes_back_as_json() -> None:
 def test_an_e2e_answer_is_revealed_from_the_steps_blobs() -> None:
     key = crypto.derive("correct horse battery", "ROOM")
     path, symbol, branch = "server/room.py", "Room.check_edit", "feat/raj"
-    blob = key.seal("pending", {"v": 1, "files": [{"path": path, "symbols": [symbol]}], "branch": branch, "base": "origin/main"})
+    blob = key.seal(
+        "pending", {"v": 1, "files": [{"path": path, "symbols": [symbol]}], "branch": branch, "base": "origin/main"}
+    )
     hp, hs, hb = key.hash(path), key.hash(symbol), key.hash(branch)
 
     async def scenario() -> dict[str, Any]:
@@ -166,7 +170,10 @@ def test_an_e2e_answer_is_revealed_from_the_steps_blobs() -> None:
             _order_frame(
                 repo_id=key.repo_token("repo"),
                 summary=f"Land raj's branch first; ada then rebases over {hp} ({hs}).",
-                steps=[{"user_id": "raj", "branch": hb, "e2e": blob, "reason": "Land first."}, {"user_id": "ada", "branch": "h:" + "9" * 32}],
+                steps=[
+                    {"user_id": "raj", "branch": hb, "e2e": blob, "reason": "Land first."},
+                    {"user_id": "ada", "branch": "h:" + "9" * 32},
+                ],
                 pairs=[{"a": "ada", "b": "raj", "files": [{"path": hp, "scope": "symbol", "symbols": [hs]}]}],
             ),
         )
@@ -178,12 +185,20 @@ def test_an_e2e_answer_is_revealed_from_the_steps_blobs() -> None:
     assert plan["summary"] == f"Land raj's branch first; ada then rebases over {path} ({symbol})."
     assert plan["steps"][0]["branch"] == branch
     assert plan["steps"][1]["branch"] == "h:" + "9" * 32  # nothing to open it with
-    assert plan["pairs"][0]["files"][0] == {"path": path, "scope": "symbol", "symbols": [symbol], "lines": 0, "weight": 0}
+    assert plan["pairs"][0]["files"][0] == {
+        "path": path,
+        "scope": "symbol",
+        "symbols": [symbol],
+        "lines": 0,
+        "weight": 0,
+    }
 
 
 def test_reveal_tolerates_junk() -> None:
     out = view.reveal({"plans": [None, {"steps": [1, {"user_id": "a"}], "pairs": "x"}]}, str, str)
-    assert out["plans"] == [{"steps": [{"user_id": "a", "branch": "", "reason": ""}], "pairs": [], "repo_id": "", "summary": ""}]
+    assert out["plans"] == [
+        {"steps": [{"user_id": "a", "branch": "", "reason": ""}], "pairs": [], "repo_id": "", "summary": ""}
+    ]
     assert view.pending_names({"files": [{"path": "a", "symbols": ["s", 3]}, "junk"], "branch": "b"}) == ["a", "s", "b"]
 
 
@@ -204,7 +219,11 @@ ANSWER = {
                 {"user_id": "carol", "branch": "docs", "group": -1, "online": False, "reason": "Overlaps nobody."},
             ],
             "pairs": [
-                {"a": "alice", "b": "bob", "files": [{"path": "server/room.py", "scope": "symbol", "symbols": ["Room.check_edit"]}]}
+                {
+                    "a": "alice",
+                    "b": "bob",
+                    "files": [{"path": "server/room.py", "scope": "symbol", "symbols": ["Room.check_edit"]}],
+                }
             ],
         }
     ],
@@ -218,7 +237,10 @@ def _args(**kw: Any) -> argparse.Namespace:
 def test_order_prints_the_order_and_why() -> None:
     said: list[str] = []
     code = order_cli.cmd_order(
-        _args(), call=lambda body: json.loads(json.dumps(ANSWER)), say=lambda t, err=False: said.append(t), prs=lambda root: {}
+        _args(),
+        call=lambda body: json.loads(json.dumps(ANSWER)),
+        say=lambda t, err=False: said.append(t),
+        prs=lambda root: {},
     )
     assert code == 0
     text = said[0]
@@ -246,7 +268,9 @@ def test_order_json_maps_branches_to_open_prs(capsys: pytest.CaptureFixture[str]
 def test_order_refusals_explain_themselves() -> None:
     said: list[tuple[str, bool]] = []
     code = order_cli.cmd_order(
-        _args(), call=lambda body: {"ok": False, "reason": "rate_limited"}, say=lambda t, err=False: said.append((t, err))
+        _args(),
+        call=lambda body: {"ok": False, "reason": "rate_limited"},
+        say=lambda t, err=False: said.append((t, err)),
     )
     assert code == 1 and said == [(order_cli.refusal({"reason": "rate_limited"}), True)]
     assert "try again" in said[0][0]
@@ -256,7 +280,12 @@ def test_no_prs_never_calls_gh() -> None:
     def boom(root: str) -> dict:
         raise AssertionError("gh looked up")
 
-    assert order_cli.cmd_order(_args(no_prs=True), call=lambda b: json.loads(json.dumps(ANSWER)), say=lambda t, err=False: None, prs=boom) == 0
+    assert (
+        order_cli.cmd_order(
+            _args(no_prs=True), call=lambda b: json.loads(json.dumps(ANSWER)), say=lambda t, err=False: None, prs=boom
+        )
+        == 0
+    )
 
 
 def test_open_prs_parses_gh_and_fails_quietly() -> None:

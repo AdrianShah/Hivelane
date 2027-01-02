@@ -123,8 +123,12 @@ def parse_table(value: Any) -> dict[str, Setting]:
             continue
         repo, number, visibility = raw.get("repo"), raw.get("id"), raw.get("visibility")
         if (
-            isinstance(repo, str) and _REPO.match(repo) and visibility in VISIBILITIES
-            and isinstance(number, int) and not isinstance(number, bool) and key.rsplit("|", 1)[1]
+            isinstance(repo, str)
+            and _REPO.match(repo)
+            and visibility in VISIBILITIES
+            and isinstance(number, int)
+            and not isinstance(number, bool)
+            and key.rsplit("|", 1)[1]
         ):
             relay, room, repo_id = key.split("|")
             table[setting_key(relay, room, repo_id)] = Setting(repo, number, str(visibility))
@@ -139,9 +143,9 @@ def load_settings() -> dict[str, Setting]:
 
 
 def _write_settings(table: Mapping[str, Setting]) -> None:
-    config.write_personal_config(**{
-        TABLE: {k: {"repo": s.repo, "id": s.repo_number, "visibility": s.visibility} for k, s in table.items()}
-    })
+    config.write_personal_config(
+        **{TABLE: {k: {"repo": s.repo, "id": s.repo_number, "visibility": s.visibility} for k, s in table.items()}}
+    )
 
 
 def turn_on(key: str, setting: Setting) -> None:
@@ -242,8 +246,14 @@ class Gh:
         options: dict[str, Any] = {"input": body} if body is not None else {"stdin": subprocess.DEVNULL}
         try:
             return self._run(
-                [gh, *args], cwd=cwd or str(Path.home()), capture_output=True, timeout=GH_TIMEOUT,
-                check=False, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **options,
+                [gh, *args],
+                cwd=cwd or str(Path.home()),
+                capture_output=True,
+                timeout=GH_TIMEOUT,
+                check=False,
+                env=env,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                **options,
             )
         except subprocess.TimeoutExpired:
             raise GhError(0, "GitHub did not answer in time") from None
@@ -785,9 +795,9 @@ class GithubMirror:
         if now < job.settle_until or (pending and 0 <= now - pending < SETTLE_SECONDS):
             return False
         if pending or job.index is None or self._created(task) < job.index_since:
-            await self._list_issues(job, min(
-                self._created(t) for k, t in tasks.items() if not job.state.issues.get(k, {}).get("number")
-            ))
+            await self._list_issues(
+                job, min(self._created(t) for k, t in tasks.items() if not job.state.issues.get(k, {}).get("number"))
+            )
         found = (job.index or {}).get(key)
         if found:
             entry.update(number=found, own=True, sent="")
@@ -958,7 +968,8 @@ class GithubMirror:
         if VISIBILITIES.index(visibility) > VISIBILITIES.index(job.setting.visibility):
             raise Stopped(
                 f"{job.setting.repo} is {visibility} now and was {job.setting.visibility} when the mirror "
-                "was turned on; turn it on again if its tasks may be read there", pause=RECHECK_SECONDS,
+                "was turned on; turn it on again if its tasks may be read there",
+                pause=RECHECK_SECONDS,
             )
         problem = cannot_mirror(data)
         if problem:
@@ -988,7 +999,9 @@ class GithubMirror:
         who = f"{login}'s" if login else "another"
         return Stopped(
             f"{who} machine already mirrors this repo (label `{LOCK_LABEL}`). If it no longer does, run "
-            "`hivelane github mirror on --take-over`", held=True, pause=RECHECK_SECONDS,
+            "`hivelane github mirror on --take-over`",
+            held=True,
+            pause=RECHECK_SECONDS,
         )
 
     async def _take_lock(self, job: Job) -> None:
@@ -997,10 +1010,16 @@ class GithubMirror:
             # The id must outlive a crash, or this machine would lock itself out.
             await self._save(job)
             try:
-                await self._write(job, "POST", "labels", {
-                    "name": LOCK_LABEL, "color": "ededed",
-                    "description": f"Hivelane mirror {job.state.owner} run by {job.login}"[:100],
-                })
+                await self._write(
+                    job,
+                    "POST",
+                    "labels",
+                    {
+                        "name": LOCK_LABEL,
+                        "color": "ededed",
+                        "description": f"Hivelane mirror {job.state.owner} run by {job.login}"[:100],
+                    },
+                )
             except GhError as exc:
                 if exc.status != 422:
                     raise
@@ -1033,8 +1052,10 @@ class GithubMirror:
                 self._writes.popleft()
             if len(self._writes) >= MAX_WRITES_PER_HOUR:
                 raise GhError(
-                    429, "many changes at once; the rest follows within the hour",
-                    retry_after=self._writes[0] + 3600 - now, limited=True,
+                    429,
+                    "many changes at once; the rest follows within the hour",
+                    retry_after=self._writes[0] + 3600 - now,
+                    limited=True,
                 )
             wait = self._last_write + WRITE_GAP_SECONDS - now
             if 0 < wait <= WRITE_GAP_SECONDS:
@@ -1101,8 +1122,13 @@ class GithubMirror:
                 holder = None
             other = holder is not None and holder[0] != State.load(repo_id).owner
             return {
-                "ok": True, "repo": repo, "id": data["id"], "visibility": visibility_of(data),
-                "login": self._login(host), "held": other, "holder": holder[1] if other and holder else "",
+                "ok": True,
+                "repo": repo,
+                "id": data["id"],
+                "visibility": visibility_of(data),
+                "login": self._login(host),
+                "held": other,
+                "holder": holder[1] if other and holder else "",
             }
 
         try:

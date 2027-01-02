@@ -21,20 +21,23 @@ def _task(**fields: Any) -> dict[str, Any]:
     return {"task_id": "T3", "title": "Do it", "status": "open", "created_by": "sam", "created_at": 1.0, **fields}
 
 
-@pytest.mark.parametrize("raw", [
-    "https://adrianshah.github.io/Hivelane/j/K7Q2XM9P?relay=wss%3A%2F%2Fr.test#key=opensesame&invite=Zk3kd93",
-    "https://boards.example.com/j/OTHER123#invite=Zk3kd93",
-    "invite=Zk3kd93",
-    "wss://relay.example.com/ws/OTHER123",
-    "hivelane up --room OTHER123",
-    "Join Hivelane room OTHER123 in this repo",
-    "the code is k7q2-xm9p",
-    "the code is K7Q2 XM9P",
-    "use hunter2-owner-token",
-    f"token {TOKEN}",
-    # A zero-width space must not hide it from the redactor.
-    f"token {TOKEN[:3]}\u200b{TOKEN[3:]}",
-])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "https://adrianshah.github.io/Hivelane/j/K7Q2XM9P?relay=wss%3A%2F%2Fr.test#key=opensesame&invite=Zk3kd93",
+        "https://boards.example.com/j/OTHER123#invite=Zk3kd93",
+        "invite=Zk3kd93",
+        "wss://relay.example.com/ws/OTHER123",
+        "hivelane up --room OTHER123",
+        "Join Hivelane room OTHER123 in this repo",
+        "the code is k7q2-xm9p",
+        "the code is K7Q2 XM9P",
+        "use hunter2-owner-token",
+        f"token {TOKEN}",
+        # A zero-width space must not hide it from the redactor.
+        f"token {TOKEN[:3]}\u200b{TOKEN[3:]}",
+    ],
+)
 def test_links_codes_and_secrets_are_removed(raw: str) -> None:
     out = scrub(raw, PRIVATE)
     for secret in ("Zk3kd93", "opensesame", "OTHER123", "hunter2", TOKEN[4:]):
@@ -42,10 +45,22 @@ def test_links_codes_and_secrets_are_removed(raw: str) -> None:
     assert not re.search(r"k7q2[\s-]?xm9p", out, re.IGNORECASE)
 
 
-@pytest.mark.parametrize("raw", [
-    "/Users/jane/notes.txt", "see /Users/Jane Doe/notes.txt", "/home/jane/x", "~/x/jane", "~jane/x",
-    "C:\\Users\\jane\\x", "C:/Users/jane", "file:///srv/jane", "../jane/x", "(/tmp/jane)", "\\\\nas\\jane",
-])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "/Users/jane/notes.txt",
+        "see /Users/Jane Doe/notes.txt",
+        "/home/jane/x",
+        "~/x/jane",
+        "~jane/x",
+        "C:\\Users\\jane\\x",
+        "C:/Users/jane",
+        "file:///srv/jane",
+        "../jane/x",
+        "(/tmp/jane)",
+        "\\\\nas\\jane",
+    ],
+)
 def test_paths_outside_the_repo_are_removed(raw: str) -> None:
     out = scrub(raw, PRIVATE)
     assert "jane" not in out.lower() and "Doe" not in out and github_text.GONE_PATH in out
@@ -105,8 +120,16 @@ def test_a_long_line_wraps_and_a_huge_body_is_cut() -> None:
 
 def test_names_notes_files_branch_and_check_are_not_published() -> None:
     task = _task(
-        claimer="zelda", status="done", notes=[{"text": "secret note", "user_id": "zelda"}], files=["hidden.py"],
-        branch="wip-branch", commit="deadbeef", check="make check-it", suggested_for="zelda", lane="zelda-claude", pr=12,
+        claimer="zelda",
+        status="done",
+        notes=[{"text": "secret note", "user_id": "zelda"}],
+        files=["hidden.py"],
+        branch="wip-branch",
+        commit="deadbeef",
+        check="make check-it",
+        suggested_for="zelda",
+        lane="zelda-claude",
+        pr=12,
     )
     text = str(issue_payload(task, KEY, PRIVATE)) + github_text.comment_body(task, KEY)
     for private in ("zelda", "sam", "secret note", "hidden.py", "wip-branch", "deadbeef", "check-it"):
@@ -116,7 +139,8 @@ def test_names_notes_files_branch_and_check_are_not_published() -> None:
 
 def test_areas_outside_the_repo_are_dropped() -> None:
     assert area_names(["api", "/etc", "../x", "a/../../b", "~/x", "C:\\x", "h:abcd", "", "api", "web/ui"], PRIVATE) == [
-        "api", "web/ui",
+        "api",
+        "web/ui",
     ]
 
 
@@ -126,14 +150,17 @@ def test_the_marker_counts_only_where_we_write_it() -> None:
     assert marked_key("hello\n" + body) == "" and marked_key(None) == ""
 
 
-@pytest.mark.parametrize(("fields", "status", "state"), [
-    ({}, "open", "open"),
-    ({"status": "claimed"}, "claimed", "open"),
-    ({"status": "done"}, "done", "closed"),
-    ({"status": "done", "landing": "pr"}, "unlanded", "open"),
-    ({"status": "done", "landing": "push", "landed": True}, "done", "closed"),
-    ({"status": "cancelled"}, "cancelled", "closed"),
-])
+@pytest.mark.parametrize(
+    ("fields", "status", "state"),
+    [
+        ({}, "open", "open"),
+        ({"status": "claimed"}, "claimed", "open"),
+        ({"status": "done"}, "done", "closed"),
+        ({"status": "done", "landing": "pr"}, "unlanded", "open"),
+        ({"status": "done", "landing": "push", "landed": True}, "done", "closed"),
+        ({"status": "cancelled"}, "cancelled", "closed"),
+    ],
+)
 def test_status(fields: dict[str, Any], status: str, state: str) -> None:
     assert github_text.status_of(_task(**fields)) == status
     assert issue_payload(_task(**fields), KEY, PRIVATE)["state"] == state

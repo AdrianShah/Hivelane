@@ -117,11 +117,7 @@ def clamp_hours(hours: object) -> float:
 
 def event_size(event: dict) -> int:
     """The event's compact JSON size in UTF-8 bytes (what the caps count)."""
-    return len(
-        json.dumps(event, separators=(",", ":"), ensure_ascii=False, default=str).encode(
-            "utf-8"
-        )
-    )
+    return len(json.dumps(event, separators=(",", ":"), ensure_ascii=False, default=str).encode("utf-8"))
 
 
 # Feed events replay has no use for: exploration updates are a working cache
@@ -283,9 +279,7 @@ class RoomHistory:
         current: list[dict] = []
         current_bytes = 0
         for event, event_bytes in events:
-            if current and (
-                len(current) >= size or (max_bytes > 0 and current_bytes + event_bytes > max_bytes)
-            ):
+            if current and (len(current) >= size or (max_bytes > 0 and current_bytes + event_bytes > max_bytes)):
                 out.append(current)
                 current, current_bytes = [], 0
             current.append(event)

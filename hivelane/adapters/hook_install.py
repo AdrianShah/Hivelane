@@ -238,7 +238,20 @@ def parse_hook_command(command: Any) -> Optional[tuple[str, list[str], list[str]
 
 PYTHON_PREFIXES: tuple[str, ...] = ("python", "py")
 LAUNCHERS: tuple[str, ...] = (
-    "uv", "uvx", "pipx", "npx", "poetry", "pdm", "rye", "hatch", "run", "exec", "env", "--", "&", "call",
+    "uv",
+    "uvx",
+    "pipx",
+    "npx",
+    "poetry",
+    "pdm",
+    "rye",
+    "hatch",
+    "run",
+    "exec",
+    "env",
+    "--",
+    "&",
+    "call",
 )
 
 
@@ -355,7 +368,12 @@ def merge_hooks(settings: dict[str, Any], desired: dict[str, list[dict[str, Any]
             current = current or _existing_command(_entries(group) or [])
         if current is not None:
             wanted = [
-                {**g, "hooks": _with_command(g["hooks"], keep_user_command(current, _existing_command(g["hooks"]) or current))}
+                {
+                    **g,
+                    "hooks": _with_command(
+                        g["hooks"], keep_user_command(current, _existing_command(g["hooks"]) or current)
+                    ),
+                }
                 for g in groups
             ]
             if all(group in existing for group in wanted):
@@ -410,7 +428,7 @@ def remove_hooks(settings: dict[str, Any], events: Any = None) -> list[str]:
 def _refuse_commented(path: Path, desired: Optional[dict[str, Any]] = None) -> None:
     message = f"{path} has comments, which rewriting it would drop, refusing to overwrite."
     if desired is not None:
-        message += f" Add hivelane's entries by hand under \"hooks\":\n{json.dumps(desired, indent=2)}"
+        message += f' Add hivelane\'s entries by hand under "hooks":\n{json.dumps(desired, indent=2)}'
     raise SettingsError(message)
 
 

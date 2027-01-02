@@ -121,9 +121,7 @@ def take_turn(
             if entry is queues.head(key):
                 # A holder is back: any release to this member is void.
                 entry.released_at = None
-            notices = notify_holders(
-                key, entry, [touch.user_id for touch in verdict.peers], now, is_active
-            )
+            notices = notify_holders(key, entry, [touch.user_id for touch in verdict.peers], now, is_active)
         newest = max((touch.timestamp for touch in verdict.peers), default=now)
         age = max(0.0, now - newest)
         return QueueOutcome(
@@ -143,9 +141,7 @@ def take_turn(
     if claimers:
         taker, since = max(claimers.items(), key=lambda item: item[1])
         reason = f"{taker} just took {file_path} from the wait queue ({int(now - since)}s ago)"
-        wait = suggest.WaitHint(
-            min(block_window, CLAIM_MAX_SECONDS) - (now - since), f"{taker} just took it"
-        )
+        wait = suggest.WaitHint(min(block_window, CLAIM_MAX_SECONDS) - (now - since), f"{taker} just took it")
         ahead = FileTouch(
             user_id=taker,
             file_path=file_path,
@@ -158,13 +154,8 @@ def take_turn(
         )
     elif head is not None and head.user_id != user_id and head.released_at is not None:
         since = head.released_at
-        reason = (
-            f"{head.user_id} is next in line for {file_path} "
-            f"(released to them {int(now - since)}s ago)"
-        )
-        wait = suggest.WaitHint(
-            queues.grace_seconds - (now - since), f"{head.user_id} is next in line"
-        )
+        reason = f"{head.user_id} is next in line for {file_path} (released to them {int(now - since)}s ago)"
+        wait = suggest.WaitHint(queues.grace_seconds - (now - since), f"{head.user_id} is next in line")
         ahead = FileTouch(
             user_id=head.user_id,
             file_path=file_path,
@@ -178,11 +169,7 @@ def take_turn(
         )
     if ahead is not None:
         position, entry = join_line()
-        notices = (
-            notify_holders(key, entry, list(claimers), now, is_active)
-            if entry is not None
-            else []
-        )
+        notices = notify_holders(key, entry, list(claimers), now, is_active) if entry is not None else []
         return QueueOutcome(
             "block",
             [ahead],
@@ -230,19 +217,12 @@ def request_file(
         probe.branch = branch
     holders = blockers(key, probe, now)
     head = queues.head(key)
-    if (
-        queues.enqueue(
-            key, user_id, agent, now, e2e=e2e, symbols=symbols, branch=branch
-        )
-        == 0
-    ):
+    if queues.enqueue(key, user_id, agent, now, e2e=e2e, symbols=symbols, branch=branch) == 0:
         # The line (or the room's table of lines) is full. When nothing
         # holds the file, say so at once; otherwise there is no frame for
         # "line full", and the requester's own timeout answers it.
         if not holders and head is None:
-            released = QueueEntry(
-                user_id=user_id, agent=agent, enqueued_at=now, refreshed_at=now, e2e=e2e
-            )
+            released = QueueEntry(user_id=user_id, agent=agent, enqueued_at=now, refreshed_at=now, e2e=e2e)
             released.released_at = now
             return [QueueNotice("released", user_id, key, released, now)]
         return []

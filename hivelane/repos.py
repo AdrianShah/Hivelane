@@ -75,9 +75,7 @@ def repo_root(start: str) -> Optional[Path]:
     return root
 
 
-def repo_relative_path(
-    file_path: str, cwd: str, root: Optional[Path] = None
-) -> str:
+def repo_relative_path(file_path: str, cwd: str, root: Optional[Path] = None) -> str:
     """Path key shared by every agent in the room.
 
     Keyed on the repo root, not the agent's cwd: teammates run their agents from

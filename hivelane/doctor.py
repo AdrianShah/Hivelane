@@ -58,7 +58,9 @@ def _relay_checks(relay: str) -> list[Check]:
         return checks
 
     if health.status_code != 200:
-        checks.append(Check("Relay reachable", "fail", f"{origin}/health answered HTTP {health.status_code}", relay_fix))
+        checks.append(
+            Check("Relay reachable", "fail", f"{origin}/health answered HTTP {health.status_code}", relay_fix)
+        )
         checks.append(Check("Relay protocol compatible", "skip", "relay unhealthy"))
     else:
         checks.append(Check("Relay reachable", "ok", origin))
@@ -81,8 +83,7 @@ def _relay_checks(relay: str) -> list[Check]:
                     "Clock in sync with the relay",
                     "fail",
                     f"your clock is {abs(skew):.0f}s {ahead} the relay's; conflict windows use timestamps",
-                    "sync your system clock (Windows: Settings > Time & language > Sync now; "
-                    "macOS/Linux: enable NTP)",
+                    "sync your system clock (Windows: Settings > Time & language > Sync now; macOS/Linux: enable NTP)",
                 )
             )
         else:
@@ -134,7 +135,9 @@ def run_doctor_checks(root_arg: Optional[str], port: int) -> list[Check]:
         root = project_root(root_arg)
         checks.append(Check("Git repository", "ok", str(root)))
     except ConfigError as exc:
-        checks.append(Check("Git repository", "fail", str(exc), "cd into your project's git checkout, or pass --root PATH"))
+        checks.append(
+            Check("Git repository", "fail", str(exc), "cd into your project's git checkout, or pass --root PATH")
+        )
 
     config: Optional[HivelaneConfig] = None
     remembered: Optional[tuple[str, str]] = None
@@ -144,7 +147,14 @@ def run_doctor_checks(root_arg: Optional[str], port: int) -> list[Check]:
             try:
                 remembered = cfg.room_of_checkout(root, room_config.repo_id_for_root(root))
             except cfg.ConfigFileError as exc:
-                checks.append(Check(f"{cfg.PROJECT_FILE} valid", "fail", str(exc), f"fix {cfg.personal_config_path()}, then run `hivelane up`"))
+                checks.append(
+                    Check(
+                        f"{cfg.PROJECT_FILE} valid",
+                        "fail",
+                        str(exc),
+                        f"fix {cfg.personal_config_path()}, then run `hivelane up`",
+                    )
+                )
                 remembered = None
         if remembered is not None:
             rem_room, rem_relay = remembered
@@ -153,23 +163,44 @@ def run_doctor_checks(root_arg: Optional[str], port: int) -> list[Check]:
                 has_key = base_cfg.room_key(rem_room, generic_env=False) is not None
                 config = cfg.load_config(root, root=root, room=rem_room, relay=rem_relay, e2e=True if has_key else None)
             except cfg.ConfigFileError as exc:
-                checks.append(Check(f"{cfg.PROJECT_FILE} valid", "fail", str(exc), f"fix {cfg.personal_config_path()}, then run `hivelane up`"))
+                checks.append(
+                    Check(
+                        f"{cfg.PROJECT_FILE} valid",
+                        "fail",
+                        str(exc),
+                        f"fix {cfg.personal_config_path()}, then run `hivelane up`",
+                    )
+                )
             else:
                 checks.append(Check(f"{cfg.PROJECT_FILE} / room", "ok", f"remembered room {rem_room} on {rem_relay}"))
         elif not checks or not checks[-1].label.startswith(cfg.PROJECT_FILE):
             checks.append(
-                Check(f"{cfg.PROJECT_FILE} found", "fail", "no project config or remembered room", "run `hivelane up` (or `hivelane join <invite-link>`)")
+                Check(
+                    f"{cfg.PROJECT_FILE} found",
+                    "fail",
+                    "no project config or remembered room",
+                    "run `hivelane up` (or `hivelane join <invite-link>`)",
+                )
             )
     else:
         try:
             config = cfg.load_config(project.parent)
         except cfg.ConfigFileError as exc:
-            checks.append(Check(f"{cfg.PROJECT_FILE} valid", "fail", str(exc), f"fix {project}, then run `hivelane up`"))
+            checks.append(
+                Check(f"{cfg.PROJECT_FILE} valid", "fail", str(exc), f"fix {project}, then run `hivelane up`")
+            )
         else:
             if config.room:
                 checks.append(Check(f"{cfg.PROJECT_FILE} valid", "ok", f"{project} (room {config.room})"))
             else:
-                checks.append(Check(f"{cfg.PROJECT_FILE} valid", "fail", f"{project} sets no room", "run `hivelane up` to create one"))
+                checks.append(
+                    Check(
+                        f"{cfg.PROJECT_FILE} valid",
+                        "fail",
+                        f"{project} sets no room",
+                        "run `hivelane up` to create one",
+                    )
+                )
 
     claude = detect.get_agent(detect.PRIMARY_AGENT)
     scopes = ([detect.HookScope.project(root)] if root is not None else []) + [detect.HookScope.user()]
@@ -201,14 +232,24 @@ def run_doctor_checks(root_arg: Optional[str], port: int) -> list[Check]:
             raise
         checks.append(Check("Daemon running", "ok", f"port {port}"))
         checks.append(
-            Check("Daemon accepts this token", "fail", str(exc), "use the daemon's HIVELANE_HOME, or `hivelane down` then `hivelane up`")
+            Check(
+                "Daemon accepts this token",
+                "fail",
+                str(exc),
+                "use the daemon's HIVELANE_HOME, or `hivelane down` then `hivelane up`",
+            )
         )
         checks.append(Check("Repo connected", "skip", "daemon refused the token"))
         status = None
     else:
         if status is None:
             checks.append(
-                Check("Daemon running", "fail", f"nothing answering on 127.0.0.1:{port}", f"run `hivelane up` (logs: {svc.log_path()})")
+                Check(
+                    "Daemon running",
+                    "fail",
+                    f"nothing answering on 127.0.0.1:{port}",
+                    f"run `hivelane up` (logs: {svc.log_path()})",
+                )
             )
             checks.append(Check("Repo connected", "skip", "daemon not running"))
         else:
@@ -251,7 +292,12 @@ def _token_check() -> Check:
     if not path.exists():
         return Check(label, "skip", f"{path} not created yet (the daemon creates it on start)")
     if auth.read_token(path) is None:
-        return Check(label, "fail", f"{path} is unreadable or not a token", f"delete {path}, then `hivelane down` and `hivelane up`")
+        return Check(
+            label,
+            "fail",
+            f"{path} is unreadable or not a token",
+            f"delete {path}, then `hivelane down` and `hivelane up`",
+        )
     if os.name != "nt":
         mode = path.stat().st_mode & 0o777
         if mode & 0o077:
@@ -273,7 +319,12 @@ def _transport_check(relay: str, insecure: bool) -> Check:
             "warn",
             f"{relay} is plaintext (allowed by `insecure = true`): paths, diffs and prompts cross the network unencrypted",
         )
-    return Check(label, "fail", f"{relay} is plaintext ws:// to another machine", "use a wss:// relay, or opt in with `insecure = true` on a trusted network")
+    return Check(
+        label,
+        "fail",
+        f"{relay} is plaintext ws:// to another machine",
+        "use a wss:// relay, or opt in with `insecure = true` on a trusted network",
+    )
 
 
 def _e2e_check(config: HivelaneConfig) -> Check:
@@ -315,5 +366,10 @@ def _repo_check(status: dict[str, Any], root: Optional[Path], port: int) -> Chec
     if entry.get("fatal"):
         return Check(label, "fail", str(entry["fatal"]), "fix the cause above, then run `hivelane up` again")
     if not entry.get("connected"):
-        return Check(label, "fail", "registered but not connected to the relay", "see the relay checks below; `hivelane status` shows retries")
+        return Check(
+            label,
+            "fail",
+            "registered but not connected to the relay",
+            "see the relay checks below; `hivelane status` shows retries",
+        )
     return Check(label, "ok", f"room {entry.get('room')} as {entry.get('name')} ({peers_text(entry.get('peers'))})")

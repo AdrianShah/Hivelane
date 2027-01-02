@@ -320,9 +320,7 @@ class NegotiationBoard:
         expired: list[NegotiationThread] = []
         for thread_id, thread in list(self._threads.items()):
             if thread.state == "open":
-                if now >= thread.expires_at or not (
-                    is_active(thread.from_user) and is_active(thread.to_user)
-                ):
+                if now >= thread.expires_at or not (is_active(thread.from_user) and is_active(thread.to_user)):
                     thread.state = "expired"
                     thread.updated_at = now
                     expired.append(thread)
@@ -427,9 +425,7 @@ async def handle(room: Any, socket: "WebSocket", user_id: str, raw: dict) -> Non
             thread = _ask(room, board, user_id, message, text, now)
         elif message.op in ("reply", "yield"):
             outcome = "yielded" if message.op == "yield" else "replied"
-            thread = board.answer(
-                message.thread_id, user_id, outcome, now, text=text, e2e=message.e2e
-            )
+            thread = board.answer(message.thread_id, user_id, outcome, now, text=text, e2e=message.e2e)
             # Bound as of this answer, not the ask: the name may since have
             # been freed and re-taken by an unbound joiner.
             thread.to_bound = room.is_name_bound(user_id)
@@ -485,9 +481,7 @@ def _ask(
         raise NegotiationError("invalid")
     own = {name.strip().lower() for name in message.own_names}
     holders = [
-        holder
-        for holder in room.file_holders(message.repo_id, message.file_path, user_id, now)
-        if holder not in own
+        holder for holder in room.file_holders(message.repo_id, message.file_path, user_id, now) if holder not in own
     ]
     target = message.to_user_id.strip().lower()
     if target == user_id or target in own:

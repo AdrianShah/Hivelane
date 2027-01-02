@@ -39,12 +39,22 @@ def test_run_posts_post_edit_and_forwards_exit_code(tmp_path: Path, posted: list
     repo.mkdir()
     (repo / "room.py").write_text("old", encoding="utf-8")
     script = tmp_path / "fake_agent.py"
-    script.write_text(
-        "import pathlib, sys\npathlib.Path('room.py').write_text('new')\nsys.exit(3)\n", encoding="utf-8"
-    )
+    script.write_text("import pathlib, sys\npathlib.Path('room.py').write_text('new')\nsys.exit(3)\n", encoding="utf-8")
     code = cli.main(
-        ["run", "--agent", "aider", "--root", str(repo), "--interval", "0.05", "--",
-         sys.executable, str(script), "-m", "rename room"]
+        [
+            "run",
+            "--agent",
+            "aider",
+            "--root",
+            str(repo),
+            "--interval",
+            "0.05",
+            "--",
+            sys.executable,
+            str(script),
+            "-m",
+            "rename room",
+        ]
     )
     assert code == 3
     assert posted[0]["kind"] == "intent" and posted[0]["prompt"] == "rename room"

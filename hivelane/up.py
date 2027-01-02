@@ -223,10 +223,7 @@ def _gone_room(
     owner = config.owner_token(room, relay=relay)
     if not owner or not owned_room_gone(relay, room, owner):
         return None
-    say(
-        f"  {mark('info')} room {room} no longer exists: the relay restarted, or nobody "
-        "was in it for a while"
-    )
+    say(f"  {mark('info')} room {room} no longer exists: the relay restarted, or nobody was in it for a while")
     return _Gone(room, relay, effective_e2e(config, room, on_file))
 
 
@@ -395,9 +392,13 @@ def join(args: argparse.Namespace) -> int:
 
     on_file = project_file_values(root)
     existing_file = cfg.canonical_room(config.room) if config.room else None
-    if existing_file and existing_file != room and not cli_common.confirm(
-        f"{cfg.PROJECT_FILE} says room {existing_file}. Join {room} instead?",
-        assume_yes=args.yes,
+    if (
+        existing_file
+        and existing_file != room
+        and not cli_common.confirm(
+            f"{cfg.PROJECT_FILE} says room {existing_file}. Join {room} instead?",
+            assume_yes=args.yes,
+        )
     ):
         raise CommandFailed(f"kept room {existing_file}; nothing else changed")
 

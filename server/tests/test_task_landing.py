@@ -341,7 +341,9 @@ def test_an_encrypted_room_takes_only_hashes(client: TestClient) -> None:
         assert _ask(ada, "done", task_id="T1", commit="abc123")["reason"] == "invalid"
         done = _ask(ada, "done", task_id="T1", e2e="2.where", branch=branch, commit=commit)["task"]
         assert (done["status"], done["branch"], done["commit"]) == ("done", branch, commit)
-        assert _ask(dash, "create", e2e="2.sealed", check="x", as_name="v", dashboard_key="k" * 32)["reason"] == "invalid"
+        assert (
+            _ask(dash, "create", e2e="2.sealed", check="x", as_name="v", dashboard_key="k" * 32)["reason"] == "invalid"
+        )
 
 
 def test_dashboards_still_only_create_and_cancel(client: TestClient) -> None:

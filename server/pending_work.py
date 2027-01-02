@@ -74,9 +74,7 @@ class PendingWork:
         self._pending_work: OrderedDict[tuple[str, str], PendingRecord] = OrderedDict()
         self._pending_bytes = 0
 
-    def record(
-        self, message: PendingChanges, now: float, agent: AgentKind, is_active: IsActive
-    ) -> PendingUpdate:
+    def record(self, message: PendingChanges, now: float, agent: AgentKind, is_active: IsActive) -> PendingUpdate:
         """Store message as its sender's unpushed files in its repo, replacing
         the previous report (an empty list clears it). Returns the dashboards'
         pending_update."""
@@ -99,13 +97,8 @@ class PendingWork:
         if not update.files:
             return update
         cost = 256 + len(update.e2e) + len(update.branch) + len(update.base) + len(update.base_rev)
-        cost += sum(
-            64 + len(f.path) + sum(len(s) for s in f.symbols) + 16 * len(f.line_ranges)
-            for f in update.files
-        )
-        self._pending_work[key] = PendingRecord(
-            update=update, by_path={f.path: f for f in update.files}, cost=cost
-        )
+        cost += sum(64 + len(f.path) + sum(len(s) for s in f.symbols) + 16 * len(f.line_ranges) for f in update.files)
+        self._pending_work[key] = PendingRecord(update=update, by_path={f.path: f for f in update.files}, cost=cost)
         self._pending_bytes += cost
         own = [k for k in self._pending_work if k[0] == message.user_id]
         for old in own[: max(0, len(own) - MAX_PENDING_REPORTS_PER_MEMBER)]:
@@ -214,18 +207,11 @@ class PendingWork:
         age = _pending_age(now - touch.timestamp)
         who = touch.user_id if online else f"{touch.user_id} (offline)"
         if branches_differ(branch, touch.branch):
-            where = (
-                "another branch"
-                if touch.branch.startswith(suggest.HASH_PREFIX)
-                else f"branch {touch.branch}"
-            )
+            where = "another branch" if touch.branch.startswith(suggest.HASH_PREFIX) else f"branch {touch.branch}"
             reason = (
                 f"{who} has unpushed changes to {file_path}{names} on {where} "
                 f"from {age}, this will conflict at merge; coordinate first"
             )
         else:
-            reason = (
-                f"{who} has unpushed changes to {file_path}{names} from {age}; "
-                "pull or coordinate first"
-            )
+            reason = f"{who} has unpushed changes to {file_path}{names} from {age}; pull or coordinate first"
         return [item[0] for item in found], reason

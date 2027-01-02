@@ -79,10 +79,7 @@ SNAPSHOT_TTL = 30 * 60.0
 # Edit-tool post_edits remembered, to keep them out of a shell report.
 MAX_NOTED_EDITS = 2048
 
-WARN_NOTE = (
-    "Hivelane only warns before shell commands (`shell_edits = \"block\"` in .hivelane.toml "
-    "makes this a block)"
-)
+WARN_NOTE = 'Hivelane only warns before shell commands (`shell_edits = "block"` in .hivelane.toml makes this a block)'
 
 # (size, mtime_ns), or None when the path does not exist.
 Stat = Optional[tuple[int, int]]
@@ -218,9 +215,19 @@ def parse_status(raw: bytes) -> tuple[str, dict[str, str], bool]:
 def git_status(root: Path, timeout: float) -> tuple[str, dict[str, str], bool]:
     raw, ok = _bounded_output(
         [
-            "git", "-C", str(root), "--no-optional-locks", "-c", "core.quotePath=false",
-            "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all",
-            "--no-renames", "--ignore-submodules=dirty",
+            "git",
+            "-C",
+            str(root),
+            "--no-optional-locks",
+            "-c",
+            "core.quotePath=false",
+            "status",
+            "--porcelain=v2",
+            "--branch",
+            "-z",
+            "--untracked-files=all",
+            "--no-renames",
+            "--ignore-submodules=dirty",
         ],
         timeout,
         MAX_STATUS_BYTES,
@@ -310,8 +317,12 @@ def known_paths(snapshot: Snapshot) -> dict[str, Stat]:
 
 
 def _is_inside(rel: str) -> bool:
-    return bool(rel) and not rel.startswith("../") and rel != ".." and not os.path.isabs(rel) and not (
-        rel == ".git" or rel.startswith(".git/")
+    return (
+        bool(rel)
+        and not rel.startswith("../")
+        and rel != ".."
+        and not os.path.isabs(rel)
+        and not (rel == ".git" or rel.startswith(".git/"))
     )
 
 
@@ -475,8 +486,13 @@ class ShellWatch:
             checks = [
                 handle(
                     event.model_copy(
-                        update={"kind": "pre_edit", "file_path": path, "old_content": old, "files": None,
-                                "command": None}
+                        update={
+                            "kind": "pre_edit",
+                            "file_path": path,
+                            "old_content": old,
+                            "files": None,
+                            "command": None,
+                        }
                     )
                 )
                 for path, old in zip(paths[:MAX_CHECKS], olds)
@@ -522,11 +538,10 @@ class ShellWatch:
         try:
             before = pending.snapshot
             root = before.root
-            after = await asyncio.to_thread(
-                take_snapshot, root, list(known_paths(before)), self.after_timeout, False
-            )
+            after = await asyncio.to_thread(take_snapshot, root, list(known_paths(before)), self.after_timeout, False)
             rels = [
-                rel for rel in changed_files(before, after)
+                rel
+                for rel in changed_files(before, after)
                 if _is_inside(rel)
                 and not pending.binding.ignore.matches(rel)
                 and not self._edited_since(root, rel, before.taken_at)

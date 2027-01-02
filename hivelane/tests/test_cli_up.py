@@ -46,7 +46,13 @@ def test_first_run_creates_room_without_project_file_and_remembers_it(
     assert machine.relay.urls("POST") == ["http://localhost:8000/rooms"]
     assert not machine.project_file().exists()
     assert cfg.remembered_room("repo-abc123") == ("K7Q2XM", DEFAULT_RELAY)
-    assert hivelane_events(machine) == {"UserPromptSubmit", "PreToolUse", "PostToolUse", "SubagentStart", "SubagentStop"}
+    assert hivelane_events(machine) == {
+        "UserPromptSubmit",
+        "PreToolUse",
+        "PostToolUse",
+        "SubagentStart",
+        "SubagentStop",
+    }
 
     assert machine.service.called("start_background") == [("start_background", 4600)]
     (_, port, root, config) = machine.service.called("connect_repo")[0]
@@ -63,9 +69,7 @@ def test_first_run_creates_room_without_project_file_and_remembers_it(
     assert "pipx install git+https://github.com/AdrianShah/Hivelane && hivelane up --room K7Q2XM\n" in out
 
 
-def test_save_project_flag_writes_project_file(
-    machine: Machine, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_save_project_flag_writes_project_file(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["up", "--save-project"]) == 0
     out = capsys.readouterr().out
     assert project_values(machine) == {"room": "K7Q2XM"}
@@ -91,9 +95,7 @@ def test_second_run_reuses_remembered_room_without_project_file(
     assert "wrote" not in out
 
 
-def test_second_run_reuses_the_project_file_when_present(
-    machine: Machine, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_second_run_reuses_the_project_file_when_present(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["up", "--save-project"]) == 0
     config_bytes = machine.project_file().read_bytes()
     settings_bytes = machine.settings().read_bytes()
@@ -171,9 +173,7 @@ def test_relay_flag_is_normalized_used_remembered_and_shared(
     assert "hivelane up --room K7Q2XM --relay wss://relay.example.com/ws" in out
 
 
-def test_relay_from_the_project_file_is_used_and_shared(
-    machine: Machine, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_relay_from_the_project_file_is_used_and_shared(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:
     machine.project_file().write_text('room = "TEAM42"\nrelay = "wss://r.example/ws"\n', encoding="utf-8")
 
     assert cli.main(["up"]) == 0
@@ -183,9 +183,7 @@ def test_relay_from_the_project_file_is_used_and_shared(
     assert "--room TEAM42 --relay wss://r.example/ws" in out
 
 
-def test_new_room_on_a_personal_relay_records_the_relay(
-    machine: Machine, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_new_room_on_a_personal_relay_records_the_relay(machine: Machine, monkeypatch: pytest.MonkeyPatch) -> None:
     from hivelane import config as cfg
 
     monkeypatch.setenv("HIVELANE_RELAY", "ws://127.0.0.1:9000/ws")
@@ -441,9 +439,7 @@ def test_no_hooks_flag(machine: Machine, capsys: pytest.CaptureFixture[str]) -> 
     assert "--no-hooks" in capsys.readouterr().out
 
 
-def test_claude_code_is_hooked_even_when_not_detected(
-    machine: Machine, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_claude_code_is_hooked_even_when_not_detected(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:
     machine.executables["codex"] = "/usr/bin/codex"
     machine.executables["aider"] = "/usr/bin/aider"
     (machine.home / ".gemini").mkdir()
@@ -451,7 +447,13 @@ def test_claude_code_is_hooked_even_when_not_detected(
     assert cli.main(["up"]) == 0
 
     out = capsys.readouterr().out
-    assert hivelane_events(machine) == {"UserPromptSubmit", "PreToolUse", "PostToolUse", "SubagentStart", "SubagentStop"}
+    assert hivelane_events(machine) == {
+        "UserPromptSubmit",
+        "PreToolUse",
+        "PostToolUse",
+        "SubagentStart",
+        "SubagentStop",
+    }
     assert "Claude Code (not detected): added hooks" in out
     assert "Codex (codex on PATH): added hooks to .codex" in out
     assert "Gemini CLI (~/.gemini): added hooks to .gemini" in out
@@ -493,9 +495,7 @@ def test_foreground_serves_in_process_and_attaches_the_repo(
     assert "connected as ada-lovelace" in out
 
 
-def test_foreground_refuses_when_a_daemon_already_runs(
-    machine: Machine, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_foreground_refuses_when_a_daemon_already_runs(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:
     machine.service.running = True
     assert cli.main(["up", "--foreground"]) == 2
     assert "already running on port 4600" in capsys.readouterr().err
@@ -615,7 +615,13 @@ def test_join_invite_link_saves_key_remembers_room_installs_hooks_and_connects(
     assert not machine.project_file().exists()
     assert cfg.remembered_room("repo-join-1") == ("K7Q2XM", "wss://relay.example/ws")
     assert cfg.load_config(machine.repo).room_key("K7Q2XM") == "given-by-ada-1234567890"
-    assert hivelane_events(machine) == {"UserPromptSubmit", "PreToolUse", "PostToolUse", "SubagentStart", "SubagentStop"}
+    assert hivelane_events(machine) == {
+        "UserPromptSubmit",
+        "PreToolUse",
+        "PostToolUse",
+        "SubagentStart",
+        "SubagentStop",
+    }
 
     (_, port, root, config) = machine.service.called("connect_repo")[0]
     assert port == 4600
@@ -661,7 +667,12 @@ def test_open_leave_key_and_doctor_work_with_remembered_room(
     assert cli.main(["open"]) == 0
     assert opened == ["https://adrianshah.github.io/Hivelane/r/K7Q2XM?relay=ws%3A%2F%2Flocalhost%3A8000%2Fws"]
 
-    monkeypatch.setattr("sys.stdin", cli.io.StringIO("my-secret-passphrase-1234\n") if hasattr(cli, "io") else __import__("io").StringIO("my-secret-passphrase-1234\n"))
+    monkeypatch.setattr(
+        "sys.stdin",
+        cli.io.StringIO("my-secret-passphrase-1234\n")
+        if hasattr(cli, "io")
+        else __import__("io").StringIO("my-secret-passphrase-1234\n"),
+    )
     assert cli.main(["key", "set"]) == 0
     assert cfg.load_config(machine.repo).room_key("K7Q2XM") == "my-secret-passphrase-1234"
 

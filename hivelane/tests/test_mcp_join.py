@@ -48,7 +48,13 @@ def _text(result: dict[str, Any]) -> str:
 def _connected(repo: Path, room: str = "ABCD2345") -> dict[str, Any]:
     return {
         "repos": [
-            {"room": room, "relay": "wss://relay.example.com/ws", "connected": True, "root": str(repo), "peers": ["sam"]}
+            {
+                "room": room,
+                "relay": "wss://relay.example.com/ws",
+                "connected": True,
+                "root": str(repo),
+                "peers": ["sam"],
+            }
         ]
     }
 

@@ -13,7 +13,15 @@ import os
 from typing import Any
 
 from hivelane import cli_common
-from hivelane.cli_common import CommandFailed, ConfigError, project_root, resolve_port, resolve_root, say, service_errors
+from hivelane.cli_common import (
+    CommandFailed,
+    ConfigError,
+    project_root,
+    resolve_port,
+    resolve_root,
+    say,
+    service_errors,
+)
 
 # hivelane.constants, not hivelane.daemon/protocol: those import fastapi,
 # uvicorn and pydantic, which cost every command (even --help) a second.
@@ -67,10 +75,7 @@ def cmd_leave(args: argparse.Namespace) -> int:
         project = cfg.find_project_config(root)
         if project is None:
             if forgot_personal:
-                say(
-                    f"hivelane: forgot the remembered room for {root}; the next `hivelane up` "
-                    "creates a new one"
-                )
+                say(f"hivelane: forgot the remembered room for {root}; the next `hivelane up` creates a new one")
             else:
                 say(f"hivelane: no {cfg.PROJECT_FILE} or remembered room to forget")
             return 0
@@ -158,7 +163,9 @@ def cmd_daemon(args: argparse.Namespace) -> int:
 
 def register(sub: Any, port_help: str, root_help: str) -> None:
     """Add `hivelane bee`, `down` and `leave` to the CLI's parser."""
-    bee_cmd = sub.add_parser("bee", help="show or hide the desktop bee (menu bar, system tray or screen-edge room status)")
+    bee_cmd = sub.add_parser(
+        "bee", help="show or hide the desktop bee (menu bar, system tray or screen-edge room status)"
+    )
     bee_cmd.add_argument("action", choices=["on", "off", "status"], nargs="?", default="status")
     bee_cmd.add_argument("--port", type=int, default=None, help=port_help)
     bee_cmd.set_defaults(func=cmd_bee)

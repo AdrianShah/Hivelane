@@ -63,11 +63,7 @@ class Outbox:
         return self.bulk.qsize() + self.urgent.qsize()
 
     def has_backlog(self) -> bool:
-        return (
-            self.inflight is not None
-            or not self.bulk.empty()
-            or not self.urgent.empty()
-        )
+        return self.inflight is not None or not self.bulk.empty() or not self.urgent.empty()
 
     def put(self, payload: str, *, urgent: bool = False) -> None:
         if urgent:

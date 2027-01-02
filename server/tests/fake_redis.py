@@ -87,6 +87,7 @@ class FakeRedis:
 
     def __getattr__(self, name: str) -> Any:
         if name in COMMANDS:
+
             def command(*args: Any, **kwargs: Any) -> Any:
                 self._round_trip()
                 return getattr(self, f"_{name}")(*args, **kwargs)
@@ -254,9 +255,7 @@ class FakeRedis:
 
 
 # Commands that only read: allowed in a non-transactional pipeline.
-READ_COMMANDS = frozenset(
-    {"get", "hget", "hgetall", "exists", "zscore", "zcard", "zcount", "zrange", "ttl", "pttl"}
-)
+READ_COMMANDS = frozenset({"get", "hget", "hgetall", "exists", "zscore", "zcard", "zcount", "zrange", "ttl", "pttl"})
 
 
 class FakePipeline:
@@ -267,6 +266,7 @@ class FakePipeline:
 
     def __getattr__(self, name: str) -> Any:
         if name in COMMANDS:
+
             def queue(*args: Any, **kwargs: Any) -> FakePipeline:
                 self._queued.append((name, args, kwargs))
                 return self

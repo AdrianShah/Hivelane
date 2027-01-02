@@ -131,9 +131,7 @@ def test_first_claim_wins_and_others_see_the_owner(redis: FakeRedis, clock: Cloc
     assert redis.strings["hivelane:room:ABCDEFGH:owner"] == "a"
 
 
-def test_lease_expires_without_renewal_and_another_instance_takes_it(
-    redis: FakeRedis, clock: Clock
-) -> None:
+def test_lease_expires_without_renewal_and_another_instance_takes_it(redis: FakeRedis, clock: Clock) -> None:
     a, b = _directory(redis, "a", clock), _directory(redis, "b", clock)
     a.claim("ABCDEFGH")
 
@@ -180,9 +178,7 @@ def test_release_only_drops_our_own_lease(redis: FakeRedis, clock: Clock) -> Non
     assert b.claim("ABCDEFGH") == "b"
 
 
-def test_take_over_replaces_a_stale_owner_but_not_a_third_one(
-    redis: FakeRedis, clock: Clock
-) -> None:
+def test_take_over_replaces_a_stale_owner_but_not_a_third_one(redis: FakeRedis, clock: Clock) -> None:
     a, b, c = (_directory(redis, name, clock) for name in "abc")
     a.claim("ABCDEFGH")
 
@@ -254,9 +250,7 @@ def test_a_code_created_on_one_instance_is_routed_to_whoever_claims_it(
 
 
 @pytest.mark.parametrize("code", ["ZZZZZZZZ", "../../etc", "AB"])
-def test_unknown_codes_are_left_to_the_route_and_never_claimed(
-    cluster: Cluster, code: str
-) -> None:
+def test_unknown_codes_are_left_to_the_route_and_never_claimed(cluster: Cluster, code: str) -> None:
     a = cluster.manager("a")
 
     route = a.route(code)
@@ -373,9 +367,7 @@ def test_release_leases_hands_rooms_over_at_shutdown(cluster: Cluster) -> None:
     assert b.route(code) == RoomRoute(code, "b", True)
 
 
-def test_renew_leases_notices_a_lost_room(
-    cluster: Cluster, clock: Clock, caplog: pytest.LogCaptureFixture
-) -> None:
+def test_renew_leases_notices_a_lost_room(cluster: Cluster, clock: Clock, caplog: pytest.LogCaptureFixture) -> None:
     a, b = cluster.manager("a"), cluster.manager("b")
     code = a.create_room()
     _join(a, code)
@@ -475,8 +467,6 @@ def test_a_request_fly_already_replayed_is_never_replayed_again() -> None:
     ) as ws:
         assert ws.receive_json() == {"served_here": "ABCDEFGH"}
     assert router.taken_over == []
-
-
 
 
 def test_http_and_other_paths_pass_through_untouched() -> None:

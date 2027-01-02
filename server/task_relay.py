@@ -41,9 +41,7 @@ async def answer_task(room: Room, socket: WebSocket, raw: dict, *, reason: str) 
     """A refused task request still gets its reply (the daemon waits on it)."""
     request_id = raw.get("request_id") if isinstance(raw, dict) else None
     if isinstance(request_id, str) and request_id:
-        await room.send(
-            socket, TaskReply(request_id=request_id[:128], ok=False, reason=reason)
-        )
+        await room.send(socket, TaskReply(request_id=request_id[:128], ok=False, reason=reason))
 
 
 async def handle_task(room: Room, socket: WebSocket, user_id: str, raw: dict) -> None:
@@ -123,9 +121,7 @@ async def handle_task(room: Room, socket: WebSocket, user_id: str, raw: dict) ->
                     claim_tag=message.claim_tag,
                 )
             elif message.op == "renew":
-                task = board.renew(
-                    user_id, now, task_id=message.task_id, lease_seconds=message.lease_seconds
-                )
+                task = board.renew(user_id, now, task_id=message.task_id, lease_seconds=message.lease_seconds)
             elif message.op == "release":
                 task = board.release(user_id, now, task_id=message.task_id)
             elif message.op == "done":
@@ -152,9 +148,7 @@ async def handle_task(room: Room, socket: WebSocket, user_id: str, raw: dict) ->
                     landed=message.landed,
                 )
             elif message.op == "link":
-                task = board.link(
-                    user_id, now, task_id=message.task_id, issue=message.issue, pr=message.pr
-                )
+                task = board.link(user_id, now, task_id=message.task_id, issue=message.issue, pr=message.pr)
             else:  # note, cancel
                 op = {"note": board.note, "cancel": board.cancel}[message.op]
                 task = op(user_id, now, task_id=message.task_id, text=message.text, e2e=message.e2e)
@@ -171,9 +165,7 @@ async def handle_task(room: Room, socket: WebSocket, user_id: str, raw: dict) ->
 def _task_readable(message: TaskRequest) -> bool:
     """Whether a check, branch or commit came in the clear. An encrypted
     room's daemon seals the check and hashes the other two."""
-    return bool(message.check) or any(
-        ref and not ref.startswith("h:") for ref in (message.branch, message.commit)
-    )
+    return bool(message.check) or any(ref and not ref.startswith("h:") for ref in (message.branch, message.commit))
 
 
 def _task_name(raw: str) -> str:
@@ -210,9 +202,7 @@ async def handle_dashboard_task(room: Room, socket: WebSocket, raw: dict) -> Non
     if len(message.dashboard_key) < 16:
         await answer_task(room, socket, raw, reason="invalid")
         return
-    if room.is_activity_rate_limited(
-        f"dashboard:{id(socket)}", DASHBOARD_TASK_MIN_INTERVAL_SECONDS, channel="task"
-    ):
+    if room.is_activity_rate_limited(f"dashboard:{id(socket)}", DASHBOARD_TASK_MIN_INTERVAL_SECONDS, channel="task"):
         await answer_task(room, socket, raw, reason="rate_limited")
         return
     now = time.time()

@@ -188,7 +188,9 @@ def test_list_shows_the_senders_threads() -> None:
 
 def test_open_threads_expire_and_closed_ones_are_forgotten() -> None:
     board = NegotiationBoard(ttl=60)
-    thread = board.ask("ben", "codex", "ana", "cursor", 1000.0, repo_id="", file_path=FILE, symbols=[], text="hi", e2e="")
+    thread = board.ask(
+        "ben", "codex", "ana", "cursor", 1000.0, repo_id="", file_path=FILE, symbols=[], text="hi", e2e=""
+    )
     assert board.sweep(1059.0, lambda user: True) == []
     [expired] = board.sweep(1060.0, lambda user: True)
     assert expired.thread_id == thread.thread_id and expired.state == "expired"
@@ -234,8 +236,16 @@ def test_rate_limits_duplicates_and_inbox_bounds() -> None:
 def test_text_and_symbols_are_cleaned_and_capped() -> None:
     board = NegotiationBoard()
     thread = board.ask(
-        "ben", "codex", "ana", "codex", 1.0, repo_id="", file_path=FILE,
-        symbols=[f"s{i}" for i in range(20)] + ["x" * 500], text="line one\n\x1b[31mred‮  " + "y" * 900, e2e="",
+        "ben",
+        "codex",
+        "ana",
+        "codex",
+        1.0,
+        repo_id="",
+        file_path=FILE,
+        symbols=[f"s{i}" for i in range(20)] + ["x" * 500],
+        text="line one\n\x1b[31mred‮  " + "y" * 900,
+        e2e="",
     )
     assert len(thread.symbols) == negotiation.MAX_SYMBOLS
     assert "\n" not in thread.text and "\x1b" not in thread.text and "‮" not in thread.text
@@ -287,12 +297,22 @@ def test_round_trip_over_websockets() -> None:
         ben.send_json({"type": "join", "name": "ben", "agent": "claude-code", "protocol_version": 3})
         ana.send_json({"type": "activity", "user_id": "ana", "changes": [{"file_path": FILE, "diff": "@@"}]})
         _next(ben, "activity_update")  # ana's edit is on record
-        ben.send_json({"type": "negotiate", "request_id": "q1", "op": "ask", "file_path": FILE, "text": "timeout please"})
+        ben.send_json(
+            {"type": "negotiate", "request_id": "q1", "op": "ask", "file_path": FILE, "text": "timeout please"}
+        )
         reply = _next(ben, "negotiate_reply")
         assert reply["ok"], reply
         update = _next(ana, "negotiation_update")
         assert update["thread"]["text"] == "timeout please"
-        ana.send_json({"type": "negotiate", "request_id": "q2", "op": "reply", "thread_id": reply["thread"]["thread_id"], "text": "ok"})
+        ana.send_json(
+            {
+                "type": "negotiate",
+                "request_id": "q2",
+                "op": "reply",
+                "thread_id": reply["thread"]["thread_id"],
+                "text": "ok",
+            }
+        )
         assert _next(ana, "negotiate_reply")["ok"]
         assert _next(ben, "negotiation_update")["thread"]["reply"] == "ok"
 
@@ -372,18 +392,27 @@ def test_invite_link_then_member_token_binds_the_name_over_the_wire() -> None:
     created = client.post("/rooms").json()
     room_id, invite = created["room_id"], created.get("invite_secret")
     with client.websocket_connect(f"/ws/{room_id}") as owner:
-        owner.send_json({"type": "join", "name": "own", "agent": "codex", "protocol_version": 3,
-                         "owner_token": created["owner_token"]})
+        owner.send_json(
+            {
+                "type": "join",
+                "name": "own",
+                "agent": "codex",
+                "protocol_version": 3,
+                "owner_token": created["owner_token"],
+            }
+        )
         assert _next(owner, "user_joined")["name_bound"] is True
         with client.websocket_connect(f"/ws/{room_id}") as sam:
-            sam.send_json({"type": "join", "name": "sam", "agent": "codex", "protocol_version": 3,
-                           "invite_secret": invite})
+            sam.send_json(
+                {"type": "join", "name": "sam", "agent": "codex", "protocol_version": 3, "invite_secret": invite}
+            )
             token = _next(sam, "member_token")["token"]
             joined = [e for e in _feed_events(owner, "user_joined") if e["user_id"] == "sam"]
             assert joined and joined[0]["name_bound"] is False  # a first claim
         with client.websocket_connect(f"/ws/{room_id}") as sam:
-            sam.send_json({"type": "join", "name": "sam", "agent": "codex", "protocol_version": 3,
-                           "member_token": token})
+            sam.send_json(
+                {"type": "join", "name": "sam", "agent": "codex", "protocol_version": 3, "member_token": token}
+            )
             joined = [e for e in _feed_events(owner, "user_joined") if e["user_id"] == "sam"]
             assert joined and joined[0]["name_bound"] is True
 

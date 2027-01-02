@@ -81,9 +81,7 @@ def test_the_lan_join_line_carries_insecure_for_plaintext_relays() -> None:
         (OSError("network is unreachable"), None),
     ],
 )
-def test_lan_address_is_never_loopback(
-    monkeypatch: pytest.MonkeyPatch, routed: object, expected: object
-) -> None:
+def test_lan_address_is_never_loopback(monkeypatch: pytest.MonkeyPatch, routed: object, expected: object) -> None:
     """The probe socket is faked, so this checks the filtering rather than
     whatever network the test machine happens to have."""
 
@@ -145,11 +143,7 @@ def relay_process(tmp_path: Path) -> Iterator[RelayProcess]:
     build.mkdir()
     (build / "index.html").write_text("<!doctype html><title>bundled</title>", encoding="utf-8")
     port = _free_port()
-    env = {
-        key: value
-        for key, value in os.environ.items()
-        if not key.startswith(("HIVELANE_", "CORS_", "FLY_"))
-    }
+    env = {key: value for key, value in os.environ.items() if not key.startswith(("HIVELANE_", "CORS_", "FLY_"))}
     env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(REPO_ROOT), env.get("PYTHONPATH")]))
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUNBUFFERED"] = "1"

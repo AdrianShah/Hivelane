@@ -57,6 +57,7 @@ def inline_script_hashes(html: str) -> list[str]:
     text = html.replace("\r\n", "\n").replace("\r", "\n")
     return [csp_hash(match.group("body")) for match in _INLINE_SCRIPT.finditer(text)]
 
+
 STATIC_DIR_ENV = "HIVELANE_STATIC_DIR"
 
 # Owned by the relay's API, never by the dashboard.

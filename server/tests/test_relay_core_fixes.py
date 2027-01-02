@@ -99,9 +99,7 @@ def _fresh_counters() -> Iterator[None]:
 
 
 def _join(socket: Any, name: Optional[str]) -> None:
-    socket.send_json(
-        {"type": "join", "name": name, "agent": "cursor", "protocol_version": PROTOCOL_VERSION}
-    )
+    socket.send_json({"type": "join", "name": name, "agent": "cursor", "protocol_version": PROTOCOL_VERSION})
 
 
 def _next_event(socket: Any, type_name: str, frames: int = 30) -> dict:
@@ -218,8 +216,7 @@ def test_back_to_back_activity_for_two_repos_is_recorded(monkeypatch: pytest.Mon
             await activity_relay.handle_activity(
                 room,
                 "alice",
-                {"type": "activity", "user_id": "x", "repo_id": repo,
-                 "changes": [{"file_path": path, "diff": "@@"}]},
+                {"type": "activity", "user_id": "x", "repo_id": repo, "changes": [{"file_path": path, "diff": "@@"}]},
             )
         for repo, path in (("repoA", "a.py"), ("repoB", "b.py"), ("repoB", "c.py")):
             verdict = room.evaluate_edit("bob", path, time.time(), repo_id=repo)
@@ -228,8 +225,7 @@ def test_back_to_back_activity_for_two_repos_is_recorded(monkeypatch: pytest.Mon
         assert ("alice", "repoB") in room.deferred_activity
         await asyncio.sleep(activity_relay.ACTIVITY_MIN_INTERVAL_SECONDS + 0.2)
         assert ("alice", "repoB") not in room.deferred_activity
-        assert any(u.repo_id == "repoB" and u.changes[0].file_path == "c.py"
-                   for u in room.latest_updates())
+        assert any(u.repo_id == "repoB" and u.changes[0].file_path == "c.py" for u in room.latest_updates())
 
     asyncio.run(scenario())
 
@@ -281,7 +277,8 @@ def test_touch_bytes_are_bounded_and_long_paths_ignored(monkeypatch: pytest.Monk
     for i in range(100):
         room.record_activity(
             ActivityMessage(
-                user_id="alice", timestamp=1000.0,
+                user_id="alice",
+                timestamp=1000.0,
                 changes=[FileChange(file_path=f"f{i}.py", diff="x" * 9000)],
             )
         )
@@ -457,8 +454,9 @@ def test_a_throttled_edit_check_is_answered_with_warn(relay: RoomManager) -> Non
 
 
 def test_edit_reasons_describe_real_edits_without_a_diff() -> None:
-    peer = FileTouch(user_id="alice", file_path=FILE, diff="", prompt=None, timestamp=997.0,
-                     agent="cursor", symbols=["foo"])
+    peer = FileTouch(
+        user_id="alice", file_path=FILE, diff="", prompt=None, timestamp=997.0, agent="cursor", symbols=["foo"]
+    )
     reason = _edit_check_reason("block", FILE, [peer], 1000.0, "symbol")
     assert reason == f"alice's cursor is editing foo in {FILE} (3s ago)"
 

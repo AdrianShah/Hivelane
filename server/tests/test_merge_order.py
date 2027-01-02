@@ -113,9 +113,7 @@ def test_only_the_import_block_shared_is_a_light_overlap() -> None:
 
 
 def test_imports_add_to_a_symbol_overlap() -> None:
-    plan = mo.plan_repo(
-        [report("alice", f(ROOM, ("<imports>", "a"))), report("bob", f(ROOM, ("<imports>", "a")))]
-    )
+    plan = mo.plan_repo([report("alice", f(ROOM, ("<imports>", "a"))), report("bob", f(ROOM, ("<imports>", "a")))])
     overlap = only_pair(plan).files[0]
     assert (overlap.scope, overlap.symbols, overlap.weight) == ("symbol", ["a"], 1.25)
 
@@ -213,9 +211,7 @@ def test_symbol_counts_size_the_sides_without_line_ranges() -> None:
 
 
 def test_an_even_overlap_lands_the_older_work_first() -> None:
-    plan = mo.plan_repo(
-        [report("zed", f(ROOM, ("s",)), since=50.0), report("amy", f(ROOM, ("s",)), since=90.0)]
-    )
+    plan = mo.plan_repo([report("zed", f(ROOM, ("s",)), since=50.0), report("amy", f(ROOM, ("s",)), since=90.0)])
     assert order(plan) == ["zed", "amy"]
     assert "either order leaves the same to resolve" in plan.summary
     # Equal age: the user id decides.
@@ -394,12 +390,20 @@ def test_hashed_names_give_the_same_order_and_the_text_names_only_hashes() -> No
     token = {ROOM: "h:" + "1" * 32, "Room.check_edit": "h:" + "2" * 32}
     hashed = [
         report(
-            "alice", f(token[ROOM], (token["Room.check_edit"],), ((100, 160),)),
-            since=5.0, base_rev="h:" + "3" * 32, branch="h:" + "4" * 32, e2e="3.blob-a",
+            "alice",
+            f(token[ROOM], (token["Room.check_edit"],), ((100, 160),)),
+            since=5.0,
+            base_rev="h:" + "3" * 32,
+            branch="h:" + "4" * 32,
+            e2e="3.blob-a",
         ),
         report(
-            "bob", f(token[ROOM], (token["Room.check_edit"],), ((120, 125),)),
-            since=1.0, base_rev="h:" + "3" * 32, branch="h:" + "5" * 32, e2e="3.blob-b",
+            "bob",
+            f(token[ROOM], (token["Room.check_edit"],), ((120, 125),)),
+            since=1.0,
+            base_rev="h:" + "3" * 32,
+            branch="h:" + "5" * 32,
+            e2e="3.blob-b",
         ),
     ]
     plain, secret = mo.plan_repo(clear), mo.plan_repo(hashed)
@@ -463,6 +467,5 @@ def test_a_later_step_with_nothing_above_to_rebase_onto_says_so() -> None:
     assert plan.steps[1].reason == "Land next (nothing above conflicts with it): bob then rebases onto it."
     assert plan.steps[2].rebase_onto == ["alice", "carol"]
     assert plan.steps[2].reason == (
-        "Then rebase onto alice in server/room.py (Room.check_edit); "
-        "carol in web/a.ts (4 overlapping lines), and land."
+        "Then rebase onto alice in server/room.py (Room.check_edit); carol in web/a.ts (4 overlapping lines), and land."
     )

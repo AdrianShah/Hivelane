@@ -50,10 +50,16 @@ def _git_repo(path: Path, origin: str | None = None, commit: bool = False) -> Pa
         _git(path, "add", "README")
         _git(
             path,
-            "-c", "user.name=t",
-            "-c", "user.email=t@example.com",
-            "-c", "commit.gpgsign=false",
-            "commit", "-q", "-m", "init",
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            "init",
         )
     return path
 
@@ -101,12 +107,8 @@ def test_path_case_is_kept() -> None:
 
 
 def test_different_repos_stay_different() -> None:
-    assert normalize_remote_url("git@github.com:a/b.git") != normalize_remote_url(
-        "git@github.com:a/c.git"
-    )
-    assert normalize_remote_url("git@github.com:a/b.git") != normalize_remote_url(
-        "git@gitlab.com:a/b.git"
-    )
+    assert normalize_remote_url("git@github.com:a/b.git") != normalize_remote_url("git@github.com:a/c.git")
+    assert normalize_remote_url("git@github.com:a/b.git") != normalize_remote_url("git@gitlab.com:a/b.git")
 
 
 def test_local_paths_are_not_mistaken_for_scp_addresses() -> None:
@@ -168,9 +170,7 @@ def test_missing_git_means_no_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 # --- caching and the hook path --------------------------------------------------
 
 
-def test_repo_id_is_computed_once_per_root(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_repo_id_is_computed_once_per_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[Path] = []
 
     def fake(root: Path) -> str:
@@ -186,9 +186,7 @@ def test_repo_id_is_computed_once_per_root(
     assert calls == [root]
 
 
-def test_pre_edit_does_not_shell_out_per_call(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_pre_edit_does_not_shell_out_per_call(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[Path] = []
 
     def fake(root: Path) -> str:
@@ -218,9 +216,7 @@ def test_pre_edit_does_not_shell_out_per_call(
     assert [m["repo_id"] for m in messages] == ["feedfacecafebeef"] * 4
 
 
-def test_messages_carry_the_repo_id_of_their_own_cwd(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_messages_carry_the_repo_id_of_their_own_cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A daemon serving agents in two repos labels each message by its repo,
     and never mixes their changes in one activity message."""
     ids = {"one": "1111111111111111", "two": "2222222222222222"}
@@ -230,9 +226,7 @@ def test_messages_carry_the_repo_id_of_their_own_cwd(
 
     async def scenario() -> list[dict]:
         daemon = Daemon("TEAM42", "Ada", port=4697, batch_seconds=0.05)
-        await daemon.handle_event(
-            NormalizedEvent(kind="intent", session_id="s1", cwd=str(one), prompt="go")
-        )
+        await daemon.handle_event(NormalizedEvent(kind="intent", session_id="s1", cwd=str(one), prompt="go"))
         for repo in (one, two):
             await daemon.handle_event(
                 NormalizedEvent(
@@ -262,9 +256,7 @@ def test_messages_carry_the_repo_id_of_their_own_cwd(
     assert {a["changes"][0]["file_path"] for a in activities} == {"src/main.py"}
 
 
-def test_outside_a_repo_the_id_is_empty_without_running_git(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_outside_a_repo_the_id_is_empty_without_running_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     if repos.repo_root(str(tmp_path)) is not None:
         pytest.skip("the temp directory is itself inside a git repo")
 
@@ -275,9 +267,7 @@ def test_outside_a_repo_the_id_is_empty_without_running_git(
 
     async def scenario() -> list[dict]:
         daemon = Daemon("TEAM42", "Ada", port=4697)
-        await daemon.handle_event(
-            NormalizedEvent(kind="intent", session_id="s1", cwd=str(tmp_path), prompt="go")
-        )
+        await daemon.handle_event(NormalizedEvent(kind="intent", session_id="s1", cwd=str(tmp_path), prompt="go"))
         return _drain(daemon)
 
     assert asyncio.run(scenario())[0]["repo_id"] == ""
@@ -317,9 +307,7 @@ def test_root_override_inside_another_repo_does_not_inherit_its_id(
 
     async def scenario() -> list[dict]:
         daemon = Daemon("TEAM42", "Ada", port=4697, root=str(project))
-        await daemon.handle_event(
-            NormalizedEvent(kind="intent", session_id="s1", cwd=str(project), prompt="go")
-        )
+        await daemon.handle_event(NormalizedEvent(kind="intent", session_id="s1", cwd=str(project), prompt="go"))
         return _drain(daemon)
 
     assert asyncio.run(scenario())[0]["repo_id"] == ""

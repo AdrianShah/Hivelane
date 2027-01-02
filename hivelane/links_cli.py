@@ -160,7 +160,9 @@ def cmd_open(args: argparse.Namespace) -> int:
     except cfg.ConfigFileError as exc:
         raise ConfigError(str(exc)) from None
     if not room:
-        raise ConfigError(f"no room configured here (no {cfg.PROJECT_FILE} or remembered room); run `hivelane up` first")
+        raise ConfigError(
+            f"no room configured here (no {cfg.PROJECT_FILE} or remembered room); run `hivelane up` first"
+        )
     url = room_url(relay, room)
     say(f"hivelane: opening {url}")
     if not webbrowser.open(url):
@@ -182,7 +184,9 @@ def register_invite(sub: Any, root_help: str) -> None:
     invite_cmd.add_argument("--relay", default=None, metavar="URL", help="relay URL override")
     invite_cmd.add_argument("--no-key", action="store_true", help="omit the e2e room key fragment from the invite link")
     invite_cmd.add_argument("--copy", action="store_true", help="copy the invite link to the system clipboard")
-    invite_cmd.add_argument("--json", action="store_true", help="output JSON with room, relay, e2e, invite, owner and url")
+    invite_cmd.add_argument(
+        "--json", action="store_true", help="output JSON with room, relay, e2e, invite, owner and url"
+    )
     invite_cmd.add_argument(
         "--rotate",
         action="store_true",

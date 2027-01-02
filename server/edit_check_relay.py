@@ -81,37 +81,26 @@ def _edit_check_reason(
     if scope == "intent" or peer.kind == "intent":
         return f"{who} said they are working on {file_path}"
     if scope == "branch":
-        return (
-            f"{peer.user_id} edited {file_path} on branch {peer.branch} "
-            f"{seconds}s ago, this will conflict at merge"
-        )
+        return f"{peer.user_id} edited {file_path} on branch {peer.branch} {seconds}s ago, this will conflict at merge"
     if scope == "symbol":
         names = ", ".join(peer.symbols[:3])
         if decision == "block":
             return f"{who} is editing {names} in {file_path} ({seconds}s ago)"
         if overlap:
             return f"{who} edited {names} in {file_path} {seconds}s ago, the same function you are editing"
-        return (
-            f"{who} is editing {names} in {file_path} ({seconds}s ago), "
-            "different function, safe to proceed"
-        )
+        return f"{who} is editing {names} in {file_path} ({seconds}s ago), different function, safe to proceed"
     if scope == "lines":
         if decision == "block":
             return f"{who} is editing the same lines of {file_path} ({seconds}s ago)"
         if overlap:
             return f"{who} edited the same lines of {file_path} {seconds}s ago"
-        return (
-            f"{who} edited a different part of {file_path} {seconds}s ago, "
-            "safe to proceed"
-        )
+        return f"{who} edited a different part of {file_path} {seconds}s ago, safe to proceed"
     if decision == "block":
         return f"{who} edited {file_path} {seconds}s ago"
     return f"{who} touched this file {seconds}s ago"
 
 
-async def handle_edit_check(
-    room: Room, socket: WebSocket, user_id: str, raw: dict
-) -> None:
+async def handle_edit_check(room: Room, socket: WebSocket, user_id: str, raw: dict) -> None:
     """Answer "may I edit this file?" on the agent's blocking hook.
 
     The hook is blocked until the reply arrives, so it is worked out from the
@@ -134,9 +123,7 @@ async def handle_edit_check(
     # Capped after the merge, so the legacy `symbol` cannot add one more.
     cap_edit_check(request)
     symbols = list(request.symbols)
-    room.note_requester(
-        user_id, request.repo_id, request.file_path, request.own_names, request.area_hashes
-    )
+    room.note_requester(user_id, request.repo_id, request.file_path, request.own_names, request.area_hashes)
     verdict = room.evaluate_edit(
         user_id,
         request.file_path,
@@ -188,12 +175,12 @@ async def handle_edit_check(
             [user_id], request.repo_id, request.file_path, now, request.area_hashes
         ):
             await room.broadcast(TaskUpdate(task=renewed), spectators_only=True)
-    reason = outcome.reason or verdict.reason or _edit_check_reason(
-        decision, request.file_path, peers, now, scope, overlap=verdict.overlap
+    reason = (
+        outcome.reason
+        or verdict.reason
+        or _edit_check_reason(decision, request.file_path, peers, now, scope, overlap=verdict.overlap)
     )
-    suggestion = room.edit_suggestion(
-        decision, user_id, request.repo_id, request.file_path, now, outcome.wait
-    )
+    suggestion = room.edit_suggestion(decision, user_id, request.repo_id, request.file_path, now, outcome.wait)
     decision_id = "" if decision == "allow" else uuid.uuid4().hex
     others = [
         PeerTouch(
@@ -239,12 +226,8 @@ async def handle_edit_check(
     room.register_decision(decision_id, scope)
     if decision == "block":
         # An owner may release it from the dashboard (hold_release).
-        room.record_hold(
-            decision_id, user_id, request.repo_id, request.file_path, now, e2e=request.e2e
-        )
-    log.debug(
-        "edit_check %s (%s) for %s on %s", decision, scope, user_id, request.file_path[:200]
-    )
+        room.record_hold(decision_id, user_id, request.repo_id, request.file_path, now, e2e=request.e2e)
+    log.debug("edit_check %s (%s) for %s on %s", decision, scope, user_id, request.file_path[:200])
     await room.broadcast(
         EditDecision(
             user_id=user_id,
@@ -321,7 +304,5 @@ async def handle_decision_feedback(room: Room, voter: str, raw: dict) -> None:
     update = room.record_feedback(message.decision_id, message.useful, voter)
     if update is None or scope is None:
         return
-    metrics.decision_feedback_total.inc(
-        ("true" if message.useful else "false", scope)
-    )
+    metrics.decision_feedback_total.inc(("true" if message.useful else "false", scope))
     await room.broadcast(update)

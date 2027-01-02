@@ -62,9 +62,7 @@ def connect_and_finish(
         on = shown.startswith("on")
         say(f"  {mark('ok' if on else 'info')} desktop bee {shown}" + ("  (`hivelane bee off` hides it)" if on else ""))
     # The relay answered for this room just now: it made it, or it knows us in it.
-    room_exists = created_room or (
-        entry is not None and bool(entry.get("connected") or entry.get("awaiting_approval"))
-    )
+    room_exists = created_room or (entry is not None and bool(entry.get("connected") or entry.get("awaiting_approval")))
     print_summary(config, name_source, share=room_exists)
     return 0
 
@@ -118,9 +116,7 @@ def report_connection(entry: Optional[dict[str, Any]], name: str, log_hint: str)
     return True
 
 
-def run_foreground(
-    svc: Any, port: int, root: Path, config: HivelaneConfig, *, via_repo_lookup: bool = False
-) -> int:
+def run_foreground(svc: Any, port: int, root: Path, config: HivelaneConfig, *, via_repo_lookup: bool = False) -> int:
     """Serve in this process; register the repo from a helper thread once the
     daemon answers, since serve() only returns on shutdown."""
     import threading
@@ -128,8 +124,7 @@ def run_foreground(
 
     if svc.is_running(port):
         raise ConfigError(
-            f"a Hivelane daemon is already running on port {port}; stop it with "
-            "`hivelane down`, or drop --foreground"
+            f"a Hivelane daemon is already running on port {port}; stop it with `hivelane down`, or drop --foreground"
         )
 
     def attach() -> None:

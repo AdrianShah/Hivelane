@@ -16,9 +16,7 @@ def _daemon() -> Daemon:
 
 
 def _activity(n: int) -> ActivityMessage:
-    return ActivityMessage(
-        user_id="Ada", changes=[FileChange(file_path=f"f{n}.py", diff="d")]
-    )
+    return ActivityMessage(user_id="Ada", changes=[FileChange(file_path=f"f{n}.py", diff="d")])
 
 
 def test_edit_check_overtakes_a_backlog_of_activity() -> None:

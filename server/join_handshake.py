@@ -77,9 +77,7 @@ SPECTATOR_DISPLAY_NAME = "dashboard viewer"
 # client may show them verbatim.
 REASON_APPROVAL_DECLINED = "an owner declined your request"
 REASON_APPROVAL_TIMED_OUT = "approval timed out"
-REASON_APPROVAL_QUEUE_FULL = (
-    "too many join requests are waiting for approval; try again later"
-)
+REASON_APPROVAL_QUEUE_FULL = "too many join requests are waiting for approval; try again later"
 
 
 class VersionTooOld(Exception):
@@ -134,16 +132,12 @@ def _parse_join(raw: object) -> Optional[JoinMessage]:
         if not isinstance(raw, dict) or raw.get("settings") is None:
             return None
         try:
-            join = JoinMessage.model_validate(
-                {key: value for key, value in raw.items() if key != "settings"}
-            )
+            join = JoinMessage.model_validate({key: value for key, value in raw.items() if key != "settings"})
         except ValidationError:
             return None
         # Never the raw name or the validation message (which echoes input):
         # client input can be 512 KB, and this runs on every retry.
-        log.warning(
-            "Ignoring invalid room settings in a join: %s", validation_summary(exc)
-        )
+        log.warning("Ignoring invalid room settings in a join: %s", validation_summary(exc))
         return join
 
 
@@ -162,20 +156,10 @@ def _pending_reason(room: Room) -> str:
         lead = "This room requires an owner's approval to join."
     else:
         # Same words for a missing and a wrong (or rotated) invite secret.
-        lead = (
-            "Joining with the room code alone (no invite link) needs an "
-            "owner's approval."
-        )
+        lead = "Joining with the room code alone (no invite link) needs an owner's approval."
     if room.owner_count == 0:
-        return (
-            f"{lead} No owner is "
-            f"connected right now; you will be let in if one approves within "
-            f"{minutes} minutes."
-        )
-    return (
-        f"{lead} Waiting up to "
-        f"{minutes} minutes for an owner to let you in."
-    )
+        return f"{lead} No owner is connected right now; you will be let in if one approves within {minutes} minutes."
+    return f"{lead} Waiting up to {minutes} minutes for an owner to let you in."
 
 
 def _needs_approval(room: Room, join: JoinMessage, *, trusted: bool, by_invite: bool) -> bool:
@@ -196,9 +180,7 @@ def _needs_approval(room: Room, join: JoinMessage, *, trusted: bool, by_invite: 
     return room.invite_required or room.has_repo_binding or join.via_repo_lookup
 
 
-def name_binding(
-    room: Room, name: str, *, is_owner: bool, grant: Optional[str], approved: bool
-) -> bool:
+def name_binding(room: Room, name: str, *, is_owner: bool, grant: Optional[str], approved: bool) -> bool:
     """Whether name is bound to who is joining, as far as the relay can tell
     (it cannot authenticate people; see docs/security.md):
 
@@ -251,9 +233,7 @@ async def _remember_joiner(
     await room.send_to_owners(room.access_update())
 
 
-async def await_approval(
-    socket: WebSocket, room: Room, name: str, agent: AgentKind, *, ip: str = ""
-) -> str:
+async def await_approval(socket: WebSocket, room: Room, name: str, agent: AgentKind, *, ip: str = "") -> str:
     """Hold a joiner that needs approval until an owner answers.
 
     Returns the request id once approved; the caller confirms admission to
@@ -372,24 +352,18 @@ async def handshake(room_manager: RoomManager, socket: WebSocket, room: Room) ->
         is_owner = room.verify_owner_token(join.owner_token)
         # A remembered member (approved before, or came in by invite link).
         grant = None if is_owner else room.verify_member_token(join.member_token)
-        by_invite = (
-            not is_owner and grant is None and room.verify_invite_secret(join.invite_secret)
-        )
+        by_invite = not is_owner and grant is None and room.verify_invite_secret(join.invite_secret)
         # Knowing a repository's remote URL only proves read/clone awareness, not
         # team membership, and a room code alone proves no invitation. Any room
         # with invite links or bound to a repo key (as well as any join marked
         # via_repo_lookup) holds a join without the invite secret or a token
         # for owner approval, even if require_approval is off and even if a
         # modified client omits via_repo_lookup.
-        needs_approval = _needs_approval(
-            room, join, trusted=is_owner or grant is not None, by_invite=by_invite
-        )
+        needs_approval = _needs_approval(room, join, trusted=is_owner or grant is not None, by_invite=by_invite)
         # Who gets a member token (or is bound to the one they presented), in
         # a room with an owner: whoever came by invite link, by approval or
         # with a token. Not an owner, nor a join the code alone let in.
-        remember = not is_owner and room.has_owner and (
-            grant is not None or by_invite or needs_approval
-        )
+        remember = not is_owner and room.has_owner and (grant is not None or by_invite or needs_approval)
 
         if join.is_spectator:
             # An owner always gets in, so a full room can still be managed.
@@ -399,9 +373,7 @@ async def handshake(room_manager: RoomManager, socket: WebSocket, room: Room) ->
             if approved_name != SPECTATOR_DISPLAY_NAME:
                 approved = None
             if needs_approval and approved is None:
-                approved = await await_approval(
-                    socket, room, SPECTATOR_DISPLAY_NAME, join.agent, ip=ip
-                )
+                approved = await await_approval(socket, room, SPECTATOR_DISPLAY_NAME, join.agent, ip=ip)
                 await admit_joiner(socket, room, approved)
             if remember:
                 await _remember_joiner(room_manager, socket, room, SPECTATOR_DISPLAY_NAME, "dashboard", grant)

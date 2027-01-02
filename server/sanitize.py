@@ -165,9 +165,7 @@ def cap_edit_check(message: EditCheckRequest) -> None:
     _trim(message.siblings, MAX_SAME_CHAT)
     _trim(message.own_names, MAX_SAME_CHAT)
     # Only ever hashes: a clear path speaks for itself.
-    message.area_hashes = [
-        a for a in message.area_hashes if a.startswith("h:") and len(a) <= MAX_AREA_HASH_CHARS
-    ]
+    message.area_hashes = [a for a in message.area_hashes if a.startswith("h:") and len(a) <= MAX_AREA_HASH_CHARS]
 
 
 # Room tasks (server/tasks.py).
@@ -226,8 +224,7 @@ def cap_task(message: TaskRequest) -> None:
     message.body = truncate_utf8(_TASK_BODY_CONTROL.sub(" ", message.body), MAX_TASK_BODY_BYTES)
     message.text = truncate_utf8(_TASK_LINE_CONTROL.sub(" ", message.text), MAX_TASK_TEXT_BYTES)
     message.files = [
-        f for f in message.files
-        if f and len(f) <= MAX_TASK_PATH_CHARS and not _TASK_LINE_CONTROL.search(f)
+        f for f in message.files if f and len(f) <= MAX_TASK_PATH_CHARS and not _TASK_LINE_CONTROL.search(f)
     ]
     _trim(message.files, MAX_TASK_FILES)
     if message.areas:  # untouched when absent: an update without areas keeps them
@@ -278,10 +275,7 @@ def _block(text: str, limit: int) -> str:
 
 
 def _paths(paths: list[str], limit: int) -> list[str]:
-    kept = [
-        p for p in paths
-        if p and len(p) <= MAX_TASK_PATH_CHARS and not _TASK_LINE_CONTROL.search(p)
-    ]
+    kept = [p for p in paths if p and len(p) <= MAX_TASK_PATH_CHARS and not _TASK_LINE_CONTROL.search(p)]
     return list(dict.fromkeys(kept))[:limit]
 
 
@@ -364,9 +358,9 @@ def cap_pending(message: PendingChanges) -> None:
     for pending in message.files:
         pending.symbols = [s for s in pending.symbols if s][:MAX_PENDING_SYMBOLS]
         _trim(pending.symbols, MAX_SYMBOLS)
-        pending.line_ranges = [
-            (start, end) for start, end in pending.line_ranges if 0 < start <= end
-        ][:MAX_PENDING_LINE_RANGES]
+        pending.line_ranges = [(start, end) for start, end in pending.line_ranges if 0 < start <= end][
+            :MAX_PENDING_LINE_RANGES
+        ]
     message.branch = _pending_ref(message.branch)
     message.base = _pending_ref(message.base)
     message.base_rev = message.base_rev[:MAX_PENDING_REF_CHARS]

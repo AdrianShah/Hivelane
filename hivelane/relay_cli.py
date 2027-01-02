@@ -114,8 +114,7 @@ def cmd_relay(args: argparse.Namespace) -> int:
     build = find_dashboard_build(args.dashboard)
     if args.dashboard and (build is None or not (build / "index.html").is_file()):
         raise ConfigError(
-            f"--dashboard {args.dashboard}: no index.html there "
-            "(build it with `npm ci && npm run build` in frontend/)"
+            f"--dashboard {args.dashboard}: no index.html there (build it with `npm ci && npm run build` in frontend/)"
         )
     state = Path(args.state).expanduser().resolve() if args.state else None
 
@@ -170,14 +169,30 @@ def register(sub: Any) -> None:
         "a build is found, and print the line teammates use to join it. Needs the relay "
         f"extra: {RELAY_EXTRA_INSTALL}. For an internet-facing deploy, see docs/self-hosting.md.",
     )
-    relay_cmd.add_argument("--host", default=RELAY_DEFAULT_HOST, help=f"interface to listen on (default {RELAY_DEFAULT_HOST}: every interface)")
-    relay_cmd.add_argument("--port", type=int, default=RELAY_DEFAULT_PORT, help=f"TCP port (default {RELAY_DEFAULT_PORT})")
-    relay_cmd.add_argument("--state", default=None, metavar="PATH", help="SQLite file that keeps room codes across restarts (default: memory)")
+    relay_cmd.add_argument(
+        "--host",
+        default=RELAY_DEFAULT_HOST,
+        help=f"interface to listen on (default {RELAY_DEFAULT_HOST}: every interface)",
+    )
+    relay_cmd.add_argument(
+        "--port", type=int, default=RELAY_DEFAULT_PORT, help=f"TCP port (default {RELAY_DEFAULT_PORT})"
+    )
+    relay_cmd.add_argument(
+        "--state",
+        default=None,
+        metavar="PATH",
+        help="SQLite file that keeps room codes across restarts (default: memory)",
+    )
     relay_cmd.add_argument(
         "--dashboard",
         default=None,
         metavar="DIR",
         help=f"built dashboard to serve (default: ${RELAY_STATIC_ENV}, else a frontend/dist next to the relay)",
     )
-    relay_cmd.add_argument("--log-level", default="info", choices=["critical", "error", "warning", "info", "debug"], help="uvicorn log level (default info)")
+    relay_cmd.add_argument(
+        "--log-level",
+        default="info",
+        choices=["critical", "error", "warning", "info", "debug"],
+        help="uvicorn log level (default info)",
+    )
     relay_cmd.set_defaults(func=cmd_relay)

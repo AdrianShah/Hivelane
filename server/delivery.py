@@ -322,11 +322,7 @@ class Delivery:
             return []
         if len(sockets) == 1:
             return [await self._send_text_with_timeout(sockets[0], text)]
-        return list(
-            await asyncio.gather(
-                *(self._send_text_with_timeout(socket, text) for socket in sockets)
-            )
-        )
+        return list(await asyncio.gather(*(self._send_text_with_timeout(socket, text) for socket in sockets)))
 
     async def _send_text_with_timeout(self, socket: WebSocket, text: str) -> bool:
         try:

@@ -54,20 +54,28 @@ def register_githook(sub: Any, port_help: str, root_help: str) -> None:
         "githook", help="git hooks: pre-commit check against teammates' edits, prompt-blame notes on commit"
     )
     githook_sub = githook_cmd.add_subparsers(dest="githook_command", required=True, metavar="ACTION")
-    for action, text in (("install", "install pre-commit, post-commit and post-rewrite (chaining any existing hooks)"),
-                         ("uninstall", "remove and restore any previous hooks"),
-                         ("run", "check staged files (called by the pre-commit hook)"),
-                         ("post-commit", "attach prompt-blame notes to HEAD (called by the hook)"),
-                         ("post-rewrite", "carry notes across amend/rebase (called by the hook)"),
-                         ("probe", "look for merge conflicts and landed changes now (called by the outcome hooks)")):
+    for action, text in (
+        ("install", "install pre-commit, post-commit and post-rewrite (chaining any existing hooks)"),
+        ("uninstall", "remove and restore any previous hooks"),
+        ("run", "check staged files (called by the pre-commit hook)"),
+        ("post-commit", "attach prompt-blame notes to HEAD (called by the hook)"),
+        ("post-rewrite", "carry notes across amend/rebase (called by the hook)"),
+        ("probe", "look for merge conflicts and landed changes now (called by the outcome hooks)"),
+    ):
         p = githook_sub.add_parser(action, help=text)
         p.add_argument("--root", default=None, metavar="PATH", help=root_help)
         if action == "install":
-            p.add_argument("--no-blame", action="store_true", help="no prompt-blame hooks (post-commit, and post-rewrite unless --outcomes)")
+            p.add_argument(
+                "--no-blame",
+                action="store_true",
+                help="no prompt-blame hooks (post-commit, and post-rewrite unless --outcomes)",
+            )
         if action in ("run", "probe"):
             p.add_argument("--port", type=int, default=None, help=port_help)
         if action == "run":
-            p.add_argument("--strict", action="store_true", help="fail the commit when a teammate touched a staged file")
+            p.add_argument(
+                "--strict", action="store_true", help="fail the commit when a teammate touched a staged file"
+            )
         if action == "post-rewrite":
             p.add_argument("kind", nargs="*", help="amend or rebase (from git)")
         if action == "install":
@@ -81,13 +89,9 @@ def register_githook(sub: Any, port_help: str, root_help: str) -> None:
 
 def register_ghost_merge(sub: Any, root_help: str) -> None:
     """Add `hivelane ghost-merge` to the CLI's parser."""
-    ghost_cmd = sub.add_parser(
-        "ghost-merge", help="rehearse merging teammates' in-flight work (docs/ghost-merge.md)"
-    )
+    ghost_cmd = sub.add_parser("ghost-merge", help="rehearse merging teammates' in-flight work (docs/ghost-merge.md)")
     ghost_sub = ghost_cmd.add_subparsers(dest="ghost_command", required=True, metavar="ACTION")
-    ghost_trust = ghost_sub.add_parser(
-        "trust", help="allow the check command in this repo's .hivelane.toml to run"
-    )
+    ghost_trust = ghost_sub.add_parser("trust", help="allow the check command in this repo's .hivelane.toml to run")
     ghost_trust.add_argument("--root", default=None, metavar="PATH", help=root_help)
     ghost_trust.add_argument("--revoke", action="store_true", help="forget the trusted command")
     ghost_trust.set_defaults(func=cmd_ghost_merge)

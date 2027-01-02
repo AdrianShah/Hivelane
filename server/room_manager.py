@@ -86,6 +86,7 @@ def is_plausible_repo_key(raw: str) -> Optional[str]:
     key = raw.strip().lower()
     return key if REPO_KEY_RE.fullmatch(key) else None
 
+
 # Named members per room (HIVELANE_MAX_MEMBERS) and valid room codes on this
 # relay (HIVELANE_MAX_ROOMS). 0, the default, is unlimited; a public relay sets
 # both to bound memory and ghost-room flooding (docs/self-hosting.md).
@@ -98,6 +99,7 @@ MAX_ROOMS = config.MAX_ROOMS
 # this is what keeps one address from holding HIVELANE_MAX_ROOMS for as long
 # as it stays joined. A relay with no room cap has no shared budget to hold.
 MAX_ROOMS_PER_CREATOR = config.MAX_ROOMS_PER_CREATOR
+
 
 # A room created by POST /rooms that nobody joins within this long is evicted,
 # code and all: otherwise a script could hold HIVELANE_MAX_ROOMS (or grow an
@@ -186,9 +188,7 @@ def _settings_from_store(room_id: str, stored: Optional[dict]) -> Optional[RoomS
 _ACCESS_FIELD_GROUPS = (("owner_hash",), ("require_approval",), ("invite_hash", "invite_wrap"))
 
 
-def merge_access(
-    base: Optional[dict], current: dict, stored: Optional[dict]
-) -> dict[str, Any]:
+def merge_access(base: Optional[dict], current: dict, stored: Optional[dict]) -> dict[str, Any]:
     """Three-way merge of a room's access record. `stored` is what the store
     holds now (another relay instance may have written it), `base` what this
     copy last loaded or saved, `current` this copy's record. Only what this
@@ -338,9 +338,7 @@ class RoomManager:
                 if creator is not None:
                     self._held_by.setdefault(creator, set()).add(room_id)
                     self._creator_of[room_id] = creator
-                log.info(
-                    "Room %s created (%d room(s) live)", redact_code(room_id), len(self._rooms)
-                )
+                log.info("Room %s created (%d room(s) live)", redact_code(room_id), len(self._rooms))
                 if UNCLAIMED_ROOM_TTL_SECONDS > 0:
                     self.schedule_cleanup(room_id, UNCLAIMED_ROOM_TTL_SECONDS)
                 return room_id
@@ -413,9 +411,7 @@ class RoomManager:
         previous = self._cleanup_timers.pop(normalized, None)
         if previous is not None:
             previous.cancel()
-        self._cleanup_timers[normalized] = loop.call_later(
-            max(0.0, delay), self._cleanup_due, normalized
-        )
+        self._cleanup_timers[normalized] = loop.call_later(max(0.0, delay), self._cleanup_due, normalized)
 
     def _cleanup_due(self, code: str) -> None:
         self._cleanup_timers.pop(code, None)
@@ -560,9 +556,7 @@ class RoomManager:
                 if owner is not None and owner != self._directory.instance_id:
                     # The room's members are on another instance now (or this
                     # one only served a stray connection): the code stays valid.
-                    log.info(
-                        "Room %s: dropped this instance's empty copy", redact_code(normalized)
-                    )
+                    log.info("Room %s: dropped this instance's empty copy", redact_code(normalized))
                     return
             # A finished room must stop being a valid code, or it would be
             # revived by the next connection that guesses or replays it.

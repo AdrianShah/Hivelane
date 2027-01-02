@@ -136,8 +136,12 @@ class Plan:
         digest = self.identity.digest
         return tuple(
             SavedStep(
-                task_id=step.task_id, created_at=step.created_at, status=step.status, closed=step.closed,
-                title=step.title_digest or digest(step.title), agent_id=step.id_digest or digest(step.agent_id),
+                task_id=step.task_id,
+                created_at=step.created_at,
+                status=step.status,
+                closed=step.closed,
+                title=step.title_digest or digest(step.title),
+                agent_id=step.id_digest or digest(step.agent_id),
             )
             for step in self.steps
             if step.task_id
@@ -320,8 +324,13 @@ class PlanTasks:
         plan.saved = self._memory.recall(plan.identity.name)
         plan.steps = [
             Step(
-                title="", status=s.status, title_digest=s.title, id_digest=s.agent_id,
-                task_id=s.task_id, created_at=s.created_at, closed=s.closed,
+                title="",
+                status=s.status,
+                title_digest=s.title,
+                id_digest=s.agent_id,
+                task_id=s.task_id,
+                created_at=s.created_at,
+                closed=s.closed,
             )
             for s in plan.saved
         ]
@@ -407,8 +416,15 @@ class PlanTasks:
             if step.status == "removed" or step.refused or not step.title:
                 return  # (no title: known only by its digest, and its task is gone)
             reply = await self._request(
-                plan, "create", title=step.title, files=list(step.files), claim=True,
-                source="agent_plan", lane=plan.lane, active=active, lease_seconds=lease,
+                plan,
+                "create",
+                title=step.title,
+                files=list(step.files),
+                claim=True,
+                source="agent_plan",
+                lane=plan.lane,
+                active=active,
+                lease_seconds=lease,
             )
             if not reply.get("ok"):
                 step.refused = reply.get("reason") in ("limit", "invalid")
@@ -440,8 +456,13 @@ class PlanTasks:
                 await self._sync(plan, step)
                 return
         reply = await self._request(
-            plan, "update", task_id=step.task_id, title=step.title, files=list(step.files),
-            active=active, lease_seconds=lease,
+            plan,
+            "update",
+            task_id=step.task_id,
+            title=step.title,
+            files=list(step.files),
+            active=active,
+            lease_seconds=lease,
         )
         if reply.get("ok"):
             step.synced = state

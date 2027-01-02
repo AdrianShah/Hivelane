@@ -94,9 +94,7 @@ class Counter:
         self.name = name
         self.help_text = help_text
         self.label = label
-        self._names: tuple[str, ...] = (
-            () if label is None else (label,) if isinstance(label, str) else tuple(label)
-        )
+        self._names: tuple[str, ...] = () if label is None else (label,) if isinstance(label, str) else tuple(label)
         self._initial = tuple(values) if label else ("",)
         self._counts: dict[LabelValue, float] = {}
         self._lock = threading.Lock()
@@ -123,6 +121,7 @@ class Counter:
             labels = _labels(zip(self._names, values)) if self._names else ""
             lines.append(f"{self.name}{labels} {_format_value(count)}")
         return lines
+
 
 class Gauge:
     """Gauge read from a callback at scrape time, so it can never go stale.
@@ -292,9 +291,7 @@ for _metric in (
     registry.register(_metric)
 
 
-def register_gauge(
-    name: str, help_text: str, read: Callable[[], float], *, cache_seconds: float = 0.0
-) -> None:
+def register_gauge(name: str, help_text: str, read: Callable[[], float], *, cache_seconds: float = 0.0) -> None:
     """Add (or replace) a scrape-time gauge. Replacing keeps re-imports and
     test reloads from listing one gauge twice. `cache_seconds`: see Gauge."""
     registry.unregister(name)

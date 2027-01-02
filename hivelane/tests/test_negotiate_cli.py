@@ -35,8 +35,17 @@ def daemon(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
 
 def thread(**fields: Any) -> dict[str, Any]:
-    base = {"thread_id": "abcd1234", "file_path": "net/client.py", "symbols": ["connect"], "from_user": "ada",
-            "to_user": "sam", "to_agent": "codex", "state": "open", "text": "timeout", "expires_at": time.time() + 120}
+    base = {
+        "thread_id": "abcd1234",
+        "file_path": "net/client.py",
+        "symbols": ["connect"],
+        "from_user": "ada",
+        "to_user": "sam",
+        "to_agent": "codex",
+        "state": "open",
+        "text": "timeout",
+        "expires_at": time.time() + 120,
+    }
     base.update(fields)
     return base
 
@@ -46,7 +55,12 @@ def test_ask(daemon: dict[str, Any], capsys: pytest.CaptureFixture[str]) -> None
     assert cli.main(["ask", "net/client.py", "add a timeout", "-s", "connect", "--to", "sam"]) == 0
     body = daemon["bodies"][-1]
     assert (body["op"], body["file_path"], body["symbols"], body["text"], body["to"]) == (
-        "ask", "net/client.py", ["connect"], "add a timeout", "sam")
+        "ask",
+        "net/client.py",
+        ["connect"],
+        "add a timeout",
+        "sam",
+    )
     assert "asked sam about net/client.py (connect)" in capsys.readouterr().out
 
     daemon["reply"] = {"ok": False, "reason": "no_holder"}
@@ -68,8 +82,15 @@ def test_reply_yield_cancel_and_list(daemon: dict[str, Any], capsys: pytest.Capt
     assert "abcd1234" in out and "from sam (codex)" in out and "asked: timeout" in out
 
 
-HELD = {"thread_id": "abcd1234", "kind": "ask", "sender": "sam", "level": "approve",
-        "file_path": "net/client.py", "symbols": [], "text": "secret text"}
+HELD = {
+    "thread_id": "abcd1234",
+    "kind": "ask",
+    "sender": "sam",
+    "level": "approve",
+    "file_path": "net/client.py",
+    "symbols": [],
+    "text": "secret text",
+}
 
 
 def test_approving_needs_a_person_at_a_terminal(
@@ -112,7 +133,9 @@ def test_deny_needs_no_terminal_and_says_only_not_delivered(
 
 
 def test_trust_levels_are_personal_and_raising_needs_a_person(
-    daemon: dict[str, Any], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+    daemon: dict[str, Any],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
     tmp_path: Any,
 ) -> None:
     from hivelane import config, negotiate_cli, trust
