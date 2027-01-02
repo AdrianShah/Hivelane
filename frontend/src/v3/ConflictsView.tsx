@@ -3,60 +3,13 @@ import Bee from '../components/Bee';
 import DiffLines from '../components/DiffLines';
 import Icon from '../components/Icon';
 import type { LineRange } from '../dashboard/charts';
-import { conflictKey } from '../dashboard/laneReducer';
+import { contestedFiles, disputes } from '../dashboard/disputes';
 import { LANE_STATE_LABEL } from '../dashboard/laneState';
 import { agentLabel, relativeTime } from '../dashboard/people';
 import { diffFor } from '../dashboard/sessionLog';
-import type { ConflictAlert } from '../types';
 import { OverlapBar } from './Charts';
 import PageHead from './PageHead';
-import type { HeldEdit, LaneView, V3Model } from './model';
-
-interface Dispute {
-  key: string;
-  file_path: string;
-  users: string[];
-  timestamp: number;
-  verdict: string;
-  explanation: string;
-  held: HeldEdit | null;
-  alert: ConflictAlert | null;
-}
-
-function disputes(model: V3Model): Dispute[] {
-  const out = new Map<string, Dispute>();
-  for (const held of model.held) {
-    const users = [held.user_id, ...held.others.filter((u) => u !== held.user_id)];
-    out.set(held.file_path, {
-      key: `held:${held.decision_id}`,
-      file_path: held.file_path,
-      users,
-      timestamp: held.timestamp,
-      verdict: 'held',
-      explanation: held.reason,
-      held,
-      alert: null,
-    });
-  }
-  for (const alert of model.conflicts) {
-    const existing = out.get(alert.file_path);
-    if (existing) {
-      existing.alert = alert;
-      continue;
-    }
-    out.set(alert.file_path, {
-      key: conflictKey(alert),
-      file_path: alert.file_path,
-      users: alert.users,
-      timestamp: alert.timestamp,
-      verdict: alert.verdict,
-      explanation: alert.explanation,
-      held: null,
-      alert,
-    });
-  }
-  return [...out.values()].sort((a, b) => (b.held ? 1 : 0) - (a.held ? 1 : 0) || b.timestamp - a.timestamp);
-}
+import type { LaneView, V3Model } from './model';
 
 function Side({ model, lane, user, file, at }: { model: V3Model; lane: LaneView | undefined; user: string; file: string; at: number }) {
   const touch = diffFor(model.log, user, file, at);
@@ -89,6 +42,7 @@ function Side({ model, lane, user, file, at }: { model: V3Model; lane: LaneView 
 export default function ConflictsView({ model }: { model: V3Model }) {
   const { actions } = model;
   const list = disputes(model);
+  const files = contestedFiles(list);
   const lanes = Object.fromEntries(model.lanes.map((l) => [l.id, l]));
   if (list.length === 0) {
     return (
@@ -118,7 +72,7 @@ export default function ConflictsView({ model }: { model: V3Model }) {
           title={
             <>
               <span className="v3-dot v3-headline__tone is-warn is-pulse" aria-hidden="true" />
-              {list.length === 1 ? 'One file needs a decision.' : `${list.length} files need a decision.`}
+              {files === 1 ? 'One file needs a decision.' : `${files} files need a decision.`}
             </>
           }
           sub={
@@ -136,7 +90,7 @@ export default function ConflictsView({ model }: { model: V3Model }) {
               lanes[user]?.changes.find((c) => c.file_path === d.file_path)?.line_ranges ??
               []) as LineRange[]);
           return (
-            <section key={d.key} className="v3-section v3-conflict" aria-label={`Conflict on ${d.file_path}`}>
+            <section key={d.key} className="v3-section v3-conflict" aria-label={`Conflict on ${d.file_path}: ${d.users.join(', ')}`}>
               <div className="v3-section__head">
                 <div className="min-w-0">
                   <p className="v3-title v3-mono truncate">{d.file_path}</p>
@@ -150,8 +104,8 @@ export default function ConflictsView({ model }: { model: V3Model }) {
                     · {relativeTime(d.timestamp, model.nowSeconds)}
                   </p>
                 </div>
-                {d.alert ? (
-                  <button type="button" className="v3-icon-btn" aria-label="Hide this alert" onClick={() => actions.dismissConflict(d.alert!)}>
+                {d.alerts.length > 0 ? (
+                  <button type="button" className="v3-icon-btn" aria-label="Hide this alert" onClick={() => d.alerts.forEach(actions.dismissConflict)}>
                     <Icon name="close" size={15} />
                   </button>
                 ) : null}
