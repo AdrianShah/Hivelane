@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from hivelane import cli, links
+from hivelane import cli, links, room_config
 from hivelane import config as cfg
 from hivelane import service
 from hivelane.room_connection import MEMBER_REVOKED, RoomConnection
@@ -146,7 +146,7 @@ def test_up_room_with_a_bad_link_is_a_config_error(
 def test_join_saves_the_invite_from_the_link(
     machine: Machine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(cli, "repo_id_for_root", lambda root: "repo-inv-1")
+    monkeypatch.setattr(room_config, "repo_id_for_root", lambda root: "repo-inv-1")
 
     assert cli.main(["join", f"{DASH}/j/K7Q2XM#invite={SECRET}", "--yes"]) == 0
 

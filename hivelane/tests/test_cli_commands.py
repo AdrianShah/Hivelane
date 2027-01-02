@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from hivelane import __version__, cli
+from hivelane import __version__, cli, cli_common
 from hivelane.adapters import claude_code
 from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
 
@@ -168,7 +168,7 @@ def test_doctor_with_nothing_set_up(
     plain = tmp_path / "plain"
     plain.mkdir()
     monkeypatch.chdir(plain)
-    monkeypatch.setattr(cli, "find_git_root", lambda start=None: None)
+    monkeypatch.setattr(cli_common, "find_git_root", lambda start=None: None)
     machine.relay.error = lambda request: httpx.ConnectError("refused", request=request)
 
     assert cli.main(["doctor"]) == 1
@@ -287,18 +287,18 @@ def test_doctor_on_a_cp1252_console_uses_ascii_marks(
 def test_say_never_crashes_on_unencodable_text(monkeypatch: pytest.MonkeyPatch) -> None:
     raw = io.BytesIO()
     monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding="ascii", errors="strict"))
-    cli.say("done ✔ \u2014 李 → next")
+    cli_common.say("done ✔ \u2014 李 → next")
     sys.stdout.flush()
     assert raw.getvalue().decode("ascii") .splitlines() == ["done [ok] - ? -> next"]
 
 
 def test_marks_use_unicode_when_the_console_can(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(io.BytesIO(), encoding="utf-8"))
-    assert cli.mark("ok") == "✔"
-    assert cli.mark("fail") == "✖"
+    assert cli_common.mark("ok") == "✔"
+    assert cli_common.mark("fail") == "✖"
     monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(io.BytesIO(), encoding="cp1252"))
-    assert cli.mark("ok") == "[ok]"
-    assert cli.mark("fail") == "[x]"
+    assert cli_common.mark("ok") == "[ok]"
+    assert cli_common.mark("fail") == "[x]"
 
 
 def test_up_on_a_cp1252_console(machine: Machine, monkeypatch: pytest.MonkeyPatch) -> None:

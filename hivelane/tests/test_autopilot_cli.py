@@ -15,7 +15,7 @@ from typing import Any, Callable
 
 import pytest
 
-from hivelane import autopilot_cli, cli, config, negotiate_cli, plan_digest, trust
+from hivelane import autopilot_cli, cli, cli_common, config, negotiate_cli, plan_digest, trust
 from hivelane.autopilot_approval import Approvals, Limits
 
 find_missing_hooks = autopilot_cli._missing_hooks  # the real one; `hooks` replaces it
@@ -107,7 +107,7 @@ def room(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Room:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.chdir(tmp_path)
     state = Room()
-    monkeypatch.setattr(cli, "_daemon_call", state.call)
+    monkeypatch.setattr(cli_common, "daemon_call", state.call)
     return state
 
 
@@ -484,10 +484,10 @@ def test_off_removes_the_hook_only_when_no_room_needs_it(
 
 DRIVER = """
 import json, os, sys
-from hivelane import autopilot_cli, cli
+from hivelane import autopilot_cli, cli, cli_common
 autopilot_cli._missing_hooks = lambda: []
 answers = json.loads(os.environ["FAKE_DAEMON"])
-cli._daemon_call = lambda port, path, body, timeout=None: answers[path]
+cli_common.daemon_call = lambda port, path, body, timeout=None: answers[path]
 sys.exit(cli.main(sys.argv[1:]))
 """
 

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from hivelane import cli, gitinfo, repos
+from hivelane import cli, cli_common, gitinfo, repos, up
 from hivelane import config as cfg
 from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
 
@@ -61,7 +61,7 @@ def test_the_owner_ties_the_room_to_the_new_identity(
     machine: Machine, new_repo: Path, monkeypatch: pytest.MonkeyPatch  # noqa: F811
 ) -> None:
     bound: list[tuple[str, str]] = []
-    monkeypatch.setattr(cli, "bind_room_repo", lambda relay, room, owner, key: bound.append((room, key)) or True)
+    monkeypatch.setattr(up, "bind_room_repo", lambda relay, room, owner, key: bound.append((room, key)) or True)
     machine.relay.owner_token = "owner-secret"
     assert cli.main(["up"]) == 0
     assert bound == []
@@ -91,6 +91,6 @@ def test_a_repo_with_an_origin_gets_no_checkout_id(machine: Machine, new_repo: P
 
 
 def test_outside_git_it_says_to_init(machine: Machine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:  # noqa: F811
-    monkeypatch.setattr(cli, "find_git_root", lambda start=None: None)
+    monkeypatch.setattr(cli_common, "find_git_root", lambda start=None: None)
     assert cli.main(["up"]) == 2
     assert "git init" in capsys.readouterr().err
