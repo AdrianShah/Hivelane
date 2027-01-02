@@ -34,11 +34,25 @@ NOW = 1_800_000_000.0
 REPO = Path(__file__).resolve().parents[2]
 
 
-def warn(rel: str = "web/App.tsx", t: float = NOW, scope: str = "symbol", mine=("render",), theirs=("load",),
-         decision: str = "warn", **kw: Any) -> outcomes.DecisionRecord:
-    return new_record(rel=rel, decision=decision, scope=scope, now=t, symbols=list(mine),
-                      peers=[Peer("raj", symbols=list(theirs), seconds_ago=5, branch="main")],
-                      branch="main", **kw)
+def warn(
+    rel: str = "web/App.tsx",
+    t: float = NOW,
+    scope: str = "symbol",
+    mine=("render",),
+    theirs=("load",),
+    decision: str = "warn",
+    **kw: Any,
+) -> outcomes.DecisionRecord:
+    return new_record(
+        rel=rel,
+        decision=decision,
+        scope=scope,
+        now=t,
+        symbols=list(mine),
+        peers=[Peer("raj", symbols=list(theirs), seconds_ago=5, branch="main")],
+        branch="main",
+        **kw,
+    )
 
 
 # --- labels -------------------------------------------------------------------------
@@ -242,13 +256,17 @@ def test_export_keeps_equal_names_equal() -> None:
 
 
 # CI runners have no git identity, so every git call (the failing merge too) gets one.
-GIT_ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
-           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+GIT_ENV = {
+    **os.environ,
+    "GIT_AUTHOR_NAME": "t",
+    "GIT_AUTHOR_EMAIL": "t@t",
+    "GIT_COMMITTER_NAME": "t",
+    "GIT_COMMITTER_EMAIL": "t@t",
+}
 
 
 def git(root: Path, *args: str) -> str:
-    return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True,
-                          env=GIT_ENV).stdout
+    return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True, env=GIT_ENV).stdout
 
 
 def make_repo(tmp_path: Path) -> Path:
@@ -335,15 +353,29 @@ class FakeConn:
 
 
 def ack(decision: str = "warn") -> EventAck:
-    return EventAck(decision=decision, reason="raj is editing load in web/App.tsx", file_path="web/App.tsx",
-                    others=[PeerTouch(user_id="raj", seconds_ago=4, symbols=["load"], branch="main")],
-                    scope="symbol")
+    return EventAck(
+        decision=decision,
+        reason="raj is editing load in web/App.tsx",
+        file_path="web/App.tsx",
+        others=[PeerTouch(user_id="raj", seconds_ago=4, symbols=["load"], branch="main")],
+        scope="symbol",
+    )
 
 
 def observe(book: OutcomeBook, root: Path, conn: FakeConn, decision: str = "warn", session: str = "s1") -> EventAck:
-    return book.observe_decision(ack(decision), conn=conn, primary=conn, root=root, rel="web/App.tsx",
-                                 repo_id="r1", branch="main", session_id=session, symbols=["render"],
-                                 line_ranges=[[1, 2]], decision_id="d" * 32)
+    return book.observe_decision(
+        ack(decision),
+        conn=conn,
+        primary=conn,
+        root=root,
+        rel="web/App.tsx",
+        repo_id="r1",
+        branch="main",
+        session_id=session,
+        symbols=["render"],
+        line_ranges=[[1, 2]],
+        decision_id="d" * 32,
+    )
 
 
 def seeded_book(tmp_path: Path, mode: str) -> tuple[OutcomeBook, Path]:
@@ -411,11 +443,38 @@ def test_book_fails_open(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     book = OutcomeBook(tmp_path, enabled=True)
     monkeypatch.setattr(book, "_observe_decision", lambda *a, **k: 1 / 0)
     original = ack()
-    assert book.observe_decision(original, conn=None, primary=None, root=tmp_path, rel="a", repo_id="",
-                                 branch="", session_id="", symbols=[], line_ranges=[], decision_id="") is original
-    assert OutcomeBook(tmp_path, enabled=False).observe_decision(
-        original, conn=None, primary=None, root=tmp_path, rel="a", repo_id="", branch="", session_id="",
-        symbols=[], line_ranges=[], decision_id="") is original
+    assert (
+        book.observe_decision(
+            original,
+            conn=None,
+            primary=None,
+            root=tmp_path,
+            rel="a",
+            repo_id="",
+            branch="",
+            session_id="",
+            symbols=[],
+            line_ranges=[],
+            decision_id="",
+        )
+        is original
+    )
+    assert (
+        OutcomeBook(tmp_path, enabled=False).observe_decision(
+            original,
+            conn=None,
+            primary=None,
+            root=tmp_path,
+            rel="a",
+            repo_id="",
+            branch="",
+            session_id="",
+            symbols=[],
+            line_ranges=[],
+            decision_id="",
+        )
+        is original
+    )
 
 
 # --- CLI, git hooks, config -----------------------------------------------------------
@@ -528,12 +587,20 @@ def test_daemon_records_warns_edits_and_ignores_dashboard_tallies(tmp_path: Path
                     continue
                 self.frames[room].append(data)
                 if data.get("type") == "edit_check":
-                    await ws.send(json.dumps({
-                        "type": "edit_check_response", "request_id": data["request_id"],
-                        "decision": "warn", "file_path": data["file_path"], "scope": "symbol",
-                        "reason": "raj is editing other() in src/room.py", "decision_id": "e" * 32,
-                        "others": [{"user_id": "raj", "seconds_ago": 3, "symbols": ["other"]}],
-                    }))
+                    await ws.send(
+                        json.dumps(
+                            {
+                                "type": "edit_check_response",
+                                "request_id": data["request_id"],
+                                "decision": "warn",
+                                "file_path": data["file_path"],
+                                "scope": "symbol",
+                                "reason": "raj is editing other() in src/room.py",
+                                "decision_id": "e" * 32,
+                                "others": [{"user_id": "raj", "seconds_ago": 3, "symbols": ["other"]}],
+                            }
+                        )
+                    )
 
     repo = make_git_repo(tmp_path / "repo")
     target = repo / "src" / "room.py"
@@ -541,10 +608,15 @@ def test_daemon_records_warns_edits_and_ignores_dashboard_tallies(tmp_path: Path
     async def scenario() -> None:
         async with WarnRelay() as relay:
             daemon = await started(repo, relay)
-            ack = await daemon.handle_event(event(
-                "pre_edit", repo, target, old_content=SOURCE,
-                edit_hints=[{"old": "        return path", "new": "        return path.strip()"}],
-            ))
+            ack = await daemon.handle_event(
+                event(
+                    "pre_edit",
+                    repo,
+                    target,
+                    old_content=SOURCE,
+                    edit_hints=[{"old": "        return path", "new": "        return path.strip()"}],
+                )
+            )
             assert ack.decision == "warn"
             records = daemon.outcomes.repo(repo).records
             assert [(r.rel, r.scope, r.symbols, r.peers[0].user_id) for r in records] == [
@@ -552,9 +624,19 @@ def test_daemon_records_warns_edits_and_ignores_dashboard_tallies(tmp_path: Path
             ]
             await daemon.handle_event(event("post_edit", repo, target, new_content=SOURCE.replace("path", "p")))
             assert records[0].went_ahead()
-            await relay.push({"type": "hivelane_feed", "events": [
-                {"type": "decision_feedback_update", "decision_id": "e" * 32, "useful_count": 1, "noise_count": 0},
-            ]})
+            await relay.push(
+                {
+                    "type": "hivelane_feed",
+                    "events": [
+                        {
+                            "type": "decision_feedback_update",
+                            "decision_id": "e" * 32,
+                            "useful_count": 1,
+                            "noise_count": 0,
+                        },
+                    ],
+                }
+            )
             # The room-wide tally is not a label for our own decision.
             await asyncio.sleep(0.3)
             assert resolve(records[0]).label == "pending"

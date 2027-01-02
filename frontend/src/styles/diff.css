@@ -1,0 +1,82 @@
+/* Diffs (DiffLines.tsx) and the rows that open them. */
+
+@layer components {
+
+.diff-shell {
+  background: var(--code-bg);
+  border: 1px solid var(--code-border);
+}
+
+.diff-toggle {
+  border-bottom: 1px solid transparent;
+}
+
+.diff-toggle[aria-expanded='true'] {
+  border-bottom-color: var(--code-border);
+}
+
+.diff-toggle:hover {
+  background: var(--control-bg);
+}
+
+.diff-line {
+  display: grid;
+  grid-template-columns: 2.75rem 1fr;
+  font-family: 'Geist Mono', ui-monospace, monospace;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.diff-line .ln {
+  text-align: right;
+  padding: 0 0.55rem;
+  color: var(--diff-ln-fg);
+  user-select: none;
+  border-right: 1px solid var(--diff-ln-border);
+  font-variant-numeric: tabular-nums;
+}
+
+.diff-line .tx {
+  padding: 0 0.85rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  min-width: 0;
+}
+
+.diff-add {
+  background: var(--diff-add-bg);
+}
+
+.diff-add .tx {
+  color: var(--diff-add-fg);
+}
+
+.diff-del {
+  background: var(--diff-del-bg);
+}
+
+.diff-del .tx {
+  color: var(--diff-del-fg);
+}
+
+.diff-hunk {
+  background: var(--diff-hunk-bg);
+}
+
+.diff-hunk .tx {
+  color: var(--diff-hunk-fg);
+}
+
+.diff-meta .tx {
+  color: var(--diff-meta-fg);
+}
+
+.diff-stat-add {
+  color: var(--diff-add-fg);
+}
+
+.diff-stat-del {
+  color: var(--diff-del-fg);
+}
+
+} /* @layer components */

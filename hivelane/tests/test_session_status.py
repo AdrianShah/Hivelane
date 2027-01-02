@@ -19,7 +19,9 @@ from hivelane.events import NormalizedEvent
 from hivelane.tests.test_daemon_multi_repo import StubRelay, isolated, make_repo, wait_for  # noqa: F401
 
 PROMPTS = {
-    "claude-code": "UserPromptSubmit", "codex": "UserPromptSubmit", "gemini-cli": "BeforeAgent",
+    "claude-code": "UserPromptSubmit",
+    "codex": "UserPromptSubmit",
+    "gemini-cli": "BeforeAgent",
 }
 
 
@@ -29,9 +31,12 @@ def test_status_is_for_the_agent_only(agent: str, hook_event: str) -> None:
     adapter = adapters.load(agent)
     out = json.loads(adapter.render(event, {"decision": "allow", "status": "Hivelane is on for this repo"}).stdout)
     # No systemMessage: "a teammate's agent sent a request" would be untrue.
-    assert out == {"hookSpecificOutput": {
-        "hookEventName": hook_event, "additionalContext": "Hivelane is on for this repo"}}
-    both = json.loads(adapter.render(event, {"decision": "allow", "status": "Hivelane is on", "context": "sam asks"}).stdout)
+    assert out == {
+        "hookSpecificOutput": {"hookEventName": hook_event, "additionalContext": "Hivelane is on for this repo"}
+    }
+    both = json.loads(
+        adapter.render(event, {"decision": "allow", "status": "Hivelane is on", "context": "sam asks"}).stdout
+    )
     assert both["hookSpecificOutput"]["additionalContext"] == "Hivelane is on | sam asks"
     assert "systemMessage" in both
 
@@ -46,9 +51,7 @@ def test_the_instructions_stay_short() -> None:
     assert len(agent_docs.block()) <= 1000
 
 
-def test_a_first_prompt_that_starts_the_daemon_says_so(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_first_prompt_that_starts_the_daemon_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def down(*_: Any, **__: Any) -> Any:
         raise hook_fast.DaemonUnreachable(hook_fast.OFFLINE_NOT_RUNNING, not_running=True)
 
@@ -77,7 +80,9 @@ def test_the_daemon_says_it_once_per_session(tmp_path: Path) -> None:
             await wait_for(lambda: all(r["connected"] for r in daemon.status()["repos"]), "connected")
             said = []
             for cwd, session in ((repo, "one"), (repo, "one"), (repo, "two"), (tmp_path, "elsewhere")):
-                prompt = NormalizedEvent(kind="intent", agent="claude-code", session_id=session, cwd=str(cwd), prompt="p")
+                prompt = NormalizedEvent(
+                    kind="intent", agent="claude-code", session_id=session, cwd=str(cwd), prompt="p"
+                )
                 said.append((await daemon.handle_event(prompt)).status)
             await daemon.aclose()
             return said

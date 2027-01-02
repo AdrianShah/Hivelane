@@ -67,7 +67,13 @@ def test_an_approval_is_for_one_relay_and_room() -> None:
     # The same room, however it is spelled...
     assert store.enabled("wss://RELAY.example:443/ws/", ROOM)
     # ...and no other: a relay without TLS is another relay.
-    for relay, room in ((RELAY, "OTHER"), ("wss://evil.example/ws", ROOM), ("ws://relay.example/ws", ROOM), ("", ""), (RELAY, "")):
+    for relay, room in (
+        (RELAY, "OTHER"),
+        ("wss://evil.example/ws", ROOM),
+        ("ws://relay.example/ws", ROOM),
+        ("", ""),
+        (RELAY, ""),
+    ):
         assert not store.enabled(relay, room)
 
 
@@ -86,7 +92,9 @@ def test_the_daemon_sees_a_change_at_once() -> None:
 def test_the_file_is_private_and_the_rest_of_it_is_kept() -> None:
     path = config.personal_config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text('# mine\nname = "ada"  # me\nroom_keys = { ABC = "k" }\nfuture = 3\n\n[extra]\nx = 1\n', encoding="utf-8")
+    path.write_text(
+        '# mine\nname = "ada"  # me\nroom_keys = { ABC = "k" }\nfuture = 3\n\n[extra]\nx = 1\n', encoding="utf-8"
+    )
     store = Approvals()
     store.enable(RELAY, ROOM, BRIEF, [digest(1)], LIMITS)
     text = path.read_text(encoding="utf-8")
@@ -142,10 +150,22 @@ def test_old_approvals_end_and_are_pruned(monkeypatch: pytest.MonkeyPatch) -> No
     assert [name.split("|")[1] for name in raw_table()] == [ROOM]
 
 
-@pytest.mark.parametrize("change", [
-    {"brief": "x"}, {"brief": None}, {"tasks": "all"}, {"tasks": None}, {"at": "now"}, {"at": True},
-    {"max_tasks": 0}, {"max_tasks": True}, {"max_tasks": 10**9}, {"max_minutes": -1}, {"max_minutes": 1.5},
-])
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"brief": "x"},
+        {"brief": None},
+        {"tasks": "all"},
+        {"tasks": None},
+        {"at": "now"},
+        {"at": True},
+        {"max_tasks": 0},
+        {"max_tasks": True},
+        {"max_tasks": 10**9},
+        {"max_minutes": -1},
+        {"max_minutes": 1.5},
+    ],
+)
 def test_a_malformed_entry_approves_nothing(change: dict[str, Any]) -> None:
     good = {"brief": BRIEF, "tasks": [digest(1)], "max_tasks": 5, "max_minutes": 60, "at": int(time.time())}
     name = approval.key(RELAY, ROOM)
@@ -223,7 +243,9 @@ def test_only_the_terminal_command_can_grant() -> None:
     assert "mcp_server.py" not in readers and "daemon.py" not in readers
     for path in _modules():
         if path.name != "cli.py" and path.name != "autopilot_cli.py":
-            assert "autopilot_cli" not in path.read_text(encoding="utf-8").replace("hivelane/autopilot_cli.py", ""), path.name
+            assert "autopilot_cli" not in path.read_text(encoding="utf-8").replace("hivelane/autopilot_cli.py", ""), (
+                path.name
+            )
 
 
 def test_no_mcp_tool_approves(tmp_path: Path) -> None:
@@ -242,9 +264,19 @@ def test_no_daemon_endpoint_approves(tmp_path: Path, monkeypatch: pytest.MonkeyP
     before = sorted(p.name for p in config.hivelane_home().iterdir())
     assert "config.toml" not in before
     grant = {
-        "cwd": str(tmp_path), "root": str(tmp_path), "relay": RELAY, "room": ROOM, "brief_digest": BRIEF,
-        "task_digests": [digest(1)], "tasks": [], "task_id": "T1", "thread_id": "abcd", "approve": True,
-        "limits": {"max_tasks": 5, "max_minutes": 60}, "autopilot": True, "enabled": True,
+        "cwd": str(tmp_path),
+        "root": str(tmp_path),
+        "relay": RELAY,
+        "room": ROOM,
+        "brief_digest": BRIEF,
+        "task_digests": [digest(1)],
+        "tasks": [],
+        "task_id": "T1",
+        "thread_id": "abcd",
+        "approve": True,
+        "limits": {"max_tasks": 5, "max_minutes": 60},
+        "autopilot": True,
+        "enabled": True,
     }
 
     async def scenario() -> set[str]:
@@ -252,7 +284,9 @@ def test_no_daemon_endpoint_approves(tmp_path: Path, monkeypatch: pytest.MonkeyP
         app = daemon.app
         reached = set()
         transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:4600", headers=auth_headers()) as http:
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://127.0.0.1:4600", headers=auth_headers()
+        ) as http:
             for route in app.routes:
                 if "POST" not in (getattr(route, "methods", None) or ()) or route.path == "/shutdown":
                     continue

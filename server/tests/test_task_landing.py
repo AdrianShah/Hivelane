@@ -9,12 +9,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 try:
-    from server import main
+    from server import main, task_relay
     from server.models import PROTOCOL_VERSION, TaskRequest
     from server.sanitize import MAX_PENDING_REF_CHARS, MAX_TASK_CHECK_BYTES, cap_task
     from server.tasks import TaskBoard, TaskError
 except ImportError:  # Render rootDir=server
     import main  # type: ignore[no-redef]
+    import task_relay  # type: ignore[no-redef]
     from models import PROTOCOL_VERSION, TaskRequest  # type: ignore[no-redef]
     from sanitize import MAX_PENDING_REF_CHARS, MAX_TASK_CHECK_BYTES, cap_task  # type: ignore[no-redef]
     from tasks import TaskBoard, TaskError  # type: ignore[no-redef]
@@ -275,8 +276,8 @@ def test_check_numbers_and_tag_are_bounded() -> None:
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    monkeypatch.setattr(main, "TASK_MIN_INTERVAL_SECONDS", 0.0)
-    monkeypatch.setattr(main, "DASHBOARD_TASK_MIN_INTERVAL_SECONDS", 0.0)
+    monkeypatch.setattr(task_relay, "TASK_MIN_INTERVAL_SECONDS", 0.0)
+    monkeypatch.setattr(task_relay, "DASHBOARD_TASK_MIN_INTERVAL_SECONDS", 0.0)
     return TestClient(main.app)
 
 
@@ -340,7 +341,9 @@ def test_an_encrypted_room_takes_only_hashes(client: TestClient) -> None:
         assert _ask(ada, "done", task_id="T1", commit="abc123")["reason"] == "invalid"
         done = _ask(ada, "done", task_id="T1", e2e="2.where", branch=branch, commit=commit)["task"]
         assert (done["status"], done["branch"], done["commit"]) == ("done", branch, commit)
-        assert _ask(dash, "create", e2e="2.sealed", check="x", as_name="v", dashboard_key="k" * 32)["reason"] == "invalid"
+        assert (
+            _ask(dash, "create", e2e="2.sealed", check="x", as_name="v", dashboard_key="k" * 32)["reason"] == "invalid"
+        )
 
 
 def test_dashboards_still_only_create_and_cancel(client: TestClient) -> None:

@@ -173,16 +173,17 @@ jobs:
         run: pip install -r server/requirements-dev.txt -e ".[dev,e2e]" build twine
       - name: ruff check
         run: ruff check --output-format=github .
-      - name: ruff format --check (informational)
-        # TODO: the tree predates the formatter (~90 files would change). Land
-        # one `ruff format .` PR, then drop continue-on-error.
-        continue-on-error: true
-        run: ruff format --check --diff . > "$RUNNER_TEMP/format.diff" || { echo "::warning title=ruff format::$(grep -c '^--- ' "$RUNNER_TEMP/format.diff") files are not ruff-formatted (informational)"; exit 1; }
-      - name: mypy (informational)
-        # TODO: ~30 errors in hivelane/ and server/ today (pyproject [tool.mypy]
-        # is deliberately lenient). Fix them, then drop continue-on-error.
-        continue-on-error: true
-        run: mypy
+      - name: ruff format --check
+        # Fails? Run `ruff format .` and commit the result.
+        run: ruff format --check --diff .
+      - name: mypy
+        # Once per platform: code behind a sys.platform test is only checked
+        # when mypy is told it runs there.
+        run: |
+          for platform in linux darwin win32; do
+            echo "== $platform"
+            mypy --platform "$platform"
+          done
       - name: Protocol schema is up to date
         run: python protocol/generate.py --check
       - name: Build sdist + wheel

@@ -1,0 +1,54 @@
+/* State: 7 px dots and thin rings. */
+
+@layer components {
+
+.v3-dot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--v3-idle);
+}
+
+.v3-dot.is-live,
+.v3-dot.is-editing,
+.v3-dot.is-clear {
+  background: var(--v3-live);
+}
+.v3-dot.is-warn,
+.v3-dot.is-conflict {
+  background: var(--v3-warn);
+}
+.v3-dot.is-block,
+.v3-dot.is-blocked {
+  background: var(--v3-block);
+}
+.v3-dot.is-wait,
+.v3-dot.is-waiting {
+  background: var(--v3-wait);
+}
+.v3-dot.is-offline,
+.v3-dot.is-idle {
+  background: var(--v3-idle);
+}
+
+/* Only live problems pulse. */
+.v3-dot.is-pulse {
+  animation: v3-pulse 1.8s var(--v3-ease) infinite;
+}
+
+@keyframes v3-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, currentColor 0%, transparent);
+  }
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+} /* @layer components */

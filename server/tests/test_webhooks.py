@@ -562,10 +562,7 @@ def test_memory_store_keeps_webhooks() -> None:
 def test_sqlite_store_keeps_webhooks_and_migrates_old_files(tmp_path: Path) -> None:
     path = tmp_path / "old.db"
     conn = sqlite3.connect(path)
-    conn.execute(
-        "CREATE TABLE rooms (room_id TEXT PRIMARY KEY, created_at REAL NOT NULL, "
-        "settings TEXT, access TEXT)"
-    )
+    conn.execute("CREATE TABLE rooms (room_id TEXT PRIMARY KEY, created_at REAL NOT NULL, settings TEXT, access TEXT)")
     conn.execute("INSERT INTO rooms VALUES ('OLDROOM1', ?, NULL, NULL)", (time.time(),))
     conn.commit()
     conn.close()
@@ -590,9 +587,9 @@ def test_webhooks_survive_a_restart_with_the_room(relay: RoomManager, net: FakeN
 def test_unreadable_records_are_ignored() -> None:
     assert webhooks.hooks_from_record(None) == []
     assert webhooks.hooks_from_record({"hooks": "nope"}) == []
-    assert webhooks.hooks_from_record({"hooks": [{"id": "x"}, 3, {"id": "y", "url": "u", "kind": "slack", "events": ["block"]}]}) == [
-        webhooks.Webhook("y", "u", "slack", ("block",), 0.0)
-    ]
+    assert webhooks.hooks_from_record(
+        {"hooks": [{"id": "x"}, 3, {"id": "y", "url": "u", "kind": "slack", "events": ["block"]}]}
+    ) == [webhooks.Webhook("y", "u", "slack", ("block",), 0.0)]
 
 
 # --- through the relay -------------------------------------------------------------------
@@ -608,9 +605,7 @@ def _wait_for(predicate: Callable[[], bool], timeout: float = 5.0) -> None:
 
 
 def _member(socket: Any, name: str) -> None:
-    socket.send_json(
-        {"type": "join", "name": name, "agent": "cursor", "protocol_version": PROTOCOL_VERSION}
-    )
+    socket.send_json({"type": "join", "name": name, "agent": "cursor", "protocol_version": PROTOCOL_VERSION})
 
 
 def _receive_until(socket: Any, wanted: str) -> dict:
@@ -622,9 +617,7 @@ def _receive_until(socket: Any, wanted: str) -> dict:
 
 
 @pytest.mark.parametrize("e2e", [False, True])
-def test_a_blocked_edit_in_the_room_reaches_the_webhook(
-    relay: RoomManager, net: FakeNet, e2e: bool
-) -> None:
+def test_a_blocked_edit_in_the_room_reaches_the_webhook(relay: RoomManager, net: FakeNet, e2e: bool) -> None:
     client = TestClient(app)
     room_id, token = _room(client, {"e2e": True} if e2e else None)
     assert _add(client, room_id, token, kind="generic", url=GENERIC).status_code == 201
@@ -634,9 +627,7 @@ def test_a_blocked_edit_in_the_room_reaches_the_webhook(
         _member(sam, "sam")
         with client.websocket_connect(f"/ws/{room_id}") as priya:
             _member(priya, "priya")
-            sam.send_json(
-                {"type": "activity", "user_id": "sam", "changes": [{"file_path": path, "diff": ""}]}
-            )
+            sam.send_json({"type": "activity", "user_id": "sam", "changes": [{"file_path": path, "diff": ""}]})
             _receive_until(priya, "hivelane_feed")
             priya.send_json({"type": "edit_check", "request_id": "r1", "file_path": path})
             assert _receive_until(priya, "edit_check_response")["decision"] == "block"
@@ -731,14 +722,10 @@ def test_ssrf_checks_are_on_by_default_in_every_environment(net: FakeNet) -> Non
     with pytest.raises(webhooks.WebhookUrlError, match="non-public"):
         asyncio.run(webhooks.checked_address(target, resolver=net.resolve))
     # The explicit opt-in still works for a local receiver.
-    assert asyncio.run(
-        webhooks.checked_address(target, resolver=net.resolve, allow_private=True)
-    ) == "192.168.1.20"
+    assert asyncio.run(webhooks.checked_address(target, resolver=net.resolve, allow_private=True)) == "192.168.1.20"
 
 
-@pytest.mark.parametrize(
-    "address", ["::127.0.0.1", "::7f00:1", "::ffff:0:7f00:1", "::a00:1", "::ffff:0:a9fe:a9fe"]
-)
+@pytest.mark.parametrize("address", ["::127.0.0.1", "::7f00:1", "::ffff:0:7f00:1", "::a00:1", "::ffff:0:a9fe:a9fe"])
 def test_ipv4_compatible_and_translated_forms_are_judged_by_their_ipv4(address: str) -> None:
     assert not webhooks.is_public_address(ipaddress.ip_address(address))
 

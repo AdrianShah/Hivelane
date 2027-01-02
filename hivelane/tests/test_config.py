@@ -125,9 +125,7 @@ def test_blank_env_vars_are_ignored(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert config.name is None
 
 
-def test_overrides_beat_everything_and_none_is_ignored(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_overrides_beat_everything_and_none_is_ignored(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     write(tmp_path / cfg.PROJECT_FILE, 'room = "TEAM42"\n')
     monkeypatch.setenv(cfg.RELAY_ENV, "wss://env.example/ws")
     config = cfg.load_config(tmp_path, relay="ws://flag/ws", room="FLAG01", name=None)
@@ -236,9 +234,7 @@ def test_writer_round_trip_preserves_comments_and_unknown_keys(tmp_path: Path) -
     )
     write(tmp_path / cfg.PROJECT_FILE, original)
 
-    cfg.write_project_config(
-        tmp_path, room="NEW456", block_window_seconds=12.5, ignore=["*.min.js"], relay=None
-    )
+    cfg.write_project_config(tmp_path, room="NEW456", block_window_seconds=12.5, ignore=["*.min.js"], relay=None)
 
     text = (tmp_path / cfg.PROJECT_FILE).read_text(encoding="utf-8")
     assert "# Team settings" in text

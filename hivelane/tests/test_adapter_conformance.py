@@ -11,13 +11,19 @@ from typing import Any
 import pytest
 
 from hivelane import adapters, detect
-from hivelane.adapters import base
+from hivelane.adapters import base, hook_install
 from hivelane.events import EventAck, NormalizedEvent
 
 FIXTURES = Path(__file__).parent / "fixtures" / "adapters"
 AGENTS = adapters.ids()
 REQUIRED_FIXTURES = (
-    "prompt", "pre_edit", "post_edit", "irrelevant_tool", "malformed", "pre_shell", "post_shell",
+    "prompt",
+    "pre_edit",
+    "post_edit",
+    "irrelevant_tool",
+    "malformed",
+    "pre_shell",
+    "post_shell",
 )
 
 ACKS: dict[str, Any] = {
@@ -270,9 +276,9 @@ def test_render_never_raises(agent: str, name: str, workdir: Path) -> None:
 
 # Agents whose end-of-turn hook Hivelane knows (not every agent has one).
 TURN_END_AGENTS = [a for a in AGENTS if (FIXTURES / a / "turn_end.json").is_file()]
-NOTHING_TO_DO: list[Any] = GARBAGE_ACKS + list(ACKS.values()) + [
-    {"continue_with": c} for c in ("", "  \n", None, 3, ["work"], {"a": 1})
-]
+NOTHING_TO_DO: list[Any] = (
+    GARBAGE_ACKS + list(ACKS.values()) + [{"continue_with": c} for c in ("", "  \n", None, 3, ["work"], {"a": 1})]
+)
 
 
 @pytest.mark.parametrize("agent", TURN_END_AGENTS)
@@ -325,9 +331,7 @@ def fake_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
 @pytest.mark.parametrize("agent", AGENTS)
 @pytest.mark.parametrize("scope", ["project", "user"])
-def test_install_idempotent_and_uninstall_clean(
-    agent: str, scope: str, tmp_path: Path, fake_home: Path
-) -> None:
+def test_install_idempotent_and_uninstall_clean(agent: str, scope: str, tmp_path: Path, fake_home: Path) -> None:
     adapter = adapters.load(agent)
     root = tmp_path / "repo"
     path = adapter.settings_path(scope, root)
@@ -367,9 +371,9 @@ def test_install_into_missing_and_unparseable(agent: str, tmp_path: Path) -> Non
     assert path.is_file()
 
     path.write_text("{not json", encoding="utf-8")
-    with pytest.raises(base.SettingsError):
+    with pytest.raises(hook_install.SettingsError):
         adapter.install("project", root)
-    with pytest.raises(base.SettingsError):
+    with pytest.raises(hook_install.SettingsError):
         adapter.uninstall("project", root)
     assert path.read_text(encoding="utf-8") == "{not json"
     assert not adapter.is_installed("project", root)

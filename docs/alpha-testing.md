@@ -34,20 +34,21 @@ hivelane up --relay wss://hivelane.onrender.com/ws
 ```
 
 This installs the agent hooks, creates a room, starts the background daemon
-and prints the room's dashboard link. It also writes `.hivelane.toml` with
-the room code and relay. Commit and push that file.
+and prints the room's dashboard link and an invite link. Send the invite link
+to the other person privately: whoever has it comes straight in.
 
 ## 4. The other person joins
 
-Pull the repo so `.hivelane.toml` is there, then run:
+In your own clone of the repo, run:
 
 ```bash
-hivelane up
+hivelane join "<invite link>"
 ```
 
-It reads the room and relay from `.hivelane.toml`. Without pulling, use
-`hivelane up --room CODE --relay wss://hivelane.onrender.com/ws`
-instead.
+For a whole team, the first person can add `--save-project` to `hivelane up` and
+commit the `.hivelane.toml` it writes. Teammates then only run `hivelane up`. The
+room code in that file does not let anyone in by itself, so the room's owner
+approves each of them.
 
 ## 5. Try a conflict
 
@@ -66,7 +67,8 @@ instead.
 - **Relay waking up:** the relay runs on Render's free plan, which sleeps
   after about 15 minutes with no traffic. The first connection after that
   takes up to a minute while it wakes; the daemon keeps retrying on its own.
-  A restart also clears every room, so run `hivelane up` again to create a
-  fresh one.
+  A restart also clears every room, and `hivelane status` then says "Room not
+  found". Whoever started the room runs `hivelane up` again, which creates a new
+  room, and sends the new invite link. The other runs `hivelane join` with it.
 - **Reporting a problem:** open an issue on the repo with the output of
   `hivelane doctor` and what the agents were doing.

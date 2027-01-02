@@ -132,7 +132,7 @@ def find_git_dirs(start: str) -> Optional[tuple[Path, Path]]:
             if dot.is_file():
                 first = dot.read_text(encoding="utf-8", errors="replace").splitlines()[:1]
                 if first and first[0].startswith("gitdir:"):
-                    target = Path(first[0][len("gitdir:"):].strip())
+                    target = Path(first[0][len("gitdir:") :].strip())
                     if not target.is_absolute():
                         target = candidate / target
                     return candidate, target.resolve()
@@ -546,8 +546,13 @@ class Repo:
             raise GitError(f"{start} is not inside a git work tree")
         return cls(Path(lines[0]).resolve(), Path(lines[1]).resolve(), timeout)
 
-    def git(self, *args: str, stdin: Optional[str] = None, timeout: Optional[float] = None,
-            env: Optional[dict[str, str]] = None) -> str:
+    def git(
+        self,
+        *args: str,
+        stdin: Optional[str] = None,
+        timeout: Optional[float] = None,
+        env: Optional[dict[str, str]] = None,
+    ) -> str:
         return run_git(self.top, *args, stdin=stdin, timeout=timeout or self.timeout, env=env)
 
     def busy_rewriting(self) -> bool:
@@ -556,8 +561,13 @@ class Repo:
         return any((self.git_dir / name).exists() for name in ("rebase-merge", "rebase-apply"))
 
 
-def run_git(cwd: Path, *args: str, stdin: Optional[str] = None, timeout: float = GIT_TIMEOUT,
-            env: Optional[dict[str, str]] = None) -> str:
+def run_git(
+    cwd: Path,
+    *args: str,
+    stdin: Optional[str] = None,
+    timeout: float = GIT_TIMEOUT,
+    env: Optional[dict[str, str]] = None,
+) -> str:
     try:
         done = subprocess.run(
             ["git", "-c", "core.quotepath=off", *args],
@@ -585,9 +595,13 @@ def _unquote(path: str) -> str:
     special characters, even with core.quotepath off)."""
     if len(path) >= 2 and path[0] == path[-1] == '"':
         try:
-            return path[1:-1].encode("latin-1", "backslashreplace").decode("unicode_escape").encode(
-                "latin-1", "replace"
-            ).decode("utf-8", "replace")
+            return (
+                path[1:-1]
+                .encode("latin-1", "backslashreplace")
+                .decode("unicode_escape")
+                .encode("latin-1", "replace")
+                .decode("utf-8", "replace")
+            )
         except (UnicodeError, ValueError):
             return path[1:-1]
     return path
@@ -602,11 +616,11 @@ def parse_added_lines(diff: str) -> dict[str, set[str]]:
     for line in diff.split("\n"):
         if line.startswith("diff --git "):
             in_hunk = False
-            tail = line[len("diff --git "):]
+            tail = line[len("diff --git ") :]
             # "a/<path> b/<path>": the new side, a fallback for a file with no
             # "+++" line (binary, mode change).
             cut = tail.rfind(" b/") if not tail.endswith('"') else tail.rfind(' "b/')
-            current = _unquote(tail[cut + 1:]) if cut >= 0 else None
+            current = _unquote(tail[cut + 1 :]) if cut >= 0 else None
             if current is not None:
                 current = current[2:] if current.startswith("b/") else current
                 added.setdefault(current, set())
@@ -690,10 +704,24 @@ def note_entry(record: dict[str, Any], hashes: list[str], settings: BlameSetting
     """What of a journal record goes into a commit's note: the settings in
     force now apply (prompts turned off since the edit are dropped now), and
     only the line hashes the commit actually contains."""
-    entry = {k: record.get(k) for k in (
-        "v", "id", "at", "file", "agent", "session", "subagent", "user", "tool", "task", "symbols", "lines",
-        "unhashed",
-    )}
+    entry = {
+        k: record.get(k)
+        for k in (
+            "v",
+            "id",
+            "at",
+            "file",
+            "agent",
+            "session",
+            "subagent",
+            "user",
+            "tool",
+            "task",
+            "symbols",
+            "lines",
+            "unhashed",
+        )
+    }
     if settings.prompts:
         entry["prompt"] = excerpt(record.get("prompt"), settings.excerpt_chars)
         entry["plan"] = excerpt(record.get("plan"), settings.excerpt_chars)
@@ -703,8 +731,9 @@ def note_entry(record: dict[str, Any], hashes: list[str], settings: BlameSetting
     return {k: v for k, v in entry.items() if v not in (None, [], "")}
 
 
-def attach(start: Path | str, rev: str = "HEAD", *, timeout: float = HOOK_GIT_TIMEOUT,
-           now: Optional[float] = None) -> int:
+def attach(
+    start: Path | str, rev: str = "HEAD", *, timeout: float = HOOK_GIT_TIMEOUT, now: Optional[float] = None
+) -> int:
     """Attach the journal's matching records to commit `rev` as its note.
     Returns how many entries were attached. Raises GitError; the hook
     wrapper (`post_commit`) turns every failure into "nothing attached"."""
@@ -717,10 +746,7 @@ def attach(start: Path | str, rev: str = "HEAD", *, timeout: float = HOOK_GIT_TI
         return 0
     attached = read_attached(repo.git_dir)
     now = time.time() if now is None else now
-    pending = [
-        r for r in records
-        if r["id"] not in attached and now - float(r.get("at") or 0) <= MAX_AGE_SECONDS
-    ]
+    pending = [r for r in records if r["id"] not in attached and now - float(r.get("at") or 0) <= MAX_AGE_SECONDS]
     if not pending:
         return 0
     head = repo.git("rev-list", "--parents", "-n", "1", rev).split()
@@ -861,8 +887,12 @@ def read_blobs(repo: Repo, blobs: list[str]) -> dict[str, str]:
     if not blobs:
         return {}
     done = subprocess.run(
-        ["git", "cat-file", "--batch"], cwd=repo.top, input=("\n".join(blobs) + "\n").encode(),
-        capture_output=True, timeout=repo.timeout, check=False,
+        ["git", "cat-file", "--batch"],
+        cwd=repo.top,
+        input=("\n".join(blobs) + "\n").encode(),
+        capture_output=True,
+        timeout=repo.timeout,
+        check=False,
     )
     data, out, pos = done.stdout, {}, 0
     for blob in blobs:
@@ -889,8 +919,7 @@ def score(entry: dict[str, Any], key: Optional[str], line_no: int) -> int:
     ranges: that is someone else's touch-up in the agent's region."""
     hashes = entry.get("h") or []
     in_range = any(
-        isinstance(pair, list) and len(pair) == 2 and pair[0] <= line_no <= pair[1]
-        for pair in entry.get("lines") or []
+        isinstance(pair, list) and len(pair) == 2 and pair[0] <= line_no <= pair[1] for pair in entry.get("lines") or []
     )
     if key and key in hashes:
         return 3 if in_range else 2
@@ -904,7 +933,9 @@ def score(entry: dict[str, Any], key: Optional[str], line_no: int) -> int:
 MATCH = {3: "line", 2: "line", 1: "range", 0: "file"}
 
 
-def best_entry(entries: list[dict[str, Any]], filename: str, text: str, line_no: int) -> tuple[Optional[dict[str, Any]], Optional[str]]:
+def best_entry(
+    entries: list[dict[str, Any]], filename: str, text: str, line_no: int
+) -> tuple[Optional[dict[str, Any]], Optional[str]]:
     key = line_key(text)
     best: Optional[dict[str, Any]] = None
     best_score = -1
@@ -913,7 +944,9 @@ def best_entry(entries: list[dict[str, Any]], filename: str, text: str, line_no:
             continue
         s = score(entry, key, line_no)
         # Later entries win ties: the last edit to write a line wrote it.
-        if s >= 0 and (s > best_score or (s == best_score and float(entry.get("at") or 0) >= float((best or {}).get("at") or 0))):
+        if s >= 0 and (
+            s > best_score or (s == best_score and float(entry.get("at") or 0) >= float((best or {}).get("at") or 0))
+        ):
             best, best_score = entry, s
     return best, (MATCH.get(best_score) if best is not None else None)
 
@@ -921,8 +954,9 @@ def best_entry(entries: list[dict[str, Any]], filename: str, text: str, line_no:
 PROVENANCE_FIELDS = ("agent", "subagent", "user", "session", "tool", "prompt", "plan", "task", "symbols", "at")
 
 
-def blame(start: Path | str, path: str, first: Optional[int] = None, last: Optional[int] = None,
-          *, cwd: Optional[Path] = None) -> list[dict[str, Any]]:
+def blame(
+    start: Path | str, path: str, first: Optional[int] = None, last: Optional[int] = None, *, cwd: Optional[Path] = None
+) -> list[dict[str, Any]]:
     """Provenance of `path`'s lines first..last (all when None), as groups
     of consecutive lines sharing a commit and an entry."""
     repo = Repo.open(start)
@@ -969,20 +1003,24 @@ def blame(start: Path | str, path: str, first: Optional[int] = None, last: Optio
         ):
             last_group["end"] = ln.final
             continue
-        groups.append({
-            "file": rel,
-            "start": ln.final,
-            "end": ln.final,
-            "commit": None if uncommitted else ln.sha,
-            "author": None if uncommitted else ln.author,
-            "author_mail": None if uncommitted else ln.author_mail,
-            "author_time": None if uncommitted else ln.author_time,
-            "summary": None if uncommitted else ln.summary,
-            "uncommitted": uncommitted,
-            "match": match,
-            "provenance": {k: entry.get(k) for k in PROVENANCE_FIELDS if entry.get(k) not in (None, "", [])} if entry else None,
-            "_entry": entry_id,
-        })
+        groups.append(
+            {
+                "file": rel,
+                "start": ln.final,
+                "end": ln.final,
+                "commit": None if uncommitted else ln.sha,
+                "author": None if uncommitted else ln.author,
+                "author_mail": None if uncommitted else ln.author_mail,
+                "author_time": None if uncommitted else ln.author_time,
+                "summary": None if uncommitted else ln.summary,
+                "uncommitted": uncommitted,
+                "match": match,
+                "provenance": {k: entry.get(k) for k in PROVENANCE_FIELDS if entry.get(k) not in (None, "", [])}
+                if entry
+                else None,
+                "_entry": entry_id,
+            }
+        )
     for group in groups:
         group.pop("_entry", None)
     return groups
@@ -1052,7 +1090,7 @@ def format_blame(groups: list[dict[str, Any]], *, limit: Optional[int] = None) -
         if p.get("task"):
             out.append(f"  task:   {p['task']}")
         if p.get("prompt"):
-            out.append(f"  prompt: \"{p['prompt']}\"")
+            out.append(f'  prompt: "{p["prompt"]}"')
         if p.get("plan"):
             out.append(f"  plan:   {p['plan']}")
         if p.get("symbols"):

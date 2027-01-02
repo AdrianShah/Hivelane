@@ -10,7 +10,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from hivelane import cli
+from hivelane import cli, cli_common, display_name, doctor, links, links_cli, relay_rooms, room_args, room_config
 from hivelane.config import DEFAULT_RELAY
 from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
 
@@ -38,7 +38,7 @@ def test_first_run_creates_room_without_project_file_and_remembers_it(
     from hivelane import config as cfg
 
     machine.executables["claude"] = "/usr/bin/claude"
-    monkeypatch.setattr(cli, "repo_id_for_root", lambda root: "repo-abc123")
+    monkeypatch.setattr(room_config, "repo_id_for_root", lambda root: "repo-abc123")
 
     assert cli.main(["up"]) == 0
 
@@ -46,7 +46,13 @@ def test_first_run_creates_room_without_project_file_and_remembers_it(
     assert machine.relay.urls("POST") == ["http://localhost:8000/rooms"]
     assert not machine.project_file().exists()
     assert cfg.remembered_room("repo-abc123") == ("K7Q2XM", DEFAULT_RELAY)
-    assert hivelane_events(machine) == {"UserPromptSubmit", "PreToolUse", "PostToolUse", "SubagentStart", "SubagentStop"}
+    assert hivelane_events(machine) == {
+        "UserPromptSubmit",
+        "PreToolUse",
+        "PostToolUse",
+        "SubagentStart",
+        "SubagentStop",
+    }
 
     assert machine.service.called("start_background") == [("start_background", 4600)]
     (_, port, root, config) = machine.service.called("connect_repo")[0]
@@ -63,9 +69,7 @@ def test_first_run_creates_room_without_project_file_and_remembers_it(
     assert "pipx install git+https://github.com/AdrianShah/Hivelane && hivelane up --room K7Q2XM\n" in out
 
 
-def test_save_project_flag_writes_project_file(
-    machine: Machine, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_save_project_flag_writes_project_file(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["up", "--save-project"]) == 0
     out = capsys.readouterr().out
     assert project_values(machine) == {"room": "K7Q2XM"}
@@ -75,7 +79,7 @@ def test_save_project_flag_writes_project_file(
 def test_second_run_reuses_remembered_room_without_project_file(
     machine: Machine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(cli, "repo_id_for_root", lambda root: "repo-abc123")
+    monkeypatch.setattr(room_config, "repo_id_for_root", lambda root: "repo-abc123")
     assert cli.main(["up"]) == 0
     settings_bytes = machine.settings().read_bytes()
     capsys.readouterr()
@@ -91,9 +95,7 @@ def test_second_run_reuses_remembered_room_without_project_file(
     assert "wrote" not in out
 
 
-def test_second_run_reuses_the_project_file_when_present(
-    machine: Machine, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_second_run_reuses_the_project_file_when_present(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["up", "--save-project"]) == 0
     config_bytes = machine.project_file().read_bytes()
     settings_bytes = machine.settings().read_bytes()
@@ -115,7 +117,7 @@ def test_room_resolution_order_flag_over_project_over_remembered(
 ) -> None:
     from hivelane import config as cfg
 
-    monkeypatch.setattr(cli, "repo_id_for_root", lambda root: "repo-order")
+    monkeypatch.setattr(room_config, "repo_id_for_root", lambda root: "repo-order")
     cfg.remember_room("repo-order", "REM111", "wss://rem.example/ws")
     machine.project_file().write_text('room = "PROJ22"\nrelay = "wss://proj.example/ws"\n', encoding="utf-8")
 
@@ -145,7 +147,7 @@ def test_room_flag_switch_can_be_declined(
     machine: Machine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     machine.project_file().write_text('room = "OLD123"\n', encoding="utf-8")
-    monkeypatch.setattr(cli, "confirm", lambda question, **kw: "Switch" not in question)
+    monkeypatch.setattr(cli_common, "confirm", lambda question, **kw: "Switch" not in question)
 
     assert cli.main(["up", "--room", "NEW456"]) == 1
 
@@ -159,7 +161,7 @@ def test_relay_flag_is_normalized_used_remembered_and_shared(
 ) -> None:
     from hivelane import config as cfg
 
-    monkeypatch.setattr(cli, "repo_id_for_root", lambda root: "repo-relay")
+    monkeypatch.setattr(room_config, "repo_id_for_root", lambda root: "repo-relay")
     assert cli.main(["up", "--relay", "https://relay.example.com"]) == 0
 
     out = capsys.readouterr().out
@@ -171,9 +173,7 @@ def test_relay_flag_is_normalized_used_remembered_and_shared(
     assert "hivelane up --room K7Q2XM --relay wss://relay.example.com/ws" in out
 
 
-def test_relay_from_the_project_file_is_used_and_shared(
-    machine: Machine, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_relay_from_the_project_file_is_used_and_shared(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:
     machine.project_file().write_text('room = "TEAM42"\nrelay = "wss://r.example/ws"\n', encoding="utf-8")
 
     assert cli.main(["up"]) == 0
@@ -183,13 +183,11 @@ def test_relay_from_the_project_file_is_used_and_shared(
     assert "--room TEAM42 --relay wss://r.example/ws" in out
 
 
-def test_new_room_on_a_personal_relay_records_the_relay(
-    machine: Machine, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_new_room_on_a_personal_relay_records_the_relay(machine: Machine, monkeypatch: pytest.MonkeyPatch) -> None:
     from hivelane import config as cfg
 
     monkeypatch.setenv("HIVELANE_RELAY", "ws://127.0.0.1:9000/ws")
-    monkeypatch.setattr(cli, "repo_id_for_root", lambda root: "repo-personal-relay")
+    monkeypatch.setattr(room_config, "repo_id_for_root", lambda root: "repo-personal-relay")
 
     assert cli.main(["up"]) == 0
 
@@ -201,7 +199,7 @@ def test_new_room_on_a_personal_relay_records_the_relay(
 def test_dashboard_env_overrides_the_room_url(
     machine: Machine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv(cli.DASHBOARD_ENV, "https://dash.test/")
+    monkeypatch.setenv(links.DASHBOARD_ENV, "https://dash.test/")
     assert cli.main(["up"]) == 0
     assert "https://dash.test/r/K7Q2XM" in capsys.readouterr().out
 
@@ -227,7 +225,7 @@ def test_name_flag_wins_and_is_remembered(
     machine: Machine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     personal = machine.home / ".hivelane" / "config.toml"
-    monkeypatch.setattr(cli, "repo_id_for_root", lambda root: "repo-name-test")
+    monkeypatch.setattr(room_config, "repo_id_for_root", lambda root: "repo-name-test")
 
     assert cli.main(["up", "--name", "Grace H"]) == 0
 
@@ -287,9 +285,9 @@ def test_derived_name_rules(
     machine.git_name, machine.os_name = git_name, os_name
     if expected is None:
         with pytest.raises(cli.ConfigError, match="pass --name"):
-            cli.resolve_name(None, None, machine.repo)
+            display_name.resolve_name(None, None, machine.repo)
     else:
-        assert cli.resolve_name(None, None, machine.repo) == expected
+        assert display_name.resolve_name(None, None, machine.repo) == expected
 
 
 @pytest.mark.parametrize("bad", ["!!!", "a" * 21, "SysAdmin"])
@@ -303,16 +301,16 @@ def test_invalid_explicit_name_is_refused(machine: Machine, bad: str, capsys: py
 def test_derived_names_are_fixed_points_of_the_relay_sanitizer() -> None:
     from server.sanitize import MAX_LENGTH, sanitize_name
 
-    assert MAX_LENGTH == cli.NAME_MAX_LENGTH
+    assert MAX_LENGTH == display_name.NAME_MAX_LENGTH
     for raw in ("Ada Lovelace", "José  García", "x_y-z 9"):
-        name = cli.normalize_name(raw)
+        name = display_name.normalize_name(raw)
         assert sanitize_name(name) == name
 
 
 def test_blocklist_mirrors_the_relay() -> None:
     from server.sanitize import BLOCKLIST
 
-    assert set(cli.NAME_BLOCKLIST) == BLOCKLIST
+    assert set(display_name.NAME_BLOCKLIST) == BLOCKLIST
 
 
 # --- failures ---------------------------------------------------------------------------
@@ -324,7 +322,7 @@ def test_outside_git_is_a_helpful_error(
     plain = tmp_path / "plain"
     plain.mkdir()
     monkeypatch.chdir(plain)
-    monkeypatch.setattr(cli, "find_git_root", lambda start=None: None)
+    monkeypatch.setattr(cli_common, "find_git_root", lambda start=None: None)
 
     assert cli.main(["up"]) == 2
 
@@ -441,9 +439,7 @@ def test_no_hooks_flag(machine: Machine, capsys: pytest.CaptureFixture[str]) -> 
     assert "--no-hooks" in capsys.readouterr().out
 
 
-def test_claude_code_is_hooked_even_when_not_detected(
-    machine: Machine, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_claude_code_is_hooked_even_when_not_detected(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:
     machine.executables["codex"] = "/usr/bin/codex"
     machine.executables["aider"] = "/usr/bin/aider"
     (machine.home / ".gemini").mkdir()
@@ -451,7 +447,13 @@ def test_claude_code_is_hooked_even_when_not_detected(
     assert cli.main(["up"]) == 0
 
     out = capsys.readouterr().out
-    assert hivelane_events(machine) == {"UserPromptSubmit", "PreToolUse", "PostToolUse", "SubagentStart", "SubagentStop"}
+    assert hivelane_events(machine) == {
+        "UserPromptSubmit",
+        "PreToolUse",
+        "PostToolUse",
+        "SubagentStart",
+        "SubagentStop",
+    }
     assert "Claude Code (not detected): added hooks" in out
     assert "Codex (codex on PATH): added hooks to .codex" in out
     assert "Gemini CLI (~/.gemini): added hooks to .gemini" in out
@@ -461,7 +463,7 @@ def test_claude_code_is_hooked_even_when_not_detected(
 def test_declining_the_undetected_primary_adapter(
     machine: Machine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(cli, "confirm", lambda question, **kw: False)
+    monkeypatch.setattr(cli_common, "confirm", lambda question, **kw: False)
     assert cli.main(["up"]) == 0
     assert not machine.settings().exists()
     assert "Claude Code: hooks not installed" in capsys.readouterr().out
@@ -472,9 +474,9 @@ def test_confirm_never_prompts_without_a_tty(monkeypatch: pytest.MonkeyPatch) ->
         raise AssertionError("prompted")
 
     monkeypatch.setattr("builtins.input", explode)
-    assert cli.confirm("ok?", assume_yes=False) is True
-    assert cli.confirm("ok?", assume_yes=False, default=False) is False
-    assert cli.confirm("ok?", assume_yes=True, default=False) is True
+    assert cli_common.confirm("ok?", assume_yes=False) is True
+    assert cli_common.confirm("ok?", assume_yes=False, default=False) is False
+    assert cli_common.confirm("ok?", assume_yes=True, default=False) is True
 
 
 # --- foreground --------------------------------------------------------------------------
@@ -493,9 +495,7 @@ def test_foreground_serves_in_process_and_attaches_the_repo(
     assert "connected as ada-lovelace" in out
 
 
-def test_foreground_refuses_when_a_daemon_already_runs(
-    machine: Machine, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_foreground_refuses_when_a_daemon_already_runs(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:
     machine.service.running = True
     assert cli.main(["up", "--foreground"]) == 2
     assert "already running on port 4600" in capsys.readouterr().err
@@ -517,7 +517,7 @@ def test_foreground_refuses_when_a_daemon_already_runs(
     ],
 )
 def test_normalize_relay(raw: str, expected: str) -> None:
-    assert cli.normalize_relay(raw) == expected
+    assert room_args.normalize_relay(raw) == expected
 
 
 @pytest.mark.parametrize(
@@ -529,7 +529,7 @@ def test_normalize_relay(raw: str, expected: str) -> None:
     ],
 )
 def test_http_origin(relay: str, origin: str) -> None:
-    assert cli.http_origin(relay) == origin
+    assert relay_rooms.http_origin(relay) == origin
 
 
 @pytest.mark.parametrize(
@@ -556,7 +556,7 @@ def test_invite_prints_link_from_remembered_room_and_includes_e2e_key(
 ) -> None:
     from hivelane import config as cfg
 
-    monkeypatch.setattr(cli, "repo_id_for_root", lambda root: "repo-inv-1")
+    monkeypatch.setattr(room_config, "repo_id_for_root", lambda root: "repo-inv-1")
     cfg.remember_room("repo-inv-1", "K7Q2XM", "wss://relay.example/ws")
     cfg.set_personal_secret("room_keys", "K7Q2XM", "super-secret-room-key-1234")
 
@@ -584,7 +584,7 @@ def test_invite_copy_uses_clipboard_without_failing(
     machine: Machine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     copied: list[str] = []
-    monkeypatch.setattr(cli, "_copy_to_clipboard", lambda text: copied.append(text) or True)
+    monkeypatch.setattr(links_cli, "_copy_to_clipboard", lambda text: copied.append(text) or True)
     machine.project_file().write_text('room = "TEAM42"\n', encoding="utf-8")
 
     assert cli.main(["invite", "--copy"]) == 0
@@ -603,7 +603,7 @@ def test_join_invite_link_saves_key_remembers_room_installs_hooks_and_connects(
 ) -> None:
     from hivelane import config as cfg
 
-    monkeypatch.setattr(cli, "repo_id_for_root", lambda root: "repo-join-1")
+    monkeypatch.setattr(room_config, "repo_id_for_root", lambda root: "repo-join-1")
     url = (
         "https://adrianshah.github.io/Hivelane/j/K7Q2XM"
         "?relay=wss%3A%2F%2Frelay.example%2Fws#key=given-by-ada-1234567890"
@@ -615,7 +615,13 @@ def test_join_invite_link_saves_key_remembers_room_installs_hooks_and_connects(
     assert not machine.project_file().exists()
     assert cfg.remembered_room("repo-join-1") == ("K7Q2XM", "wss://relay.example/ws")
     assert cfg.load_config(machine.repo).room_key("K7Q2XM") == "given-by-ada-1234567890"
-    assert hivelane_events(machine) == {"UserPromptSubmit", "PreToolUse", "PostToolUse", "SubagentStart", "SubagentStop"}
+    assert hivelane_events(machine) == {
+        "UserPromptSubmit",
+        "PreToolUse",
+        "PostToolUse",
+        "SubagentStart",
+        "SubagentStop",
+    }
 
     (_, port, root, config) = machine.service.called("connect_repo")[0]
     assert port == 4600
@@ -632,7 +638,7 @@ def test_join_invite_link_saves_key_remembers_room_installs_hooks_and_connects(
 def test_join_accepts_bare_room_code_and_no_hooks_and_foreground(
     machine: Machine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(cli, "repo_id_for_root", lambda root: "repo-join-2")
+    monkeypatch.setattr(room_config, "repo_id_for_root", lambda root: "repo-join-2")
     assert cli.main(["join", "team-42", "--no-hooks", "--port", "4700", "--foreground"]) == 0
     assert not machine.settings().exists()
     assert not machine.project_file().exists()
@@ -653,7 +659,7 @@ def test_open_leave_key_and_doctor_work_with_remembered_room(
 ) -> None:
     from hivelane import auth, config as cfg
 
-    monkeypatch.setattr(cli, "repo_id_for_root", lambda root: "repo-ops-1")
+    monkeypatch.setattr(room_config, "repo_id_for_root", lambda root: "repo-ops-1")
     cfg.remember_room("repo-ops-1", "K7Q2XM", DEFAULT_RELAY)
 
     opened: list[str] = []
@@ -661,13 +667,18 @@ def test_open_leave_key_and_doctor_work_with_remembered_room(
     assert cli.main(["open"]) == 0
     assert opened == ["https://adrianshah.github.io/Hivelane/r/K7Q2XM?relay=ws%3A%2F%2Flocalhost%3A8000%2Fws"]
 
-    monkeypatch.setattr("sys.stdin", cli.io.StringIO("my-secret-passphrase-1234\n") if hasattr(cli, "io") else __import__("io").StringIO("my-secret-passphrase-1234\n"))
+    monkeypatch.setattr(
+        "sys.stdin",
+        cli.io.StringIO("my-secret-passphrase-1234\n")
+        if hasattr(cli, "io")
+        else __import__("io").StringIO("my-secret-passphrase-1234\n"),
+    )
     assert cli.main(["key", "set"]) == 0
     assert cfg.load_config(machine.repo).room_key("K7Q2XM") == "my-secret-passphrase-1234"
 
     # doctor recognises remembered room cleanly
     auth.ensure_token()
-    checks = {c.label: c for c in cli.run_doctor_checks(None, 4600)}
+    checks = {c.label: c for c in doctor.run_doctor_checks(None, 4600)}
     assert checks[".hivelane.toml / room"].status == "ok"
     assert "remembered room K7Q2XM" in checks[".hivelane.toml / room"].detail
 
@@ -737,7 +748,7 @@ def test_teammate_finds_bound_room_by_repo_and_requests_approval(
     lookup_key = gitinfo.repo_lookup_key(repo_id)
     machine.relay.repo_bindings[lookup_key] = "APQEJN5W"
     monkeypatch.setattr(gitinfo, "compute_repo_id", lambda root: repo_id)
-    monkeypatch.setattr(cli, "confirm", lambda question, **kw: "APQEJN5W" in question)
+    monkeypatch.setattr(cli_common, "confirm", lambda question, **kw: "APQEJN5W" in question)
 
     assert cli.main(["up"]) == 0
 

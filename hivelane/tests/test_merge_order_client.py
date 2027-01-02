@@ -18,8 +18,8 @@ from hivelane import crypto
 from hivelane import merge_order as view
 from hivelane import order_cli
 from hivelane import pending as pending_work
-from hivelane.daemon import RoomConnection
-from hivelane.protocol import PendingChanges, PendingFile, RoomSettings
+from hivelane.room_connection import RoomConnection
+from hivelane.protocol import MergeOrderRequest, PendingChanges, PendingFile, RoomSettings
 from hivelane.tests.test_pending_changes import PY_SOURCE, cloned, git  # noqa: F401
 
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
@@ -78,7 +78,7 @@ def test_the_report_carries_base_rev_and_line_ranges() -> None:
         branch="main", base="origin/main", base_rev="abc", files=[("a.py", 1.0, ["f"])], line_ranges={"a.py": [(3, 4)]}
     )
     assert conn.report_pending("repo", snapshot, now=0.0)
-    frame = json.loads(conn._outbox.get_nowait())
+    frame = json.loads(conn.outbox.bulk.get_nowait())
     assert frame["base_rev"] == "abc"
     assert frame["files"][0]["line_ranges"] == [[3, 4]]
 
@@ -113,11 +113,20 @@ def test_an_offline_connection_answers_at_once() -> None:
     assert asyncio.run(conn.merge_order_request("repo")) == {"ok": False, "reason": "offline"}
 
 
+def test_a_request_overtakes_what_nobody_waits_for() -> None:
+    # `hivelane order` gives up after a few seconds; after a reconnect the
+    # paced backlog alone can take longer than that.
+    conn = RoomConnection("ROOM", "ada")
+    conn._send(MergeOrderRequest(request_id="r1", repo_id="repo"))
+    assert conn.outbox.bulk.empty()
+    assert json.loads(conn.outbox.urgent.get_nowait())["type"] == "merge_order_request"
+
+
 def _answer_next_request(conn: RoomConnection, frame: dict[str, Any]) -> None:
     async def reply() -> None:
         while True:
-            if not conn._outbox.empty():
-                request = json.loads(conn._outbox.get_nowait())
+            if not conn.outbox.urgent.empty():
+                request = json.loads(conn.outbox.urgent.get_nowait())
                 assert request["type"] == "merge_order_request"
                 conn._dispatch_frame({**frame, "request_id": request["request_id"]})
                 return
@@ -132,7 +141,9 @@ def test_a_cleartext_answer_comes_back_as_json() -> None:
         conn.connected = True
         _answer_next_request(
             conn,
-            _order_frame(repo_id="repo", summary="Land ada's branch first.", steps=[{"user_id": "ada", "branch": "feat"}]),
+            _order_frame(
+                repo_id="repo", summary="Land ada's branch first.", steps=[{"user_id": "ada", "branch": "feat"}]
+            ),
         )
         return await conn.merge_order_request("repo")
 
@@ -146,7 +157,9 @@ def test_a_cleartext_answer_comes_back_as_json() -> None:
 def test_an_e2e_answer_is_revealed_from_the_steps_blobs() -> None:
     key = crypto.derive("correct horse battery", "ROOM")
     path, symbol, branch = "server/room.py", "Room.check_edit", "feat/raj"
-    blob = key.seal("pending", {"v": 1, "files": [{"path": path, "symbols": [symbol]}], "branch": branch, "base": "origin/main"})
+    blob = key.seal(
+        "pending", {"v": 1, "files": [{"path": path, "symbols": [symbol]}], "branch": branch, "base": "origin/main"}
+    )
     hp, hs, hb = key.hash(path), key.hash(symbol), key.hash(branch)
 
     async def scenario() -> dict[str, Any]:
@@ -157,7 +170,10 @@ def test_an_e2e_answer_is_revealed_from_the_steps_blobs() -> None:
             _order_frame(
                 repo_id=key.repo_token("repo"),
                 summary=f"Land raj's branch first; ada then rebases over {hp} ({hs}).",
-                steps=[{"user_id": "raj", "branch": hb, "e2e": blob, "reason": "Land first."}, {"user_id": "ada", "branch": "h:" + "9" * 32}],
+                steps=[
+                    {"user_id": "raj", "branch": hb, "e2e": blob, "reason": "Land first."},
+                    {"user_id": "ada", "branch": "h:" + "9" * 32},
+                ],
                 pairs=[{"a": "ada", "b": "raj", "files": [{"path": hp, "scope": "symbol", "symbols": [hs]}]}],
             ),
         )
@@ -169,12 +185,20 @@ def test_an_e2e_answer_is_revealed_from_the_steps_blobs() -> None:
     assert plan["summary"] == f"Land raj's branch first; ada then rebases over {path} ({symbol})."
     assert plan["steps"][0]["branch"] == branch
     assert plan["steps"][1]["branch"] == "h:" + "9" * 32  # nothing to open it with
-    assert plan["pairs"][0]["files"][0] == {"path": path, "scope": "symbol", "symbols": [symbol], "lines": 0, "weight": 0}
+    assert plan["pairs"][0]["files"][0] == {
+        "path": path,
+        "scope": "symbol",
+        "symbols": [symbol],
+        "lines": 0,
+        "weight": 0,
+    }
 
 
 def test_reveal_tolerates_junk() -> None:
     out = view.reveal({"plans": [None, {"steps": [1, {"user_id": "a"}], "pairs": "x"}]}, str, str)
-    assert out["plans"] == [{"steps": [{"user_id": "a", "branch": "", "reason": ""}], "pairs": [], "repo_id": "", "summary": ""}]
+    assert out["plans"] == [
+        {"steps": [{"user_id": "a", "branch": "", "reason": ""}], "pairs": [], "repo_id": "", "summary": ""}
+    ]
     assert view.pending_names({"files": [{"path": "a", "symbols": ["s", 3]}, "junk"], "branch": "b"}) == ["a", "s", "b"]
 
 
@@ -195,7 +219,11 @@ ANSWER = {
                 {"user_id": "carol", "branch": "docs", "group": -1, "online": False, "reason": "Overlaps nobody."},
             ],
             "pairs": [
-                {"a": "alice", "b": "bob", "files": [{"path": "server/room.py", "scope": "symbol", "symbols": ["Room.check_edit"]}]}
+                {
+                    "a": "alice",
+                    "b": "bob",
+                    "files": [{"path": "server/room.py", "scope": "symbol", "symbols": ["Room.check_edit"]}],
+                }
             ],
         }
     ],
@@ -209,7 +237,10 @@ def _args(**kw: Any) -> argparse.Namespace:
 def test_order_prints_the_order_and_why() -> None:
     said: list[str] = []
     code = order_cli.cmd_order(
-        _args(), call=lambda body: json.loads(json.dumps(ANSWER)), say=lambda t, err=False: said.append(t), prs=lambda root: {}
+        _args(),
+        call=lambda body: json.loads(json.dumps(ANSWER)),
+        say=lambda t, err=False: said.append(t),
+        prs=lambda root: {},
     )
     assert code == 0
     text = said[0]
@@ -237,7 +268,9 @@ def test_order_json_maps_branches_to_open_prs(capsys: pytest.CaptureFixture[str]
 def test_order_refusals_explain_themselves() -> None:
     said: list[tuple[str, bool]] = []
     code = order_cli.cmd_order(
-        _args(), call=lambda body: {"ok": False, "reason": "rate_limited"}, say=lambda t, err=False: said.append((t, err))
+        _args(),
+        call=lambda body: {"ok": False, "reason": "rate_limited"},
+        say=lambda t, err=False: said.append((t, err)),
     )
     assert code == 1 and said == [(order_cli.refusal({"reason": "rate_limited"}), True)]
     assert "try again" in said[0][0]
@@ -247,7 +280,12 @@ def test_no_prs_never_calls_gh() -> None:
     def boom(root: str) -> dict:
         raise AssertionError("gh looked up")
 
-    assert order_cli.cmd_order(_args(no_prs=True), call=lambda b: json.loads(json.dumps(ANSWER)), say=lambda t, err=False: None, prs=boom) == 0
+    assert (
+        order_cli.cmd_order(
+            _args(no_prs=True), call=lambda b: json.loads(json.dumps(ANSWER)), say=lambda t, err=False: None, prs=boom
+        )
+        == 0
+    )
 
 
 def test_open_prs_parses_gh_and_fails_quietly() -> None:

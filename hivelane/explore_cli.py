@@ -87,7 +87,9 @@ def cmd_explore(
     cwd = os.getcwd()
     if args.explore_command == "share":
         area = args.area or "."
-        reply = call({"cwd": cwd, "op": "share", "area": area, "text": args.text, "files": args.files, "agent": "unknown"})
+        reply = call(
+            {"cwd": cwd, "op": "share", "area": area, "text": args.text, "files": args.files, "agent": "unknown"}
+        )
         if not reply.get("ok"):
             say(refusal(reply), err=True)
             return 1

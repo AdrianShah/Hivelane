@@ -74,7 +74,7 @@ def areas(raw: Any) -> list[str]:
     for item in _csv(raw) if isinstance(raw, str) else raw or []:
         given = str(item).strip()
         name = given.rstrip("/\\*")
-        if name in ("", ".") or "*" in name or given[len(name):].startswith("*"):
+        if name in ("", ".") or "*" in name or given[len(name) :].startswith("*"):
             raise ValueError(f"{given!r} is not a directory to reserve; name one such as api or web/src")
         names.append(name)
     return names
@@ -106,15 +106,40 @@ def register(sub: Any, port_help: str, run: Callable[[argparse.Namespace], int])
     add = actions.add_parser("add", parents=[common], help="create a task")
     add.add_argument("title", help="what needs doing, in one line")
     add.add_argument("--body", default="", help="more detail")
-    add.add_argument("--files", type=_csv, default=[], metavar="A,B", help="files the task covers (reserved while claimed)")
-    add.add_argument("--areas", type=_areas, default=[], metavar="A,B", help="directories the task covers, for files that do not exist yet (e.g. api)")
-    add.add_argument("--check", default="", metavar="COMMAND", help="a command to run before calling it done (whoever claims it is told; Hivelane never runs it)")
-    add.add_argument("--landing", choices=("pr", "push"), default="", help="tasks after this one wait until its work lands on the shared branch, by pull request or by push")
+    add.add_argument(
+        "--files", type=_csv, default=[], metavar="A,B", help="files the task covers (reserved while claimed)"
+    )
+    add.add_argument(
+        "--areas",
+        type=_areas,
+        default=[],
+        metavar="A,B",
+        help="directories the task covers, for files that do not exist yet (e.g. api)",
+    )
+    add.add_argument(
+        "--check",
+        default="",
+        metavar="COMMAND",
+        help="a command to run before calling it done (whoever claims it is told; Hivelane never runs it)",
+    )
+    add.add_argument(
+        "--landing",
+        choices=("pr", "push"),
+        default="",
+        help="tasks after this one wait until its work lands on the shared branch, by pull request or by push",
+    )
     add.add_argument("--after", type=_csv, default=[], metavar="T1,T2", help="tasks that must be done first")
-    add.add_argument("--for", dest="suggested_for", default="", metavar="NAME", help="suggest it for a teammate (`claim --next` offers it to them first)")
+    add.add_argument(
+        "--for",
+        dest="suggested_for",
+        default="",
+        metavar="NAME",
+        help="suggest it for a teammate (`claim --next` offers it to them first)",
+    )
 
     gh = actions.add_parser(
-        "import-github", parents=[common],
+        "import-github",
+        parents=[common],
         help="add the repo's open GitHub issues with a label as tasks (needs the gh CLI)",
     )
     gh.add_argument("--label", required=True, help="the issue label to import")
@@ -132,12 +157,26 @@ def register(sub: Any, port_help: str, run: Callable[[argparse.Namespace], int])
     claim = actions.add_parser("claim", parents=[common], help="claim a task (or --next: the oldest ready one)")
     claim.add_argument("task_id", nargs="?", default="", metavar="ID")
     claim.add_argument("--next", action="store_true", help="claim the oldest task that is ready")
-    claim.add_argument("--wait", type=duration, default=0.0, metavar="DURATION", help="keep trying this long while nothing is ready (e.g. 10m)")
-    claim.add_argument("--lease", type=duration, default=1800.0, metavar="DURATION", help="how long the claim lasts unless renewed (default 30m; your edits to its files renew it)")
+    claim.add_argument(
+        "--wait",
+        type=duration,
+        default=0.0,
+        metavar="DURATION",
+        help="keep trying this long while nothing is ready (e.g. 10m)",
+    )
+    claim.add_argument(
+        "--lease",
+        type=duration,
+        default=1800.0,
+        metavar="DURATION",
+        help="how long the claim lasts unless renewed (default 30m; your edits to its files renew it)",
+    )
 
     renew = actions.add_parser("renew", parents=[common], help="extend your claim's lease")
     renew.add_argument("task_id", metavar="ID")
-    renew.add_argument("--lease", type=duration, default=1800.0, metavar="DURATION", help="new lease from now (default 30m)")
+    renew.add_argument(
+        "--lease", type=duration, default=1800.0, metavar="DURATION", help="new lease from now (default 30m)"
+    )
 
     note = actions.add_parser("note", parents=[common], help="post a progress note on a task")
     note.add_argument("task_id", metavar="ID")
@@ -146,7 +185,13 @@ def register(sub: Any, port_help: str, run: Callable[[argparse.Namespace], int])
     done = actions.add_parser("done", parents=[common], help="mark your claimed task done (frees its files)")
     done.add_argument("task_id", metavar="ID")
     done.add_argument("result", nargs="?", default="", help="what came of it, e.g. a PR link")
-    done.add_argument("--pr", type=int, default=None, metavar="N", help="its pull request (found by itself when `gh` can read the repo)")
+    done.add_argument(
+        "--pr",
+        type=int,
+        default=None,
+        metavar="N",
+        help="its pull request (found by itself when `gh` can read the repo)",
+    )
 
     release = actions.add_parser("release", parents=[common], help="give up your claim (the task is open again)")
     release.add_argument("task_id", metavar="ID")
@@ -242,7 +287,7 @@ def time_left(task: dict[str, Any]) -> str:
 
 
 def _landing(task: dict[str, Any]) -> str:
-    """" [not landed yet, PR #12]": how the task's work reaches the shared
+    """ " [not landed yet, PR #12]": how the task's work reaches the shared
     branch, or whether it has ("" when nobody tracks that)."""
     parts = []
     if task.get("landed"):
@@ -335,8 +380,15 @@ def cmd_task(
     body: dict[str, Any] = {"cwd": cwd, "op": action, "task_id": task_id}
     if action == "add":
         body.update(
-            op="create", title=args.title, body=args.body, files=args.files, depends_on=args.after,
-            suggested_for=args.suggested_for, areas=args.areas, check=args.check, landing=args.landing,
+            op="create",
+            title=args.title,
+            body=args.body,
+            files=args.files,
+            depends_on=args.after,
+            suggested_for=args.suggested_for,
+            areas=args.areas,
+            check=args.check,
+            landing=args.landing,
         )
     elif action == "claim":
         if not task_id and not args.next:
@@ -358,7 +410,13 @@ def cmd_task(
     announced = False
     while True:
         reply = call(body)
-        retry = action == "claim" and reply.get("reason") in ("none_ready", "not_ready", "not_landed", "draft", "claimed")
+        retry = action == "claim" and reply.get("reason") in (
+            "none_ready",
+            "not_ready",
+            "not_landed",
+            "draft",
+            "claimed",
+        )
         if reply.get("ok") or not retry or time.monotonic() >= deadline:
             break
         if not announced:
@@ -386,7 +444,10 @@ def cmd_task(
             )
         lost = not_kept(body, reply)
         if lost:
-            say(f"hivelane: the daemon or relay is too old for {', '.join(lost)}; the task was created without", err=True)
+            say(
+                f"hivelane: the daemon or relay is too old for {', '.join(lost)}; the task was created without",
+                err=True,
+            )
     elif action == "claim":
         reserved = task_text.reserved(task)
         reserved = f"; reserved for you: {reserved}" if reserved else ""
@@ -427,8 +488,17 @@ def _import_github(
         say("hivelane: import-github needs the GitHub CLI (gh), signed in with `gh auth login`", err=True)
         return 1
     command = [
-        gh, "issue", "list", "--label", args.label, "--state", "open",
-        "--limit", str(max(1, min(args.limit, 200))), "--json", "number,title,body,url",
+        gh,
+        "issue",
+        "list",
+        "--label",
+        args.label,
+        "--state",
+        "open",
+        "--limit",
+        str(max(1, min(args.limit, 200))),
+        "--json",
+        "number,title,body,url",
     ]
     try:
         out = subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=GH_TIMEOUT, check=False)
@@ -459,11 +529,14 @@ def _import_github(
             skipped += 1
             continue
         parts = (str(issue.get("url") or ""), str(issue.get("body") or "")[:1500])
-        reply = call({
-            "cwd": cwd, "op": "create",
-            "title": prefix + str(issue.get("title") or "").strip(),
-            "body": "\n\n".join(part for part in parts if part),
-        })
+        reply = call(
+            {
+                "cwd": cwd,
+                "op": "create",
+                "title": prefix + str(issue.get("title") or "").strip(),
+                "body": "\n\n".join(part for part in parts if part),
+            }
+        )
         if not reply.get("ok"):
             say(refusal(reply, ""), err=True)
             return 1

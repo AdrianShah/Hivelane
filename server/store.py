@@ -245,11 +245,7 @@ class MemoryRoomStore:
 
     def purge_expired(self, now: float) -> int:
         cutoff = now - ROOM_TTL_SECONDS
-        expired = [
-            room_id
-            for room_id, created_at in self._created_at.items()
-            if created_at <= cutoff
-        ]
+        expired = [room_id for room_id, created_at in self._created_at.items() if created_at <= cutoff]
         for room_id in expired:
             del self._created_at[room_id]
             self._settings.pop(room_id, None)
@@ -276,9 +272,7 @@ class SqliteRoomStore:
         self._path = path
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         self._lock = threading.RLock()
-        self._conn = _LockedConnection(
-            sqlite3.connect(path, check_same_thread=False), self._lock
-        )
+        self._conn = _LockedConnection(sqlite3.connect(path, check_same_thread=False), self._lock)
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute(
             "CREATE TABLE IF NOT EXISTS rooms ("
@@ -315,9 +309,7 @@ class SqliteRoomStore:
         if "repo_key" not in columns:
             self._conn.execute("ALTER TABLE rooms ADD COLUMN repo_key TEXT")
             log.info("Migrated room registry at %s: added repo_key column", self._path)
-        self._conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_rooms_repo_key ON rooms(repo_key)"
-        )
+        self._conn.execute("CREATE INDEX IF NOT EXISTS idx_rooms_repo_key ON rooms(repo_key)")
 
     def add(
         self,
@@ -328,8 +320,7 @@ class SqliteRoomStore:
         encoded = None if settings is None else json.dumps(settings, sort_keys=True)
         try:
             self._conn.execute(
-                "INSERT OR REPLACE INTO rooms (room_id, created_at, settings) "
-                "VALUES (?, ?, ?)",
+                "INSERT OR REPLACE INTO rooms (room_id, created_at, settings) VALUES (?, ?, ?)",
                 (room_id, created_at, encoded),
             )
             self._conn.commit()
@@ -353,13 +344,9 @@ class SqliteRoomStore:
 
     def get_settings(self, room_id: str) -> Optional[StoredSettings]:
         try:
-            row = self._conn.execute(
-                "SELECT settings FROM rooms WHERE room_id = ?", (room_id,)
-            ).fetchone()
+            row = self._conn.execute("SELECT settings FROM rooms WHERE room_id = ?", (room_id,)).fetchone()
         except sqlite3.Error:
-            log.exception(
-                "Could not read settings for room %s from %s", room_id, self._path
-            )
+            log.exception("Could not read settings for room %s from %s", room_id, self._path)
             return None
         if row is None or row[0] is None:
             return None
@@ -379,21 +366,16 @@ class SqliteRoomStore:
             self._conn.commit()
         except sqlite3.Error:
             log.exception(
-                "Could not persist settings for room %s at %s; a restart will "
-                "revive it with its previous windows",
+                "Could not persist settings for room %s at %s; a restart will revive it with its previous windows",
                 room_id,
                 self._path,
             )
 
     def get_access(self, room_id: str) -> Optional[StoredAccess]:
         try:
-            row = self._conn.execute(
-                "SELECT access FROM rooms WHERE room_id = ?", (room_id,)
-            ).fetchone()
+            row = self._conn.execute("SELECT access FROM rooms WHERE room_id = ?", (room_id,)).fetchone()
         except sqlite3.Error:
-            log.exception(
-                "Could not read access for room %s from %s", room_id, self._path
-            )
+            log.exception("Could not read access for room %s from %s", room_id, self._path)
             return None
         if row is None or row[0] is None:
             return None
@@ -421,13 +403,9 @@ class SqliteRoomStore:
 
     def get_webhooks(self, room_id: str) -> Optional[StoredWebhooks]:
         try:
-            row = self._conn.execute(
-                "SELECT webhooks FROM rooms WHERE room_id = ?", (room_id,)
-            ).fetchone()
+            row = self._conn.execute("SELECT webhooks FROM rooms WHERE room_id = ?", (room_id,)).fetchone()
         except sqlite3.Error:
-            log.exception(
-                "Could not read webhooks for room %s from %s", room_id, self._path
-            )
+            log.exception("Could not read webhooks for room %s from %s", room_id, self._path)
             return None
         return None if row is None else _decode_record(row[0], "webhooks", room_id)
 
@@ -440,15 +418,11 @@ class SqliteRoomStore:
             self._conn.commit()
         except sqlite3.Error:
             # Not the record itself: webhook URLs are credentials.
-            log.exception(
-                "Could not persist webhooks for room %s at %s", room_id, self._path
-            )
+            log.exception("Could not persist webhooks for room %s at %s", room_id, self._path)
 
     def get_repo_key(self, room_id: str) -> Optional[str]:
         try:
-            row = self._conn.execute(
-                "SELECT repo_key FROM rooms WHERE room_id = ?", (room_id,)
-            ).fetchone()
+            row = self._conn.execute("SELECT repo_key FROM rooms WHERE room_id = ?", (room_id,)).fetchone()
         except sqlite3.Error:
             log.exception("Could not read repo_key for room %s from %s", _code_for_log(room_id), self._path)
             return None
@@ -460,9 +434,7 @@ class SqliteRoomStore:
         try:
             with self._lock:
                 if repo_key is None:
-                    self._conn.execute(
-                        "UPDATE rooms SET repo_key = NULL WHERE room_id = ?", (room_id,)
-                    )
+                    self._conn.execute("UPDATE rooms SET repo_key = NULL WHERE room_id = ?", (room_id,))
                     self._conn.commit()
                     return True
                 conflict = self._conn.execute(
@@ -478,16 +450,13 @@ class SqliteRoomStore:
                 self._conn.commit()
                 return cursor.rowcount > 0
         except sqlite3.Error:
-            log.exception(
-                "Could not persist repo_key for room %s at %s", _code_for_log(room_id), self._path
-            )
+            log.exception("Could not persist repo_key for room %s at %s", _code_for_log(room_id), self._path)
             return False
 
     def find_by_repo_key(self, repo_key: str) -> Optional[str]:
         try:
             row = self._conn.execute(
-                "SELECT room_id FROM rooms WHERE repo_key = ? AND created_at > ? "
-                "ORDER BY created_at DESC LIMIT 1",
+                "SELECT room_id FROM rooms WHERE repo_key = ? AND created_at > ? ORDER BY created_at DESC LIMIT 1",
                 (repo_key, time.time() - ROOM_TTL_SECONDS),
             ).fetchone()
         except sqlite3.Error:
@@ -498,8 +467,7 @@ class SqliteRoomStore:
     def get_record(self, room_id: str) -> Optional[StoredRoom]:
         try:
             row = self._conn.execute(
-                "SELECT created_at, settings, access, repo_key FROM rooms "
-                "WHERE room_id = ? AND created_at > ?",
+                "SELECT created_at, settings, access, repo_key FROM rooms WHERE room_id = ? AND created_at > ?",
                 (room_id, time.time() - ROOM_TTL_SECONDS),
             ).fetchone()
         except sqlite3.Error as exc:
@@ -673,7 +641,9 @@ class RedisRoomStore:
 
         return self._guard.run(call, lambda: self.local.exists(room_id))
 
-    def _get(self, kind: str, room_id: str, fallback: Callable[[], Optional[dict[str, Any]]]) -> Optional[dict[str, Any]]:
+    def _get(
+        self, kind: str, room_id: str, fallback: Callable[[], Optional[dict[str, Any]]]
+    ) -> Optional[dict[str, Any]]:
         return self._guard.run(
             lambda: _decode_record(self.client.hget(self._record_keys[kind], room_id), kind, room_id),
             fallback,
@@ -858,15 +828,12 @@ def build_room_store() -> RoomStore:
     if redis_url and choice != "local":
         client = connect_redis(redis_url, purpose="room codes")
     elif choice == "redis":
-        log.warning(
-            "%s=redis needs %s; room codes stay on this instance", ROOM_STORE_ENV, REDIS_URL_ENV
-        )
+        log.warning("%s=redis needs %s; room codes stay on this instance", ROOM_STORE_ENV, REDIS_URL_ENV)
     local = _build_local_store(warn_if_memory=client is None)
     if client is None:
         return local
     log.info(
-        "Room codes shared through Redis; this instance keeps its own copy (%s) "
-        "for Redis outages",
+        "Room codes shared through Redis; this instance keeps its own copy (%s) for Redis outages",
         type(local).__name__,
     )
     return RedisRoomStore(client, local=local)
@@ -900,7 +867,7 @@ def _build_local_store(*, warn_if_memory: bool) -> RoomStore:
 
 
 def store_kind(store: object) -> str:
-    """"redis", "sqlite" or "memory", for /readyz."""
+    """ "redis", "sqlite" or "memory", for /readyz."""
     if isinstance(store, RedisRoomStore):
         return "redis"
     if isinstance(store, SqliteRoomStore):

@@ -20,43 +20,37 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 try:
-    from server import main, metrics
-    from server import room as room_module
-    from server.main import (
-        REASON_MEMBER_REVOKED,
-        SPECTATOR_DISPLAY_NAME,
-        WS_CLOSE_JOIN_REFUSED,
-        app,
-    )
+    from server import access, main, metrics, room_routes
+    from server.access import unwrap_invite_secret, wrap_invite_secret
+    from server.join_handshake import SPECTATOR_DISPLAY_NAME
+    from server.main import app
+    from server.owner_relay import REASON_MEMBER_REVOKED
+    from server.ws_frames import WS_CLOSE_JOIN_REFUSED
     from server.models import PROTOCOL_VERSION
     from server.room import (
         Room,
         hash_owner_token,
         new_invite_secret,
         new_owner_token,
-        unwrap_invite_secret,
-        wrap_invite_secret,
     )
     from server.room_manager import RoomManager
     from server.store import MemoryRoomStore, SqliteRoomStore
 except ImportError:  # Render rootDir=server
     import main  # type: ignore[no-redef]
+    import room_routes  # type: ignore[no-redef]
     import metrics  # type: ignore[no-redef]
-    import room as room_module  # type: ignore[no-redef]
-    from main import (  # type: ignore[no-redef]
-        REASON_MEMBER_REVOKED,
-        SPECTATOR_DISPLAY_NAME,
-        WS_CLOSE_JOIN_REFUSED,
-        app,
-    )
+    import access  # type: ignore[no-redef]
+    from access import unwrap_invite_secret, wrap_invite_secret  # type: ignore[no-redef]
+    from join_handshake import SPECTATOR_DISPLAY_NAME  # type: ignore[no-redef]
+    from main import app  # type: ignore[no-redef]
+    from owner_relay import REASON_MEMBER_REVOKED  # type: ignore[no-redef]
+    from ws_frames import WS_CLOSE_JOIN_REFUSED  # type: ignore[no-redef]
     from models import PROTOCOL_VERSION  # type: ignore[no-redef]
     from room import (  # type: ignore[no-redef]
         Room,
         hash_owner_token,
         new_invite_secret,
         new_owner_token,
-        unwrap_invite_secret,
-        wrap_invite_secret,
     )
     from room_manager import RoomManager  # type: ignore[no-redef]
     from store import MemoryRoomStore, SqliteRoomStore  # type: ignore[no-redef]
@@ -130,9 +124,7 @@ def _admitted(socket: Any) -> bool:
 
 def _approve_next(owner: Any) -> str:
     request = _next(owner, "join_request")
-    owner.send_json(
-        {"type": "join_decision", "request_id": request["request_id"], "approve": True}
-    )
+    owner.send_json({"type": "join_decision", "request_id": request["request_id"], "approve": True})
     return request["request_id"]
 
 
@@ -166,10 +158,8 @@ def test_every_room_gets_its_own_invite_secret(relay: RoomManager) -> None:
     assert _create(client)[2] != _create(client)[2]
 
 
-def test_relay_switch_creates_code_only_rooms(
-    relay: RoomManager, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(main, "INVITE_LINKS", False)
+def test_relay_switch_creates_code_only_rooms(relay: RoomManager, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(room_routes, "INVITE_LINKS", False)
     body = TestClient(app).post("/rooms").json()
 
     assert "invite_secret" not in body
@@ -222,7 +212,7 @@ def test_a_stored_invite_without_an_owner_is_not_enforced() -> None:
 
 
 def test_remembered_members_are_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(room_module, "MAX_REMEMBERED_MEMBERS", 3)
+    monkeypatch.setattr(access, "MAX_REMEMBERED_MEMBERS", 3)
     room = Room()
     room.set_owner_hash(hash_owner_token(new_owner_token()))
     grants = [room.remember_member(f"m{i}", now=float(i)) for i in range(5)]
@@ -274,9 +264,7 @@ def test_the_invite_secret_admits_a_dashboard_at_once(relay: RoomManager) -> Non
 
     room = relay.get(room_id)
     assert room is not None
-    assert [(m.name, m.kind) for m in room.remembered_members()] == [
-        (SPECTATOR_DISPLAY_NAME, "dashboard")
-    ]
+    assert [(m.name, m.kind) for m in room.remembered_members()] == [(SPECTATOR_DISPLAY_NAME, "dashboard")]
 
 
 @pytest.mark.parametrize("spectator", [False, True], ids=["member", "dashboard"])
@@ -579,6 +567,4 @@ def test_a_wrong_owner_token_looks_exactly_like_an_unknown_room(
         client.post("/rooms/ZZZZZZZZ/invite/rotate", headers={"X-Hivelane-Owner-Token": token}),
     ]
 
-    assert {(a.status_code, a.text) for a in answers} == {
-        (404, '{"detail":"Room not found"}')
-    }
+    assert {(a.status_code, a.text) for a in answers} == {(404, '{"detail":"Room not found"}')}

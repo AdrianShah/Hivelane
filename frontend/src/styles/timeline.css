@@ -1,0 +1,144 @@
+/* Timeline (TimelineView.tsx): kind badges, outcome tags, the list itself. */
+
+@layer components {
+
+.kind-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.12rem 0.45rem;
+  border-radius: 0.4rem;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  border: 1px solid;
+}
+
+.kind-badge .v3-icon {
+  width: 13px;
+  height: 13px;
+}
+
+.kind-badge.is-block {
+  color: var(--block-fg);
+  border-color: var(--block-border);
+  background: var(--block-bg);
+}
+
+.kind-badge.is-warn {
+  color: var(--warn-fg);
+  border-color: var(--warn-border);
+  background: var(--warn-bg);
+}
+
+.kind-badge.is-conflict {
+  color: var(--conflict-fg);
+  border-color: var(--conflict-border);
+  background: var(--conflict-bg);
+}
+
+.outcome-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  border: 1px solid var(--neutral-border);
+  color: var(--neutral-fg);
+}
+
+.outcome-tag .v3-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.outcome-tag.is-prevented {
+  color: var(--ok-fg);
+  border-color: var(--ok-border);
+  background: var(--ok-bg);
+}
+
+.outcome-tag.is-edited-anyway {
+  color: var(--warn-fg);
+  border-color: var(--warn-border);
+}
+
+.timeline-list {
+  position: relative;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.timeline-item {
+  position: relative;
+  padding-left: 1.6rem;
+}
+
+.timeline-item::before {
+  content: '';
+  position: absolute;
+  left: 0.42rem;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--panel-border-strong);
+}
+
+.timeline-item:first-child::before {
+  top: 1.1rem;
+}
+
+.timeline-item:last-child::before {
+  bottom: calc(100% - 1.1rem);
+}
+
+.timeline-dot {
+  position: absolute;
+  left: 0.12rem;
+  top: 0.85rem;
+  width: 0.9rem;
+  height: 0.9rem;
+  border-radius: 999px;
+  border: 2px solid rgb(var(--c-surface-card));
+}
+
+.timeline-dot.is-block {
+  background: rgb(var(--c-error));
+}
+
+.timeline-dot.is-warn {
+  background: rgb(var(--c-amber));
+}
+
+.timeline-dot.is-conflict {
+  background: rgb(var(--c-lavender));
+  border-radius: 0.2rem;
+  transform: rotate(45deg) scale(0.85);
+}
+
+.timeline-card {
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+}
+
+.timeline-card:hover {
+  border-color: var(--panel-border-strong);
+}
+
+.timeline-compare {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+}
+
+.timeline-compare > * {
+  min-width: 0;
+}
+
+} /* @layer components */

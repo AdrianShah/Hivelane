@@ -108,7 +108,7 @@ def targets(command: str, cwd: str = CWD) -> list[str]:
         ("env -u HOME X=1 rm q", ["q"]),
         ("timeout 5 sed -i s/x/y/ t", ["t"]),
         ("bash -c 'echo x > out.txt'", ["out.txt"]),
-        ("sh -lc \"rm a && touch b\"", ["a", "b"]),
+        ('sh -lc "rm a && touch b"', ["a", "b"]),
         ("sort -o s.txt s.txt", ["s.txt"]),
         ("a && b || rm c; d & rm e", ["c", "e"]),
         # never guessed: expansions and globs
@@ -195,7 +195,7 @@ def test_read_only(command: str) -> None:
         "git checkout main",
         "git pull",
         "cargo fmt",
-        "eval \"$CMD\"",
+        'eval "$CMD"',
         "source env.sh",
         "./script.sh",
         "bash build.sh",
@@ -210,8 +210,29 @@ def test_not_read_only(command: str) -> None:
 
 @pytest.mark.parametrize(
     "command",
-    [None, 1, "", "   ", "'unterminated", '"also', "$(", "`", "\\", "<<", "> ", "((((", "))))", "a ;; b", "|||&&&",
-     "cat <<EOF", "echo ${", "x" * 200_000, "rm " + "a " * 10_000, "\x00\x01", "cd .. && " * 500 + "rm x"],
+    [
+        None,
+        1,
+        "",
+        "   ",
+        "'unterminated",
+        '"also',
+        "$(",
+        "`",
+        "\\",
+        "<<",
+        "> ",
+        "((((",
+        "))))",
+        "a ;; b",
+        "|||&&&",
+        "cat <<EOF",
+        "echo ${",
+        "x" * 200_000,
+        "rm " + "a " * 10_000,
+        "\x00\x01",
+        "cd .. && " * 500 + "rm x",
+    ],
 )
 def test_never_raises_and_stays_bounded(command: object) -> None:
     found, read_only = analyze(command, CWD)

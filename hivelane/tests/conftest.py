@@ -6,9 +6,7 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
-def _isolated_hivelane_home(
-    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
-) -> None:
+def _isolated_hivelane_home(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory) -> None:
     """Hooks and CLI commands run in-process (and in subprocesses, which
     inherit the environment) must never read or write the developer's real
     ~/.hivelane (token, hook_state, room keys). Tests that care about the home
@@ -30,9 +28,9 @@ def _hivelane_on_path(monkeypatch: pytest.MonkeyPatch) -> None:
     .venv/Scripts/python without the venv on PATH; pin the common case so
     install tests do not depend on the machine. test_hook_install covers the
     fallback explicitly."""
-    from hivelane.adapters import base
+    from hivelane.adapters import hook_install
 
-    monkeypatch.setattr(base, "hivelane_on_path", lambda: True)
+    monkeypatch.setattr(hook_install, "hivelane_on_path", lambda: True)
 
 
 @pytest.fixture(autouse=True)

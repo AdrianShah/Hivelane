@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from hivelane import cli
+from hivelane import cli, wait_cli
 from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
 
 pytestmark = pytest.mark.usefixtures("machine")
@@ -50,7 +50,7 @@ def test_wait_polls_until_the_file_is_free(machine: Machine, capsys: pytest.Capt
     assert "server/room.py is free, go ahead" in out
     assert len(sent) == 3
     assert all(body["file_path"] == "room.py" and body["cwd"] for body in sent)
-    assert all(0 < body["timeout"] <= cli.WAIT_SLICE for body in sent)
+    assert all(0 < body["timeout"] <= wait_cli.WAIT_SLICE for body in sent)
 
 
 def test_wait_times_out_with_exit_1(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:

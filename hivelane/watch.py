@@ -88,7 +88,7 @@ class Watcher:
         ignore: Iterable[str] = (),
         cap: int = MAX_CONTENT,
     ) -> None:
-        from hivelane.daemon import IgnoreRules
+        from hivelane.ignore import IgnoreRules
         from hivelane.protocol import AGENT_KINDS
 
         self.root = Path(root).resolve()

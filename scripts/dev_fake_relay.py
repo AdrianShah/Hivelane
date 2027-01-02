@@ -76,6 +76,19 @@ CAPTIONS = [
     "Added a test for joining the same room twice.",
 ]
 
+# Who keeps colliding in a file, so the hotspots card has patterns to find:
+# client.ts could be split, callback.ts is mostly sam's.
+RIVALS: dict[str, tuple[str, str]] = {
+    "src/api/client.ts": ("ada", "raj"),
+    "src/auth/oauth/callback.ts": ("sam", "lin"),
+}
+# Where in the file someone works; the others change its first two functions.
+PLACES: dict[tuple[str, str], list[str]] = {
+    ("src/api/client.ts", "ada"): ["request"],
+    ("src/api/client.ts", "raj"): ["retryWithBackoff"],
+}
+OWNERS = {"src/auth/oauth/callback.ts": "sam"}
+
 # (id, title, claimer, files, landing, suggested for, depends on)
 TASKS: list[tuple[str, str, str, list[str], str, str, list[str]]] = [
     ("T1", "Add GitHub login", "ada", ["src/auth/login.ts"], "pr", "", []),
@@ -100,9 +113,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(lifespan=lifespan)
-app.add_middleware(
-    CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"]
-)
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 
 def diff_for(path: str, symbol: str, seed: int) -> str:
@@ -138,7 +149,7 @@ def diff_for(path: str, symbol: str, seed: int) -> str:
 def activity(user: str, agent: str, ts: float, paths: list[str], prompt: str | None) -> dict[str, Any]:
     changes = []
     for i, path in enumerate(paths):
-        symbols = FILES.get(path, [])[:2]
+        symbols = PLACES.get((path, user), FILES.get(path, [])[:2])
         changes.append(
             {
                 "file_path": path,
@@ -215,7 +226,8 @@ def history(now: float) -> list[dict[str, Any]]:
     agents = dict(TEAM)
     t = now - 45 * 60
     paths = list(FILES)
-    rnd = random.Random(7)
+    # A seed whose past gives the hotspots card different things to suggest.
+    rnd = random.Random(26)
     for user, agent in TEAM:
         events.append(intent(user, agent, t, INTENTS[user][0]))
     while t < now - 60:
@@ -225,11 +237,14 @@ def history(now: float) -> list[dict[str, Any]]:
         roll = rnd.random()
         if roll < 0.62:
             touched = rnd.sample(paths, rnd.choice([1, 1, 2]))
-            events.append(activity(user, agent, t, touched, rnd.choice(INTENTS[user])))
+            user = OWNERS.get(touched[0], user)
+            events.append(activity(user, agents[user], t, touched, rnd.choice(INTENTS[user])))
         elif roll < 0.8:
             # A block followed by a move to another file: "prevented".
-            path = rnd.choice(paths[:6])
-            other = rnd.choice([u for u, _ in TEAM if u != user])
+            path = rnd.choice([*RIVALS, *paths[:6]])
+            user, other = rnd.sample(RIVALS.get(path) or [u for u, _ in TEAM], 2)
+            agent = agents[user]
+            events.append(activity(other, agents[other], t - 10, [path], None))
             events.append(decision(user, agent, t, path, "block", [other], rnd.choice(["symbol", "lines", "file"])))
             alt = rnd.choice([p for p in paths if p != path])
             events.append(activity(user, agent, t + rnd.uniform(15, 80), [alt], None))
@@ -242,8 +257,9 @@ def history(now: float) -> list[dict[str, Any]]:
             events.append(activity(user, agent, t + 5, [path], None))
             t += 10
         else:
-            a, b = rnd.sample([u for u, _ in TEAM], 2)
-            events.append(conflict([a, b], t, rnd.choice(paths[:8])))
+            path = rnd.choice([*RIVALS, *paths[:8]])
+            a, b = rnd.sample(RIVALS.get(path) or [u for u, _ in TEAM], 2)
+            events.append(conflict([a, b], t, path))
     events.sort(key=lambda e: e["timestamp"])
     return events
 
@@ -286,20 +302,41 @@ async def live() -> None:
         roll = random.random()
         events: list[dict[str, Any]] = []
         if roll < 0.55:
-            events.append(activity(user, agent, now, random.sample(paths, 1), random.choice(INTENTS[user])))
+            path = random.choice(paths)
+            if path in OWNERS and random.random() < 0.8:
+                user = OWNERS[path]
+                agent = agents[user]
+            events.append(activity(user, agent, now, [path], random.choice(INTENTS[user])))
         elif roll < 0.68:
             events.append(intent(user, agent, now, random.choice(INTENTS[user])))
         elif roll < 0.82:
-            other = random.choice([u for u in ("ada", "sam", "lin", "raj") if u != user])
+            path = random.choice(paths[:5])
+            user, other = random.sample(RIVALS.get(path, ("ada", "sam", "lin", "raj")), 2)
+            agent = agents[user]
             events.append(
-                decision(user, agent, now, random.choice(paths[:5]), random.choice(["warn", "block"]), [other], random.choice(["symbol", "lines", "file", "plan"]))
+                decision(
+                    user,
+                    agent,
+                    now,
+                    path,
+                    random.choice(["warn", "block"]),
+                    [other],
+                    random.choice(["symbol", "lines", "file", "plan"]),
+                )
             )
         elif roll < 0.9:
-            a, b = random.sample(["ada", "sam", "lin", "raj"], 2)
-            events.append(conflict([a, b], now, random.choice(paths[:6])))
+            path = random.choice(paths[:6])
+            a, b = random.sample(RIVALS.get(path, ("ada", "sam", "lin", "raj")), 2)
+            events.append(conflict([a, b], now, path))
         else:
             events.append(
-                {"type": "decision_feedback_update", "decision_id": "seed", "useful_count": tick, "noise_count": tick // 4, "timestamp": now}
+                {
+                    "type": "decision_feedback_update",
+                    "decision_id": "seed",
+                    "useful_count": tick,
+                    "noise_count": tick // 4,
+                    "timestamp": now,
+                }
             )
         EVENTS.extend(events)
         frame = json.dumps({"type": "hivelane_feed", "events": events})
@@ -341,8 +378,24 @@ async def room_socket(socket: WebSocket, room_id: str) -> None:
         await send({"type": "room_policy_update", "require_approval": False})
         for user, agent in TEAM:
             await send({"type": "user_joined", "user_id": user, "agent": agent})
-        await send(plan("ada", "claude-code", now - 600, "OAuth login", ["src/auth/login.ts", "src/auth/oauth/callback.ts", "src/auth/oauth/state.ts", "tests/test_oauth.py"]))
-        await send(plan("lin", "codex", now - 900, "Index overlaps by path", ["server/room.py", "server/store.py", "server/index.py"]))
+        await send(
+            plan(
+                "ada",
+                "claude-code",
+                now - 600,
+                "OAuth login",
+                ["src/auth/login.ts", "src/auth/oauth/callback.ts", "src/auth/oauth/state.ts", "tests/test_oauth.py"],
+            )
+        )
+        await send(
+            plan(
+                "lin",
+                "codex",
+                now - 900,
+                "Index overlaps by path",
+                ["server/room.py", "server/store.py", "server/index.py"],
+            )
+        )
         SOCKETS.add(socket)
         # More than a real relay's catch-up, so the charts open with something.
         await send({"type": "hivelane_feed", "events": list(EVENTS)})

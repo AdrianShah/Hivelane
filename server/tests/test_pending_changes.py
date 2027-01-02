@@ -4,12 +4,13 @@ when someone else edits one of those files."""
 
 from __future__ import annotations
 
+import time
 from typing import Any, Optional
 
 from fastapi.testclient import TestClient
 
 try:
-    from server import room as room_module
+    from server import pending_work
     from server.main import app
     from server.models import (
         PROTOCOL_VERSION,
@@ -22,7 +23,7 @@ try:
     from server.room import Room
     from server.sanitize import MAX_PENDING_FILES, cap_pending
 except ImportError:  # Render rootDir=server
-    import room as room_module  # type: ignore[no-redef]
+    import pending_work  # type: ignore[no-redef]
     from main import app  # type: ignore[no-redef]
     from models import (  # type: ignore[no-redef]
         PROTOCOL_VERSION,
@@ -82,9 +83,7 @@ def test_warns_on_someone_elses_unpushed_file_long_after_the_touch_window() -> N
     assert [peer.user_id for peer in verdict.peers] == ["adrian"]
     assert verdict.peers[0].kind == "pending"
     # since is 1500 s before the report, the check 600 s after it.
-    assert verdict.reason == (
-        f"adrian has unpushed changes to {FILE} from 35 min ago; pull or coordinate first"
-    )
+    assert verdict.reason == (f"adrian has unpushed changes to {FILE} from 35 min ago; pull or coordinate first")
 
 
 def test_other_files_and_other_repos_are_not_affected() -> None:
@@ -216,8 +215,8 @@ def test_a_new_report_replaces_the_last_and_empty_clears_it() -> None:
 
 
 def test_disconnect_keeps_the_report_marked_offline_until_it_lapses(monkeypatch: Any) -> None:
-    monkeypatch.setattr(room_module, "PENDING_OFFLINE_SECONDS", 3600.0)
-    monkeypatch.setattr(room_module.time, "time", lambda: 2000.0)
+    monkeypatch.setattr(pending_work, "PENDING_OFFLINE_SECONDS", 3600.0)
+    monkeypatch.setattr(time, "time", lambda: 2000.0)
     room = Room()
     _join(room, "adrian")
     _join(room, "priya")
@@ -250,7 +249,7 @@ def test_reconnecting_makes_the_report_count_as_online_again() -> None:
 
 
 def test_reports_are_bounded_per_member_and_per_room(monkeypatch: Any) -> None:
-    monkeypatch.setattr(room_module, "MAX_PENDING_REPORTS_PER_ROOM", 3)
+    monkeypatch.setattr(pending_work, "MAX_PENDING_REPORTS_PER_ROOM", 3)
     room = Room()
     for name in ("a", "b", "c", "d"):
         _join(room, name)
@@ -258,16 +257,16 @@ def test_reports_are_bounded_per_member_and_per_room(monkeypatch: Any) -> None:
     assert room.pending_report_count == 3
     assert {u.user_id for u in room.pending_updates(1000.0)} == {"b", "c", "d"}
 
-    monkeypatch.setattr(room_module, "MAX_PENDING_REPORTS_PER_ROOM", 256)
+    monkeypatch.setattr(pending_work, "MAX_PENDING_REPORTS_PER_ROOM", 256)
     room = Room()
     _join(room, "a")
-    for index in range(room_module.MAX_PENDING_REPORTS_PER_MEMBER + 3):
+    for index in range(pending_work.MAX_PENDING_REPORTS_PER_MEMBER + 3):
         _pending(room, "a", now=1000.0, repo_id=f"repo-{index}")
-    assert room.pending_report_count == room_module.MAX_PENDING_REPORTS_PER_MEMBER
+    assert room.pending_report_count == pending_work.MAX_PENDING_REPORTS_PER_MEMBER
 
 
 def test_reports_are_bounded_in_bytes(monkeypatch: Any) -> None:
-    monkeypatch.setattr(room_module, "MAX_PENDING_BYTES_PER_ROOM", 2500)
+    monkeypatch.setattr(pending_work, "MAX_PENDING_BYTES_PER_ROOM", 2500)
     room = Room()
     for name in ("a", "b", "c"):
         _join(room, name)
@@ -278,7 +277,9 @@ def test_reports_are_bounded_in_bytes(monkeypatch: Any) -> None:
 
 def test_cap_pending_trims_lists_and_drops_long_paths() -> None:
     message = PendingChanges(
-        files=[PendingFile(path=f"f{i}.py", symbols=[f"s{j}" for j in range(100)]) for i in range(MAX_PENDING_FILES + 5)]
+        files=[
+            PendingFile(path=f"f{i}.py", symbols=[f"s{j}" for j in range(100)]) for i in range(MAX_PENDING_FILES + 5)
+        ]
         + [PendingFile(path="x" * 5000)],
         branch="b" * 1000,
     )
@@ -297,9 +298,7 @@ MAX_FRAMES = 16
 
 
 def _ws_join(socket: Any, name: Optional[str], agent: str = "cursor") -> None:
-    socket.send_json(
-        {"type": "join", "name": name, "agent": agent, "protocol_version": PROTOCOL_VERSION}
-    )
+    socket.send_json({"type": "join", "name": name, "agent": agent, "protocol_version": PROTOCOL_VERSION})
 
 
 def _next_frame(socket: Any, type_name: str) -> dict:

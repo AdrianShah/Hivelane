@@ -6,7 +6,12 @@ from __future__ import annotations
 from hivelane import exploration as ex
 from hivelane.events import EventAck, NormalizedEvent
 from hivelane.text_budget import (
-    CHAR_COST, FULL_NOTE_CHARS, SESSION_BUDGET, SHORT_NOTE_CHARS, STEP_COST, TextBudget,
+    CHAR_COST,
+    FULL_NOTE_CHARS,
+    SESSION_BUDGET,
+    SHORT_NOTE_CHARS,
+    STEP_COST,
+    TextBudget,
 )
 
 KEY = ("claude-code", "s1")
@@ -41,7 +46,9 @@ def test_a_block_counts_as_a_step_and_is_not_held_back() -> None:
 
 def test_text_the_agent_never_reads_costs_nothing() -> None:
     budget = TextBudget()
-    safe = EventAck(decision="warn", scope="symbol", reason="sam is in f, different function, safe to proceed", told=True)
+    safe = EventAck(
+        decision="warn", scope="symbol", reason="sam is in f, different function, safe to proceed", told=True
+    )
     budget.charge(_event("pre_edit"), safe)
     budget.charge(_event("post_edit"), EventAck())
     assert budget.spent(KEY) == 0
@@ -58,7 +65,10 @@ def test_a_long_session_earns_more() -> None:
 
 def test_a_short_note_still_says_who_what_and_where() -> None:
     peer = ex.Peer(
-        label="bob's agent", agent="codex", count=12, last_at=100.0,
+        label="bob's agent",
+        agent="codex",
+        count=12,
+        last_at=100.0,
         files=[f"server/auth/{n}.py" for n in ("session", "tokens", "middleware", "jwt", "keys")],
         summary=("server/auth", "Sessions are created in session.py. " * 20, 100.0),
     )

@@ -108,6 +108,18 @@ through the background daemon. Safe to re-run.
    relay's current one (a rotation from the dashboard shows up here). Without
    it, teammates who join with the code alone wait for your approval.
 
+**When the relay no longer has the room** (it restarted, or nobody was in the
+room for a while):
+
+- **You started the room:** `up` creates a new one and prints its invite link.
+  The old links stop working, so send teammates the new one. An encrypted room
+  is replaced by an encrypted one, with a new key. If the room is in
+  `.hivelane.toml`, `up` updates the file; commit it.
+- **Somebody else started it:** `up` and `hivelane status` say "Room not
+  found". Ask them for the new link and run `hivelane up --room <link>`.
+- **The relay has not answered yet** (it may be waking up): `up` prints no
+  invite link. Run it again in a minute.
+
 | Option | Description |
 |--------|-------------|
 | `--room CODE_OR_LINK` | Join this room, given as a code or as the invite / share link a teammate sent (`.../j/<ROOM>?relay=...#invite=...`, `.../r/<ROOM>`): the link's `?relay=` is used unless `--relay` is given, an `#invite=` secret lets you in without approval and a `#key=` fragment is saved as the room's e2e key, both in your personal config, never `.hivelane.toml`. Default: `.hivelane.toml`, remembered room on this machine, relay lookup by repo identity, else create one. Asks before switching a repo that already has a different room. |

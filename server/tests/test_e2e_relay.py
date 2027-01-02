@@ -119,14 +119,10 @@ def test_every_message_type_carries_its_senders_blob(relay: RoomManager) -> None
 
             # plan -> plan_update; a colliding plan's plan_conflicts carry the
             # other member's plan blob (planned) and activity blob (edited)
-            sam.send_json(
-                {"type": "plan", "user_id": "sam", "files": [FILE, OTHER], "e2e": "BLOB-sam-plan"}
-            )
+            sam.send_json({"type": "plan", "user_id": "sam", "files": [FILE, OTHER], "e2e": "BLOB-sam-plan"})
             assert _next_event(sam, "plan_conflicts")["conflicts"] == []
             assert _next_event(priya, "plan_update")["e2e"] == "BLOB-sam-plan"
-            priya.send_json(
-                {"type": "plan", "user_id": "priya", "files": [FILE], "e2e": "BLOB-priya-plan"}
-            )
+            priya.send_json({"type": "plan", "user_id": "priya", "files": [FILE], "e2e": "BLOB-priya-plan"})
             conflicts = _next_event(priya, "plan_conflicts")["conflicts"]
             by_kind = {conflict["kind"]: conflict["e2e"] for conflict in conflicts}
             assert by_kind == {"planned": "BLOB-sam-plan", "edited": "BLOB-sam-activity"}
@@ -138,9 +134,7 @@ def test_every_message_type_carries_its_senders_blob(relay: RoomManager) -> None
             assert [peer["e2e"] for peer in planned["others"]] == ["BLOB-sam-plan"]
 
             # intent -> intent_update
-            sam.send_json(
-                {"type": "intent", "user_id": "sam", "prompt": "", "e2e": "BLOB-sam-intent"}
-            )
+            sam.send_json({"type": "intent", "user_id": "sam", "prompt": "", "e2e": "BLOB-sam-intent"})
             assert _next_event(priya, "intent_update")["e2e"] == "BLOB-sam-intent"
 
 
@@ -210,9 +204,7 @@ def test_cleartext_rooms_send_empty_blobs(relay: RoomManager) -> None:
 
     with client.websocket_connect(f"/ws/{room_id}") as sam:
         _join(sam, "sam")
-        sam.send_json(
-            {"type": "activity", "user_id": "sam", "changes": [{"file_path": "a.py", "diff": "+x"}]}
-        )
+        sam.send_json({"type": "activity", "user_id": "sam", "changes": [{"file_path": "a.py", "diff": "+x"}]})
         assert _next_event(sam, "activity_update")["e2e"] == ""
 
 
@@ -273,9 +265,7 @@ def test_a_join_never_clears_e2e(relay: RoomManager, settings: dict) -> None:
     assert (event["block_window_seconds"], event["e2e"]) == (5, True)
     room = relay.get(room_id)
     assert room is not None
-    assert room.settings == RoomSettings(
-        block_window_seconds=5, warn_window_seconds=30, e2e=True
-    )
+    assert room.settings == RoomSettings(block_window_seconds=5, warn_window_seconds=30, e2e=True)
 
 
 def test_e2e_flag_survives_a_restart() -> None:

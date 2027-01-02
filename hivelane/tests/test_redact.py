@@ -27,6 +27,7 @@ def unified_diff(file_path: str, old: str, new: str) -> str:
     )
     return "".join(lines).strip()
 
+
 # Realistic shapes (none of these are live credentials).
 POSITIVES = [
     ('AWS_ACCESS_KEY_ID = "AKIAIOSFODNN7EXAMPLE"', "aws-access-key"),
@@ -98,7 +99,9 @@ def test_private_key_blocks_go_whole_even_unterminated() -> None:
 def test_env_files_and_config_files_get_their_own_rules() -> None:
     env = "DATABASE_URL=postgres://u:p4ss@h/db\nPORT=8080\nDEBUG=true\nexport API=abc123xyz\n# NOTE=keep"
     out = R.text(env, "deploy/.env.local")
-    assert out == "DATABASE_URL=[REDACTED:env-value]\nPORT=8080\nDEBUG=true\nexport API=[REDACTED:env-value]\n# NOTE=keep"
+    assert (
+        out == "DATABASE_URL=[REDACTED:env-value]\nPORT=8080\nDEBUG=true\nexport API=[REDACTED:env-value]\n# NOTE=keep"
+    )
     yaml = "database:\n  password: hunter2isgreat\n  host: localhost\n  token: ${{ secrets.TOKEN }}"
     assert R.text(yaml, "config/app.yaml") == (
         "database:\n  password: [REDACTED:secret]\n  host: localhost\n  token: ${{ secrets.TOKEN }}"
@@ -132,7 +135,9 @@ def test_a_sensitive_files_diff_is_withheld_even_with_redaction_off() -> None:
     diff = unified_diff(".env", "A=1\n", "A=2\n")
     assert R.diff(".env", diff) == WITHHELD
     assert Redactor(enabled=False).diff("certs/server.pem", "-----BEGIN") == WITHHELD
-    assert Redactor(enabled=False).diff("app.py", "+token = 'ghp_" + "a" * 36 + "'") == "+token = 'ghp_" + "a" * 36 + "'"
+    assert (
+        Redactor(enabled=False).diff("app.py", "+token = 'ghp_" + "a" * 36 + "'") == "+token = 'ghp_" + "a" * 36 + "'"
+    )
 
 
 def test_paths_in_diff_headers_are_never_rewritten() -> None:
@@ -203,17 +208,27 @@ NEW_POSITIVES = [
     ("curl https://bob:pa55w0rd@example.com/api", "url-password", "pa55w0rd"),
     ("Server=db;Database=app;User Id=sa;Password=Sup3rS3cret;", "connection-password", "Sup3rS3cret"),
     (
-        "DefaultEndpointsProtocol=https;AccountName=acct;AccountKey=" + "Ab1+" * 21 + "Ab==;EndpointSuffix=core.windows.net",
+        "DefaultEndpointsProtocol=https;AccountName=acct;AccountKey="
+        + "Ab1+" * 21
+        + "Ab==;EndpointSuffix=core.windows.net",
         "azure-key",
         "Ab1+Ab1+",
     ),
-    ("https://acct.blob.core.windows.net/c?sv=2022-11-02&sig=AbCdEf1234567890GhIjKl%3D", "azure-key", "AbCdEf1234567890"),
+    (
+        "https://acct.blob.core.windows.net/c?sv=2022-11-02&sig=AbCdEf1234567890GhIjKl%3D",
+        "azure-key",
+        "AbCdEf1234567890",
+    ),
     ("token = npm_" + "a1B2c3D4e5" * 3 + "a1B2c3", "npm-token", "npm_a1B2"),
     ("//registry.npmjs.org/:_authToken=9f8e7d6c-5b4a-3210-fedc-ba9876543210", "npm-token", "9f8e7d6c"),
     ("password = pypi-AgEIcHlwaS5vcmc" + "x1Y2z3" * 10, "pypi-token", "pypi-AgEIcHlwaS5vcmc"),
     ("HF = hf_" + "aBcDeFgHiJkLmNoPqRsTuVwXyZaBcDeFgH", "huggingface-token", "hf_aBcDeF"),
     ("gl = glpat-" + "x1Y2z3W4v5U6t7S8r9Q0", "gitlab-token", "glpat-x1Y2"),
-    ("sg = SG." + "a1b2c3d4e5f6g7h8i9j0k1" + "." + "A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6Q7R8S9T0U1V2W", "sendgrid-key", "SG.a1b2"),
+    (
+        "sg = SG." + "a1b2c3d4e5f6g7h8i9j0k1" + "." + "A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6Q7R8S9T0U1V2W",
+        "sendgrid-key",
+        "SG.a1b2",
+    ),
     ("twilio_sid = AC" + "0123456789abcdef" * 2, "twilio-key", "AC0123"),
     ("api = SK" + "fedcba9876543210" * 2, "twilio-key", "SKfedcba"),
     ("stripe_test = sk_test_4eC39HqLyjWDarjtT1zdp7dc", "stripe-key", "sk_test_"),
@@ -281,11 +296,33 @@ def test_names_match_by_word_not_substring(line: str) -> None:
 
 
 def test_is_secret_name_words() -> None:
-    for name in ("db_password", "apiKey", "API_KEY", "CLIENT_SECRET", "x-auth-token", "privateKey",
-                 "stripe.api_key", "SECRET_TOKEN", "pass", "githubToken", "AccessKey"):
+    for name in (
+        "db_password",
+        "apiKey",
+        "API_KEY",
+        "CLIENT_SECRET",
+        "x-auth-token",
+        "privateKey",
+        "stripe.api_key",
+        "SECRET_TOKEN",
+        "pass",
+        "githubToken",
+        "AccessKey",
+    ):
         assert is_secret_name(name), name
-    for name in ("tokenizer", "max_tokens", "bypass", "token_url", "secret_arn", "keyboard",
-                 "password_hash_algo", "credentials_path", "monkey", "key", "passenger"):
+    for name in (
+        "tokenizer",
+        "max_tokens",
+        "bypass",
+        "token_url",
+        "secret_arn",
+        "keyboard",
+        "password_hash_algo",
+        "credentials_path",
+        "monkey",
+        "key",
+        "passenger",
+    ):
         assert not is_secret_name(name), name
 
 
@@ -293,7 +330,7 @@ def test_header_lookalike_inside_a_hunk_is_still_redacted() -> None:
     """Regression (finding 14): an added `++ b/...` line is `+++ b/...` in the
     diff and used to be exempt from every rule."""
     stripe = "sk_live_" + "4eC39HqLyjWDarjtT1zdp7dc"
-    diff = unified_diff("q.sql", "select 1;\n", f"select 1;\n++ b/ api_key = \"{stripe}\"\n-- a/ {stripe}\n")
+    diff = unified_diff("q.sql", "select 1;\n", f'select 1;\n++ b/ api_key = "{stripe}"\n-- a/ {stripe}\n')
     out = R.diff("q.sql", diff)
     assert stripe not in out, out
     assert out.startswith("--- a/q.sql\n+++ b/q.sql\n")
@@ -313,11 +350,28 @@ def test_multi_file_git_diff_headers_are_kept() -> None:
 
 @pytest.mark.parametrize(
     "path",
-    [".npmrc", ".pypirc", ".netrc", "_netrc", ".git-credentials", ".pgpass", "infra/terraform.tfstate",
-     "infra/terraform.tfstate.backup", "prod.tfvars", "kubeconfig", "home/.kube/config",
-     "home/.docker/config.json", "home/.aws/credentials", "C:\\Users\\me\\.aws\\credentials",
-     "keys/server.ppk", ".htpasswd", "gcp/service-account-prod.json", "gcp/deployer-key.json",
-     "config/secrets.yml", "deploy/prod.env"],
+    [
+        ".npmrc",
+        ".pypirc",
+        ".netrc",
+        "_netrc",
+        ".git-credentials",
+        ".pgpass",
+        "infra/terraform.tfstate",
+        "infra/terraform.tfstate.backup",
+        "prod.tfvars",
+        "kubeconfig",
+        "home/.kube/config",
+        "home/.docker/config.json",
+        "home/.aws/credentials",
+        "C:\\Users\\me\\.aws\\credentials",
+        "keys/server.ppk",
+        ".htpasswd",
+        "gcp/service-account-prod.json",
+        "gcp/deployer-key.json",
+        "config/secrets.yml",
+        "deploy/prod.env",
+    ],
 )
 def test_more_sensitive_files_are_withheld(path: str) -> None:
     assert is_sensitive_file(path)
@@ -329,20 +383,23 @@ def test_ordinary_files_are_not_withheld(path: str) -> None:
     assert not is_sensitive_file(path)
 
 
-@pytest.mark.parametrize("text, secret", [
-    ("Key: x and password=hunter2hunter2", "hunter2hunter2"),
-    ("log in with password: hunter2isgreat9, then retry", "hunter2isgreat9"),
-    ("(use DB_PASSWORD = s3cr3t-value-77).", "s3cr3t-value-77"),
-    ("curl with api_key=9f8a7b6c5d4e3f2a1b0c please", "9f8a7b6c5d4e3f2a1b0c"),
-    ("a=1 b=2 url:password=hunter2hunter2", "hunter2hunter2"),
-    ("first password=hunter2one1 and token=abcd1234efgh", "abcd1234efgh"),
-    ("password=" + "ab" * 194 + "&password=hunter2hunter2", "ter2"),
-    ("password=" + "ab" * 180 + "&more&password=" + "x" * 30 + "hunter2", "hunter2"),
-    ("password=" + "a1" * 300 + "tail99", "tail99"),
-    ("password=token: hunter2hunter2", "hunter2hunter2"),
-    ("password=abcd1234:token: hunter2hunter2", "hunter2hunter2"),
-    ("open /login?password=hunter2hunter2&next=(home)", "hunter2hunter2"),
-])
+@pytest.mark.parametrize(
+    "text, secret",
+    [
+        ("Key: x and password=hunter2hunter2", "hunter2hunter2"),
+        ("log in with password: hunter2isgreat9, then retry", "hunter2isgreat9"),
+        ("(use DB_PASSWORD = s3cr3t-value-77).", "s3cr3t-value-77"),
+        ("curl with api_key=9f8a7b6c5d4e3f2a1b0c please", "9f8a7b6c5d4e3f2a1b0c"),
+        ("a=1 b=2 url:password=hunter2hunter2", "hunter2hunter2"),
+        ("first password=hunter2one1 and token=abcd1234efgh", "abcd1234efgh"),
+        ("password=" + "ab" * 194 + "&password=hunter2hunter2", "ter2"),
+        ("password=" + "ab" * 180 + "&more&password=" + "x" * 30 + "hunter2", "hunter2"),
+        ("password=" + "a1" * 300 + "tail99", "tail99"),
+        ("password=token: hunter2hunter2", "hunter2hunter2"),
+        ("password=abcd1234:token: hunter2hunter2", "hunter2hunter2"),
+        ("open /login?password=hunter2hunter2&next=(home)", "hunter2hunter2"),
+    ],
+)
 def test_unquoted_secrets_inside_a_sentence_are_redacted(text: str, secret: str) -> None:
     out = R.text(text)
     assert out is not None and secret not in out and "[REDACTED:" in out
@@ -350,17 +407,20 @@ def test_unquoted_secrets_inside_a_sentence_are_redacted(text: str, secret: str)
     assert R.text(text, "app/main.py") == text
 
 
-@pytest.mark.parametrize("text", [
-    "make these pass: tests/test_a1.py:12 and hivelane/tests/test_b2.py",
-    "set token = user.token2 before the call",
-    "then secret=make_secret2(seed) runs",
-    "check that password == expected1234 and token != previous1234",
-    "the password: required, at least 12 characters",
-    "max_tokens=1000000a and token_url=example1234",
-    "a password => hash1234567 mapping, std::secret::value12345",
-    "password=${DB_PASSWORD1}, token=<your-token-1>",
-    "bypass: 2026-12-27T10:00Z",
-])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "make these pass: tests/test_a1.py:12 and hivelane/tests/test_b2.py",
+        "set token = user.token2 before the call",
+        "then secret=make_secret2(seed) runs",
+        "check that password == expected1234 and token != previous1234",
+        "the password: required, at least 12 characters",
+        "max_tokens=1000000a and token_url=example1234",
+        "a password => hash1234567 mapping, std::secret::value12345",
+        "password=${DB_PASSWORD1}, token=<your-token-1>",
+        "bypass: 2026-12-27T10:00Z",
+    ],
+)
 def test_a_sentence_about_code_is_left_alone(text: str) -> None:
     assert R.text(text) == text
 
@@ -382,8 +442,21 @@ def test_env_line_rule_is_linear() -> None:
 
 @pytest.mark.parametrize(
     "unit",
-    ["-- a/x\n", "++ b/y\n", "awssecret", "password=", "://u:", "Bearer ", "mysql ", "AC", '"auth": "',
-     "a = '", "x: string = ", "sig=", "token "],
+    [
+        "-- a/x\n",
+        "++ b/y\n",
+        "awssecret",
+        "password=",
+        "://u:",
+        "Bearer ",
+        "mysql ",
+        "AC",
+        '"auth": "',
+        "a = '",
+        "x: string = ",
+        "sig=",
+        "token ",
+    ],
 )
 def test_pathological_200kb_inputs_stay_fast(unit: str) -> None:
     text = unit * (200_000 // len(unit))
@@ -393,7 +466,18 @@ def test_pathological_200kb_inputs_stay_fast(unit: str) -> None:
     assert time.perf_counter() - started < 1.0, unit
 
 
-@pytest.mark.parametrize("unit", ["password=", "password=a1", "a=", "password=a1(", "token :        ", "x" * 79 + ".token:b2 ", "password: " + "a1" * 200 + " "])
+@pytest.mark.parametrize(
+    "unit",
+    [
+        "password=",
+        "password=a1",
+        "a=",
+        "password=a1(",
+        "token :        ",
+        "x" * 79 + ".token:b2 ",
+        "password: " + "a1" * 200 + " ",
+    ],
+)
 def test_pathological_200kb_free_text_stays_fast(unit: str) -> None:
     text = unit * (200_000 // len(unit))
     started = time.perf_counter()

@@ -132,8 +132,7 @@ def connect_redis(url: str, *, purpose: str) -> Any | None:
         from redis.retry import Retry
     except ImportError:
         log.warning(
-            "%s is set but the redis package is not installed (pip install redis); "
-            "%s stay per-instance",
+            "%s is set but the redis package is not installed (pip install redis); %s stay per-instance",
             REDIS_URL_ENV,
             purpose,
         )
@@ -370,11 +369,7 @@ class RedisRoomDirectory:
     def take_over(self, code: str, stale_owner: str) -> bool:
         return self._guard.run(
             lambda: bool(
-                int(
-                    self.client.eval(
-                        TAKE_OVER_SCRIPT, 1, self.key(code), stale_owner, self.instance_id, self.ttl_ms
-                    )
-                )
+                int(self.client.eval(TAKE_OVER_SCRIPT, 1, self.key(code), stale_owner, self.instance_id, self.ttl_ms))
             ),
             lambda: True,
         )
@@ -457,7 +452,7 @@ def replay_secret(env: Mapping[str, str] = os.environ) -> Optional[bytes]:
 
 
 def parse_fly_fields(value: Optional[str]) -> dict[str, str]:
-    """"a=1;b=2" (fly-replay-src, fly-replay-failed) as a dict; {} for
+    """ "a=1;b=2" (fly-replay-src, fly-replay-failed) as a dict; {} for
     anything else."""
     fields: dict[str, str] = {}
     for part in (value or "").split(";"):
@@ -648,8 +643,7 @@ class RoomAffinityMiddleware:
         source = fields.get("replay_source")
         if not source or (me is not None and source != me):
             log.warning(
-                "Ignoring a fly-replay-failed header for room %s that this instance "
-                "did not cause",
+                "Ignoring a fly-replay-failed header for room %s that this instance did not cause",
                 route.code,
             )
             return False
@@ -661,8 +655,7 @@ class RoomAffinityMiddleware:
         try:
             if await self.owner_probe(route.owner):
                 log.warning(
-                    "Room %s: replay came back, but instance %s answers its health "
-                    "check; keeping its lease",
+                    "Room %s: replay came back, but instance %s answers its health check; keeping its lease",
                     route.code,
                     route.owner,
                 )

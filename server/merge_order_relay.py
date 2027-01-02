@@ -80,8 +80,8 @@ async def answer_off_loop(room: Any, request: MergeOrderRequest, now: float) -> 
 async def handle_request(room: Any, socket: Any, raw: dict) -> None:
     """Answer a merge_order_request from a member or dashboard socket.
     `room` is a server.room.Room (untyped to keep this module room-free)."""
-    request_id = raw.get("request_id") if isinstance(raw.get("request_id"), str) else ""
-    request_id = request_id[:MAX_REQUEST_ID_CHARS]
+    raw_id = raw.get("request_id")
+    request_id = raw_id[:MAX_REQUEST_ID_CHARS] if isinstance(raw_id, str) else ""
     try:
         request = MergeOrderRequest.model_validate({**raw, "request_id": request_id})
     except ValidationError as exc:

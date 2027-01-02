@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from hivelane import config as cfg
-from hivelane.daemon import RoomConnection
+from hivelane.room_connection import RoomConnection
 from hivelane.protocol import RoomSettings
 
 

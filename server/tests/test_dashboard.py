@@ -46,9 +46,7 @@ def test_not_installed_without_a_directory(monkeypatch: pytest.MonkeyPatch) -> N
     assert TestClient(main.app).get("/").status_code == 404
 
 
-def test_not_installed_from_a_directory_without_index_html(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_not_installed_from_a_directory_without_index_html(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(main.app.router, "default", main.app.router.default)
 
     assert dashboard.install(main.app, str(tmp_path)) is False

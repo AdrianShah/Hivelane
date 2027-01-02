@@ -30,7 +30,7 @@ depend on it only once it has also *landed*: its code is on the shared branch,
 so whoever starts next can pull it. The relay cannot see git; the finisher's
 daemon (or the creator) says so with `land`. With landing "" done is enough.
 
-A dashboard may create a task and cancel the ones it created (server/main.py
+A dashboard may create a task and cancel the ones it created (server/task_relay.py
 decides who may send what). Its tasks carry a dashboard_tag; the secret key
 behind the tag is kept here, never on the Task, and a dashboard's cancel must
 present it. A member may cancel or edit a dashboard's task only once it has
@@ -115,9 +115,7 @@ class Reservation(NamedTuple):
     area: str = ""
 
 
-def _covering_area(
-    task: Task, path: str, parents: Mapping[str, int]
-) -> Optional[tuple[int, str]]:
+def _covering_area(task: Task, path: str, parents: Mapping[str, int]) -> Optional[tuple[int, str]]:
     """(rank, area) of the task's area nearest to path, or None; a lower rank
     is more specific. parents: the hashes of path's directories by distance
     (an e2e room, where the path itself says nothing). A clear path is matched
@@ -415,9 +413,7 @@ class TaskBoard:
         self._take(task, user_id, now, lease_seconds, claim_tag)
         return task
 
-    def renew(
-        self, user_id: str, now: float, *, task_id: str, lease_seconds: float = DEFAULT_LEASE_SECONDS
-    ) -> Task:
+    def renew(self, user_id: str, now: float, *, task_id: str, lease_seconds: float = DEFAULT_LEASE_SECONDS) -> Task:
         task = self._claimed_by(user_id, task_id)
         self._set_lease(task, now, lease_seconds)
         task.updated_at = now
@@ -552,11 +548,7 @@ class TaskBoard:
                 and (task.claimer or "").lower() in mine
                 and _same_repo(task, repo_id)
                 and (task.lease_until or 0) > now
-                and (
-                    path in task.files
-                    or path in task.areas
-                    or _covering_area(task, path, parents) is not None
-                )
+                and (path in task.files or path in task.areas or _covering_area(task, path, parents) is not None)
             ):
                 lease = self._lease_seconds.get(task.task_id, DEFAULT_LEASE_SECONDS)
                 task.lease_until = max(task.lease_until or 0, now + lease)
@@ -568,11 +560,7 @@ class TaskBoard:
 
     def sweep(self, now: float) -> builtins.list[Task]:
         """Claims whose lease lapsed go back to open; returns them."""
-        expired = [
-            task
-            for task in self._tasks.values()
-            if task.status == "claimed" and (task.lease_until or 0) <= now
-        ]
+        expired = [task for task in self._tasks.values() if task.status == "claimed" and (task.lease_until or 0) <= now]
         for task in expired:
             self._reopen(task, now)
         return expired
@@ -589,9 +577,7 @@ class TaskBoard:
         first, then one suggested for nobody, then any. Never a step of an
         agent's plan: that is its own to-do list."""
         ready = [
-            t
-            for t in self._tasks.values()
-            if _same_repo(t, repo_id) and t.source != "agent_plan" and self.is_ready(t)
+            t for t in self._tasks.values() if _same_repo(t, repo_id) and t.source != "agent_plan" and self.is_ready(t)
         ]
         me = user_id.lower()
         for task in ready:
@@ -602,9 +588,7 @@ class TaskBoard:
                 return task
         return ready[0] if ready else None
 
-    def _take(
-        self, task: Task, user_id: str, now: float, lease_seconds: float, claim_tag: str = ""
-    ) -> None:
+    def _take(self, task: Task, user_id: str, now: float, lease_seconds: float, claim_tag: str = "") -> None:
         task.status = "claimed"
         task.claimer = user_id
         task.claim_tag = claim_tag
@@ -663,9 +647,7 @@ class TaskBoard:
         }
 
     def _prune_closed(self) -> None:
-        closed = sorted(
-            (t for t in self._tasks.values() if t.status in _CLOSED), key=lambda t: t.updated_at
-        )
+        closed = sorted((t for t in self._tasks.values() if t.status in _CLOSED), key=lambda t: t.updated_at)
         excess = closed[: max(0, len(closed) - self.max_closed)]
         # A dependency that is gone counts as finished (is_ready), so one that
         # is awaited stays past the cap until it lands.

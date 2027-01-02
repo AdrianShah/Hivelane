@@ -89,9 +89,7 @@ def hook_settings(command: str = HOOK_COMMAND, *, hold: bool = False) -> dict[st
             "statusMessage": "Hivelane: checking who else is in this file",
         }
     return {
-        "UserPromptSubmit": [
-            {"hooks": [{"type": "command", "command": command, "timeout": OTHER_TIMEOUT}]}
-        ],
+        "UserPromptSubmit": [{"hooks": [{"type": "command", "command": command, "timeout": OTHER_TIMEOUT}]}],
         "PreToolUse": [
             {
                 "matcher": EDIT_MATCHER,
@@ -116,12 +114,8 @@ def hook_settings(command: str = HOOK_COMMAND, *, hold: bool = False) -> dict[st
                 "hooks": [{"type": "command", "command": command, "timeout": OTHER_TIMEOUT}],
             }
         ],
-        "SubagentStart": [
-            {"hooks": [{"type": "command", "command": command, "timeout": OTHER_TIMEOUT}]}
-        ],
-        "SubagentStop": [
-            {"hooks": [{"type": "command", "command": command, "timeout": OTHER_TIMEOUT}]}
-        ],
+        "SubagentStart": [{"hooks": [{"type": "command", "command": command, "timeout": OTHER_TIMEOUT}]}],
+        "SubagentStop": [{"hooks": [{"type": "command", "command": command, "timeout": OTHER_TIMEOUT}]}],
     }
 
 
@@ -133,6 +127,7 @@ def _file_path(tool_input: dict[str, Any], cwd: str = "") -> Optional[str]:
 
 
 _read = base.read_text
+
 
 def _edit_hints(tool: Any, tool_input: dict[str, Any]) -> Optional[list[dict[str, str]]]:
     """old/new strings of an Edit / MultiEdit, so the daemon can tell which
@@ -183,7 +178,7 @@ def _created_task_id(response: Any) -> Any:
             if start < 0:
                 continue
             digits = ""
-            for ch in lowered[start + len(marker):]:
+            for ch in lowered[start + len(marker) :]:
                 if not ch.isdigit():
                     break
                 digits += ch
@@ -243,7 +238,11 @@ def _delegate_event(session_id: str, cwd: str, tool: Any, tool_input: dict[str, 
     description = tool_input.get("description")
     kind = tool_input.get("subagent_type")
     return _event(
-        "delegate", session_id, cwd, prompt=prompt, tool=tool,
+        "delegate",
+        session_id,
+        cwd,
+        prompt=prompt,
+        tool=tool,
         summary=description.strip() if isinstance(description, str) and description.strip() else None,
         subagent_type=kind.strip()[:MAX_ID_CHARS] if isinstance(kind, str) and kind.strip() else None,
     )
@@ -259,8 +258,13 @@ def _explore_event(
     pattern = tool_input.get("pattern")
     scope = tool_input.get("path")
     return base.explore_event(
-        AGENT, session_id, cwd, scope if isinstance(scope, str) and scope else [],
-        search=pattern if isinstance(pattern, str) else "", tool=tool, **sub,
+        AGENT,
+        session_id,
+        cwd,
+        scope if isinstance(scope, str) and scope else [],
+        search=pattern if isinstance(pattern, str) else "",
+        tool=tool,
+        **sub,
     )
 
 
@@ -345,8 +349,14 @@ def normalize_payload(payload: dict[str, Any]) -> Optional[dict[str, Any]]:
         # tool_response (stdout/stderr, possibly huge) is never read.
         kind = "pre_shell" if event_name == "PreToolUse" else "post_shell"
         return base.shell_event(
-            AGENT, kind, session_id, cwd, tool_input.get("command"), tool=tool,
-            call_id=payload.get("tool_use_id"), **sub,
+            AGENT,
+            kind,
+            session_id,
+            cwd,
+            tool_input.get("command"),
+            tool=tool,
+            call_id=payload.get("tool_use_id"),
+            **sub,
         )
     if tool not in EDIT_TOOLS:
         return None
@@ -356,12 +366,16 @@ def normalize_payload(payload: dict[str, Any]) -> Optional[dict[str, Any]]:
 
     if event_name == "PreToolUse":
         return _event(
-            "pre_edit", session_id, cwd, file_path=file_path, old_content=_read(file_path), tool=tool,
-            edit_hints=_edit_hints(tool, tool_input), **sub,
+            "pre_edit",
+            session_id,
+            cwd,
+            file_path=file_path,
+            old_content=_read(file_path),
+            tool=tool,
+            edit_hints=_edit_hints(tool, tool_input),
+            **sub,
         )
-    return _event(
-        "post_edit", session_id, cwd, file_path=file_path, new_content=_read(file_path), tool=tool, **sub
-    )
+    return _event("post_edit", session_id, cwd, file_path=file_path, new_content=_read(file_path), tool=tool, **sub)
 
 
 def _shell_reads(payload: dict[str, Any]) -> Optional[dict[str, Any]]:
@@ -376,8 +390,12 @@ def _shell_reads(payload: dict[str, Any]) -> Optional[dict[str, Any]]:
     ):
         return None
     event = base.shell_explore(
-        AGENT, str(payload.get("session_id") or ""), str(payload.get("cwd") or ""), tool_input.get("command"),
-        tool=payload["tool_name"], **_subagent(payload),
+        AGENT,
+        str(payload.get("session_id") or ""),
+        str(payload.get("cwd") or ""),
+        tool_input.get("command"),
+        tool=payload["tool_name"],
+        **_subagent(payload),
     )
     # `ls`, `find`: a listing tells a teammate nothing, and is not worth a
     # round trip to the daemon.

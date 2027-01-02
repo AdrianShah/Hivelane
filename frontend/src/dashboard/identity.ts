@@ -1,7 +1,7 @@
 /**
  * Which of a room's names are one person. The first session of someone's
  * agent speaks under their own name; every other one gets a lane named after
- * them, "ada-codex" (hivelane/daemon.py lane_name).
+ * them, "ada-codex" (hivelane/names.py lane_name).
  */
 
 /** The relay's limit (server/sanitize.py): a long name is cut to fit a lane's suffix. */

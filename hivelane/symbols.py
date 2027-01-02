@@ -197,9 +197,7 @@ def _python_outline(source: str) -> Optional[Outline]:
             elif named_assigns and isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
                 target = _py_assign_name(node)
                 if target is not None:
-                    outline.defs.append(
-                        Definition(f"{prefix}{target}", node.lineno, node.end_lineno or node.lineno)
-                    )
+                    outline.defs.append(Definition(f"{prefix}{target}", node.lineno, node.end_lineno or node.lineno))
             elif isinstance(node, _PY_COMPOUND):
                 # `if TYPE_CHECKING:`, try-import blocks (the `except` branch
                 # too), `with` blocks: imports inside still belong to the
@@ -235,19 +233,42 @@ def _python_signatures(source: str) -> dict[str, str]:
 # --- regex / brace heuristic -------------------------------------------------------
 
 _KEYWORDS = {
-    "if", "for", "while", "switch", "catch", "return", "else", "do", "try", "new",
-    "function", "await", "typeof", "using", "lock", "foreach", "when", "match", "sizeof",
+    "if",
+    "for",
+    "while",
+    "switch",
+    "catch",
+    "return",
+    "else",
+    "do",
+    "try",
+    "new",
+    "function",
+    "await",
+    "typeof",
+    "using",
+    "lock",
+    "foreach",
+    "when",
+    "match",
+    "sizeof",
 }
 
 _DECLS: dict[str, list[re.Pattern[str]]] = {
     "js": [
-        re.compile(r"^\s*(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:abstract\s+)?(?P<kw>class|interface|enum|namespace)\s+(?P<name>[A-Za-z_$][\w$]*)"),
+        re.compile(
+            r"^\s*(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:abstract\s+)?(?P<kw>class|interface|enum|namespace)\s+(?P<name>[A-Za-z_$][\w$]*)"
+        ),
         re.compile(r"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*(?P<name>[A-Za-z_$][\w$]*)\s*[<(]"),
-        re.compile(r"^\s*(?:export\s+)?(?:const|let|var)\s+(?P<name>[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:function\b|(?:<[^>]*>\s*)?\([^)]*\)\s*(?::[^=]+)?=>|[A-Za-z_$][\w$]*\s*=>)"),
+        re.compile(
+            r"^\s*(?:export\s+)?(?:const|let|var)\s+(?P<name>[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:function\b|(?:<[^>]*>\s*)?\([^)]*\)\s*(?::[^=]+)?=>|[A-Za-z_$][\w$]*\s*=>)"
+        ),
         # A method (class or interface member). Only trusted directly inside a
         # class or interface: in semicolon-free JS a bare call `doThing(x)`
         # has exactly this shape (see _heuristic_outline).
-        re.compile(r"^\s*(?:(?:public|private|protected|static|async|readonly|override|abstract|get|set|declare)\s+)*\*?(?P<method>[A-Za-z_$][\w$]*)\s*\??\s*(?:<[^>]*>)?\s*\([^;]*\)\s*(?::\s*[^={;]+)?\{?\s*;?\s*$"),
+        re.compile(
+            r"^\s*(?:(?:public|private|protected|static|async|readonly|override|abstract|get|set|declare)\s+)*\*?(?P<method>[A-Za-z_$][\w$]*)\s*\??\s*(?:<[^>]*>)?\s*\([^;]*\)\s*(?::\s*[^={;]+)?\{?\s*;?\s*$"
+        ),
     ],
     "go": [
         re.compile(r"^func\s+\((?:\w+\s+)?\*?\s*(?P<recv>\w+)[^)]*\)\s*(?P<name>\w+)\s*[(\[]"),
@@ -255,13 +276,21 @@ _DECLS: dict[str, list[re.Pattern[str]]] = {
         re.compile(r"^type\s+(?P<name>\w+)(?:\s*\[[^\]]*\])?\s+(?:struct|interface)\b"),
     ],
     "rust": [
-        re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?impl(?:<[^>]*>)?\s+(?:[\w:<>, ]+\s+for\s+)?(?P<name>[\w:]+)"),
+        re.compile(
+            r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?impl(?:<[^>]*>)?\s+(?:[\w:<>, ]+\s+for\s+)?(?P<name>[\w:]+)"
+        ),
         re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:struct|enum|trait|mod|union)\s+(?P<name>\w+)"),
-        re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const\s+|async\s+|unsafe\s+|extern\s+\"\w+\"\s+)*fn\s+(?P<name>\w+)"),
+        re.compile(
+            r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const\s+|async\s+|unsafe\s+|extern\s+\"\w+\"\s+)*fn\s+(?P<name>\w+)"
+        ),
     ],
     "java": [
-        re.compile(r"^\s*(?:(?:public|private|protected|internal|static|final|abstract|sealed|partial|readonly|unsafe|new)\s+)*(?:class|interface|enum|record|struct)\s+(?P<name>\w+)"),
-        re.compile(r"^\s*(?:\[[^\]]*\]\s*)*(?:(?:public|private|protected|internal|static|final|abstract|override|virtual|async|sealed|synchronized|partial|extern|unsafe|new|default)\s+)*(?:<[^>]+>\s+)?[\w<>\[\],.?]+(?:\s*<[^>]*>)?\s+(?P<name>\w+)\s*\([^;]*$"),
+        re.compile(
+            r"^\s*(?:(?:public|private|protected|internal|static|final|abstract|sealed|partial|readonly|unsafe|new)\s+)*(?:class|interface|enum|record|struct)\s+(?P<name>\w+)"
+        ),
+        re.compile(
+            r"^\s*(?:\[[^\]]*\]\s*)*(?:(?:public|private|protected|internal|static|final|abstract|override|virtual|async|sealed|synchronized|partial|extern|unsafe|new|default)\s+)*(?:<[^>]+>\s+)?[\w<>\[\],.?]+(?:\s*<[^>]*>)?\s+(?P<name>\w+)\s*\([^;]*$"
+        ),
         re.compile(r"^\s*(?:(?:public|private|protected|internal)\s+)(?P<name>[A-Z]\w*)\s*\([^;]*$"),
     ],
     "ruby": [
@@ -270,12 +299,20 @@ _DECLS: dict[str, list[re.Pattern[str]]] = {
     ],
 }
 _FAMILY = {
-    "javascript": "js", "typescript": "js", "tsx": "js",
-    "go": "go", "rust": "rust", "java": "java", "csharp": "java", "ruby": "ruby",
+    "javascript": "js",
+    "typescript": "js",
+    "tsx": "js",
+    "go": "go",
+    "rust": "rust",
+    "java": "java",
+    "csharp": "java",
+    "ruby": "ruby",
 }
 
 _IMPORT_LINE = {
-    "js": re.compile(r"^\s*(?:import\b|export\s+(?:\*|\{[^}]*\})\s+from\b|(?:const|let|var)\s+[\w${}\s,:]+=\s*require\()"),
+    "js": re.compile(
+        r"^\s*(?:import\b|export\s+(?:\*|\{[^}]*\})\s+from\b|(?:const|let|var)\s+[\w${}\s,:]+=\s*require\()"
+    ),
     "go": re.compile(r"^\s*(?:import\b|package\b)"),
     "rust": re.compile(r"^\s*(?:pub\s+)?(?:use\b|extern\s+crate\b|mod\s+\w+\s*;)"),
     "java": re.compile(r"^\s*(?:import\b|package\b|using\s+[\w.]+\s*;|using\s+static\b|using\s+\w+\s*=)"),
@@ -469,9 +506,7 @@ def _heuristic_outline(source: str, lang: str) -> Outline:
                 end = _ruby_end(lines, index)
             else:
                 end = _brace_end(lines, index, js=family == "js")
-            braced = "{" in line or (
-                index + 1 < len(lines) and lines[index + 1].lstrip().startswith("{")
-            )
+            braced = "{" in line or (index + 1 < len(lines) and lines[index + 1].lstrip().startswith("{"))
             kind = "method" if is_method else (groups.get("kw") or "def")
             if is_method and "abstract" in line.split("(", 1)[0]:
                 kind = "abstract-method"
@@ -510,24 +545,54 @@ _GO_GROUPED_TYPE = re.compile(r"^\s+(?P<name>\w+)(?:\s*\[[^\]]*\])?\s+(?:struct|
 # --- tree-sitter (optional) ----------------------------------------------------------
 
 _TS_DEF_TYPES = {
-    "function_declaration", "generator_function_declaration", "method_definition",
-    "class_declaration", "abstract_class_declaration", "interface_declaration",
-    "enum_declaration", "method_declaration", "constructor_declaration",
-    "record_declaration", "struct_declaration", "function_item", "struct_item",
-    "enum_item", "trait_item", "mod_item", "impl_item", "type_spec", "method",
-    "singleton_method", "class", "module", "internal_module",
-    "method_signature", "abstract_method_signature",
+    "function_declaration",
+    "generator_function_declaration",
+    "method_definition",
+    "class_declaration",
+    "abstract_class_declaration",
+    "interface_declaration",
+    "enum_declaration",
+    "method_declaration",
+    "constructor_declaration",
+    "record_declaration",
+    "struct_declaration",
+    "function_item",
+    "struct_item",
+    "enum_item",
+    "trait_item",
+    "mod_item",
+    "impl_item",
+    "type_spec",
+    "method",
+    "singleton_method",
+    "class",
+    "module",
+    "internal_module",
+    "method_signature",
+    "abstract_method_signature",
 }
 # Definitions whose bodies are not searched for further definitions: walking
 # every expression node in Python is what makes a large file slow.
 _TS_LEAF_DEFS = {
-    "function_declaration", "generator_function_declaration", "method_definition",
-    "method_declaration", "constructor_declaration", "function_item", "method",
-    "singleton_method", "method_signature", "abstract_method_signature",
+    "function_declaration",
+    "generator_function_declaration",
+    "method_definition",
+    "method_declaration",
+    "constructor_declaration",
+    "function_item",
+    "method",
+    "singleton_method",
+    "method_signature",
+    "abstract_method_signature",
 }
 _TS_IMPORT_TYPES = {
-    "import_statement", "import_declaration", "use_declaration", "using_directive",
-    "package_clause", "package_declaration", "extern_crate_declaration",
+    "import_statement",
+    "import_declaration",
+    "use_declaration",
+    "using_directive",
+    "package_clause",
+    "package_declaration",
+    "extern_crate_declaration",
 }
 
 _ts_lock = threading.Lock()
@@ -549,6 +614,7 @@ def _ts_parser(lang: str) -> Any:
         if _ts_available is None:
             try:
                 import tree_sitter_language_pack  # noqa: F401
+
                 _ts_available = True
             except Exception:  # noqa: BLE001 - optional extra
                 _ts_available = False
@@ -571,9 +637,18 @@ def _load_ts(lang: str) -> None:
 
 # Non-definition nodes that can hold definitions (class/impl/namespace bodies).
 _TS_CONTAINERS = {
-    "class_body", "declaration_list", "field_declaration_list", "interface_body",
-    "enum_body", "body_statement", "type_declaration", "namespace_declaration",
-    "file_scoped_namespace_declaration", "statement_block", "module_body", "export_statement",
+    "class_body",
+    "declaration_list",
+    "field_declaration_list",
+    "interface_body",
+    "enum_body",
+    "body_statement",
+    "type_declaration",
+    "namespace_declaration",
+    "file_scoped_namespace_declaration",
+    "statement_block",
+    "module_body",
+    "export_statement",
 }
 _TS_SKIP = {"comment", "string", "expression_statement"}
 
@@ -805,9 +880,7 @@ def changed_line_ranges(old: str, new: str) -> list[tuple[int, int]]:
         # Only line endings / a trailing newline differ.
         line = max(1, min(len(b), head + 1))
         return [(line, line)]
-    matcher = difflib.SequenceMatcher(
-        None, mid_a, mid_b, autojunk=len(mid_a) + len(mid_b) > 4000
-    )
+    matcher = difflib.SequenceMatcher(None, mid_a, mid_b, autojunk=len(mid_a) + len(mid_b) > 4000)
     ranges: list[tuple[int, int]] = []
     for tag, _i1, _i2, j1, j2 in matcher.get_opcodes():
         if tag == "equal":

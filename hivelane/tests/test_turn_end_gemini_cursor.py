@@ -13,18 +13,28 @@ from typing import Any
 
 import pytest
 
-from hivelane import adapters, cli, hook_fast, turn_end_hooks
-from hivelane.adapters import base, cursor, gemini_cli
+from hivelane import adapters, agent_setup, cli, hook_fast, turn_end_hooks
+from hivelane.adapters import base, cursor, gemini_cli, hook_install
 from hivelane.events import EventAck
 from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
 from hivelane.tests.test_adapter_conformance import load_fixture
 
 GO = EventAck(continue_with="build the login page").model_dump()
 STOP_ACKS: list[Any] = [
-    EventAck().model_dump(), None, 1, "go", [], {}, {"continue_with": None}, {"continue_with": 5},
-    {"continue_with": ["go"]}, {"continue_with": ""}, {"continue_with": " \n"},
+    EventAck().model_dump(),
+    None,
+    1,
+    "go",
+    [],
+    {},
+    {"continue_with": None},
+    {"continue_with": 5},
+    {"continue_with": ["go"]},
+    {"continue_with": ""},
+    {"continue_with": " \n"},
     # Other fields of an ack never keep an agent running.
-    {"decision": "block", "reason": "Sam is in room.py"}, {"decision": "warn", "context": "Sam asks", "status": "on"},
+    {"decision": "block", "reason": "Sam is in room.py"},
+    {"decision": "warn", "context": "Sam asks", "status": "on"},
 ]
 CONTINUED = {
     "gemini-cli": {"decision": "deny", "reason": "Hivelane autopilot: build the login page"},
@@ -78,9 +88,14 @@ def test_anything_else_lets_the_agent_stop_and_prints_nothing(agent: str, ack: A
 
 
 @pytest.mark.parametrize("agent", AGENTS)
-@pytest.mark.parametrize("failure", [
-    hook_fast.DaemonUnreachable("gone"), hook_fast.BadResponse("junk"), OSError("reset"),
-])
+@pytest.mark.parametrize(
+    "failure",
+    [
+        hook_fast.DaemonUnreachable("gone"),
+        hook_fast.BadResponse("junk"),
+        OSError("reset"),
+    ],
+)
 def test_no_daemon_lets_the_agent_stop(agent: str, failure: Exception, run: Any, tmp_path: Path) -> None:
     payload, _ = load_fixture(agent, "turn_end", tmp_path)
     assert run(agent, payload, failure)[0] == ""
@@ -114,9 +129,14 @@ def test_a_chat_without_an_id_is_never_given_work(agent: str, run: Any, tmp_path
     assert run(agent, payload, GO) == ("", [])
 
 
-@pytest.mark.parametrize("change", [
-    {"prompt_response": ""}, {"prompt_response": None}, {"prompt_response": gemini_cli.NO_RESPONSE},
-])
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"prompt_response": ""},
+        {"prompt_response": None},
+        {"prompt_response": gemini_cli.NO_RESPONSE},
+    ],
+)
 def test_gemini_turn_without_an_answer_is_left_alone(change: dict[str, Any], run: Any, tmp_path: Path) -> None:
     payload, _ = load_fixture("gemini-cli", "turn_end", tmp_path)
     assert run("gemini-cli", {**payload, **change}, GO) == ("", [])
@@ -130,10 +150,20 @@ def test_gemini_unclear_retry_flag_counts_as_continuing(flag: Any, active: bool,
     assert event["stop_active"] is active
 
 
-@pytest.mark.parametrize("change", [
-    {"status": "aborted"}, {"status": "error"}, {"status": "Completed"}, {"status": None}, {"status": ["completed"]},
-    {"loop_count": None}, {"loop_count": "0"}, {"loop_count": True}, {"loop_count": -1},
-])
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"status": "aborted"},
+        {"status": "error"},
+        {"status": "Completed"},
+        {"status": None},
+        {"status": ["completed"]},
+        {"loop_count": None},
+        {"loop_count": "0"},
+        {"loop_count": True},
+        {"loop_count": -1},
+    ],
+)
 def test_cursor_only_a_plainly_completed_turn_continues(change: dict[str, Any], run: Any, tmp_path: Path) -> None:
     """An interrupted agent must never be started again: the daemon is not
     even asked, so no task can be claimed for it either."""
@@ -189,7 +219,7 @@ def theirs(agent: str) -> dict[str, Any]:
 def test_the_wait_fits_the_timeout_installed_with_it(agent: str) -> None:
     (entry,) = adapters.load(agent).turn_end_settings()[STOP_EVENT[agent]]
     entry = entry["hooks"][0] if "hooks" in entry else entry
-    _, hold = base.split_hold(entry["command"])
+    _, hold = hook_install.split_hold(entry["command"])
     seconds = entry["timeout"] / (1000 if agent == "gemini-cli" else 1)
     assert 0 < int(hold) <= hook_fast.MAX_HOLD_SECONDS
     assert int(hold) + hook_fast.TURN_END_GRACE + 4 <= seconds <= 120
@@ -200,7 +230,7 @@ def test_nobody_gets_it_without_asking(agent: str, machine: Machine) -> None:  #
     assert cli.main(["hook", "install", agent]) == 0
     assert cli.main(["hook", "install", agent, "--global"]) == 0
     (machine.home / Path(FILES[agent]).parent).mkdir(exist_ok=True)
-    cli.setup_hooks(machine.repo, skip=False, assume_yes=True)
+    agent_setup.setup_hooks(machine.repo, skip=False, assume_yes=True)
     for root in (machine.repo, machine.home):
         assert (root / FILES[agent]).is_file() and not stop_entries(agent, root / FILES[agent])
     assert turn_end_hooks.states() == {}
@@ -208,7 +238,9 @@ def test_nobody_gets_it_without_asking(agent: str, machine: Machine) -> None:  #
 
 @pytest.mark.parametrize("agent", AGENTS)
 def test_asked_for_it_goes_in_the_users_settings_once(
-    agent: str, machine: Machine, capsys: pytest.CaptureFixture[str]  # noqa: F811
+    agent: str,
+    machine: Machine,
+    capsys: pytest.CaptureFixture[str],  # noqa: F811
 ) -> None:
     path = machine.home / FILES[agent]
     path.parent.mkdir()
@@ -218,7 +250,10 @@ def test_asked_for_it_goes_in_the_users_settings_once(
     assert cli.main(["hook", "install", agent, "--autopilot"]) == 0
     # One stop asking twice could claim two tasks, and a team may commit that file.
     assert not stop_entries(agent, machine.repo / FILES[agent])
-    assert [e["command"] for e in stop_entries(agent, path)] == ["./audit.sh", f"hivelane hook {agent} --hold {HOLD[agent]}"]
+    assert [e["command"] for e in stop_entries(agent, path)] == [
+        "./audit.sh",
+        f"hivelane hook {agent} --hold {HOLD[agent]}",
+    ]
     before = path.read_text(encoding="utf-8")
     capsys.readouterr()
     assert cli.main(["hook", "install", agent, "--autopilot"]) == 0
@@ -253,14 +288,20 @@ def test_remove_takes_only_the_end_of_turn_entry(agent: str, machine: Machine) -
 
 
 @pytest.mark.parametrize("agent", AGENTS)
-@pytest.mark.parametrize("before, after", [
-    ("hivelane hook {}", "hivelane hook {} --hold {}"),
-    ("hivelane hook {} --hold 90", "hivelane hook {} --hold {}"),
-    ("hivelane hook {} --port 4700", "hivelane hook {} --port 4700 --hold {}"),
-    ("hivelane hook {} --hold 0", "hivelane hook {} --hold 0"),
-])
+@pytest.mark.parametrize(
+    "before, after",
+    [
+        ("hivelane hook {}", "hivelane hook {} --hold {}"),
+        ("hivelane hook {} --hold 90", "hivelane hook {} --hold {}"),
+        ("hivelane hook {} --port 4700", "hivelane hook {} --port 4700 --hold {}"),
+        ("hivelane hook {} --hold 0", "hivelane hook {} --hold 0"),
+    ],
+)
 def test_up_upgrades_an_older_entry_in_place(
-    agent: str, before: str, after: str, machine: Machine  # noqa: F811
+    agent: str,
+    before: str,
+    after: str,
+    machine: Machine,  # noqa: F811
 ) -> None:
     path = machine.home / FILES[agent]
     path.parent.mkdir()
@@ -270,14 +311,14 @@ def test_up_upgrades_an_older_entry_in_place(
     path.write_text(json.dumps({"version": 1, "hooks": {STOP_EVENT[agent]: [theirs(agent), old]}}), encoding="utf-8")
     assert turn_end_hooks.states() == {agent: "old"}
 
-    cli.setup_hooks(machine.repo, skip=False, assume_yes=False)
+    agent_setup.setup_hooks(machine.repo, skip=False, assume_yes=False)
     assert turn_end_hooks.states()[agent] == "ok"
     mine, ours = stop_entries(agent, path)
     assert mine["command"] == "./audit.sh"
     assert ours["command"] == after.format(agent, HOLD[agent])
     assert ours["timeout"] == TIMEOUT[agent]
     text = path.read_text(encoding="utf-8")
-    cli.setup_hooks(machine.repo, skip=False, assume_yes=False)
+    agent_setup.setup_hooks(machine.repo, skip=False, assume_yes=False)
     assert path.read_text(encoding="utf-8") == text
 
 

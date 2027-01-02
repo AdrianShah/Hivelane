@@ -1,0 +1,65 @@
+/* Lanes (Lane.tsx): the card, its offline look, its header. */
+
+@layer components {
+
+.lane-shell {
+  background: var(--lane-bg);
+  border: 1px solid var(--lane-border);
+  border-radius: 10px;
+  box-shadow: none;
+  transition: border-color 0.15s ease;
+}
+
+.lane-shell:hover {
+  border-color: var(--lane-hover-border);
+  box-shadow: var(--lane-hover-shadow);
+}
+
+.lane-shell.in-conflict {
+  border-color: var(--lane-conflict-border);
+  box-shadow: var(--lane-conflict-shadow);
+}
+
+/* An agent that left the room: still on the board, visibly not live. The fade
+   goes on the children because animate-fade-up fills "both" and would pin the
+   lane's own opacity at 1. */
+.lane-shell.is-offline {
+  border-style: dashed;
+  border-color: var(--lane-offline-border);
+  box-shadow: none;
+}
+
+.lane-shell.is-offline > * {
+  filter: grayscale(1);
+  opacity: 0.5;
+  transition: opacity 0.2s ease;
+}
+
+.lane-shell.is-offline:hover {
+  border-color: var(--lane-offline-border-hover);
+}
+
+.lane-shell.is-offline:hover > *,
+.lane-shell.is-offline:focus-within > * {
+  opacity: 0.75;
+}
+
+.lane-offline-note {
+  color: rgb(var(--c-on-muted));
+  font-weight: 600;
+}
+
+.lane-header {
+  border-bottom: 1px solid var(--panel-border);
+  background: var(--control-bg);
+}
+
+.lane-avatar {
+  position: relative;
+  width: 2.5rem;
+  height: 2.5rem;
+  display: grid;
+  place-items: center;
+}
+
+} /* @layer components */
