@@ -80,8 +80,13 @@ class Conn:
     def add(self, title: str, **fields: Any) -> dict[str, Any]:
         task_id = f"T{len(self.tasks) + 1}"
         base = {
-            "task_id": task_id, "repo_id": REPO, "title": title, "body": f"Build {title}",
-            "created_by": "bo", "created_at": float(len(self.tasks)), "updated_at": 0.0,
+            "task_id": task_id,
+            "repo_id": REPO,
+            "title": title,
+            "body": f"Build {title}",
+            "created_by": "bo",
+            "created_at": float(len(self.tasks)),
+            "updated_at": 0.0,
         }
         self.tasks[task_id] = Task.model_validate({**base, **fields}).model_dump()
         return self.tasks[task_id]
@@ -209,12 +214,19 @@ def _fake_task_text() -> types.ModuleType:
     """What autopilot uses of hivelane/task_text.py."""
     module = types.ModuleType("hivelane.task_text")
     module.line = lambda value, limit: " ".join(str(value or "").split())[:limit]  # type: ignore[attr-defined]
-    module.quoted = lambda value, limit, lines: [  # type: ignore[attr-defined]
-        "  | " + "".join(c if c.isprintable() else " " for c in row) for row in str(value)[:limit].split("\n")[:lines]
-    ]
+    module.quoted = (
+        lambda value, limit, lines: [  # type: ignore[attr-defined]
+            "  | " + "".join(c if c.isprintable() else " " for c in row)
+            for row in str(value)[:limit].split("\n")[:lines]
+        ]
+    )
     module.describe = lambda task, tasks=(), me="": "\n".join(  # type: ignore[attr-defined]
-        [f'Task {task["task_id"]}: "{task["title"]}"', f"  | {task['body']}", str(task.get("check") or ""),
-         *(str(note["text"]) for note in task.get("notes") or [])]
+        [
+            f'Task {task["task_id"]}: "{task["title"]}"',
+            f"  | {task['body']}",
+            str(task.get("check") or ""),
+            *(str(note["text"]) for note in task.get("notes") or []),
+        ]
     )
     return module
 
@@ -363,7 +375,8 @@ def test_a_task_from_outside_runs_once_its_content_is_approved(world: World, fie
 
 
 @pytest.mark.parametrize(
-    "fields", [{"task_id": "T1; rm -rf ~"}, {"title": ""}, {"repo_id": "another"}, {"source": "agent_plan"}, {"draft": True}]
+    "fields",
+    [{"task_id": "T1; rm -rf ~"}, {"title": ""}, {"repo_id": "another"}, {"source": "agent_plan"}, {"draft": True}],
 )
 def test_unusable_tasks_are_left_alone_even_when_approved(world: World, fields: dict[str, Any]) -> None:
     world.add(**{"title": "odd", **fields})
@@ -578,9 +591,7 @@ def test_a_quiet_or_other_chat_does_not_renew(world: World) -> None:
         await world.turn()
         world.now += 25 * 60
         await asyncio.sleep(0)
-        world.pilot.note_activity(
-            NormalizedEvent(kind="post_edit", agent="claude-code", session_id="s2", cwd="/repo")
-        )
+        world.pilot.note_activity(NormalizedEvent(kind="post_edit", agent="claude-code", session_id="s2", cwd="/repo"))
         await world.pilot.idle()
 
     run(scenario())
@@ -903,7 +914,8 @@ def test_status_and_candidates_say_what_would_run_and_why_not(world: World) -> N
     assert [(c["tasks"], c["last_task"]) for c in status["chats"]] == [(1, "T2")]
     assert status["brief_digest"] == world.approvals.brief
     assert [(t["task_id"], t["allowed"], t["why"]) for t in answer["tasks"]] == [
-        ("T2", "approved", ""), ("T3", "", "unapproved"),
+        ("T2", "approved", ""),
+        ("T3", "", "unapproved"),
     ]
     assert answer["tasks"][0]["digest"] == task_digest(mine)
 

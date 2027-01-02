@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from hivelane import cli
+from hivelane import cli, cli_common
 
 
 @pytest.fixture
@@ -27,9 +27,7 @@ def captured_daemon(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 
 
 @pytest.mark.parametrize("verb", ["daemon"])
-def test_root_is_passed_to_the_daemon(
-    verb: str, tmp_path: Path, captured_daemon: list[dict[str, Any]]
-) -> None:
+def test_root_is_passed_to_the_daemon(verb: str, tmp_path: Path, captured_daemon: list[dict[str, Any]]) -> None:
     assert cli.main([verb, "TEAM42", "--name", "Ada", "--root", str(tmp_path)]) == 0
     assert captured_daemon[-1]["root"] == str(tmp_path)
     assert captured_daemon[-1]["room"] == "TEAM42"
@@ -53,14 +51,14 @@ def test_file_root_is_a_config_error(tmp_path: Path, captured_daemon: list[dict[
     afile = tmp_path / "a.txt"
     afile.write_text("", encoding="utf-8")
     with pytest.raises(cli.ConfigError, match="not a directory"):
-        cli.resolve_root(str(afile))
+        cli_common.resolve_root(str(afile))
     assert cli.main(["daemon", "TEAM42", "--name", "Ada", "--root", str(afile)]) == 2
     assert captured_daemon == []
 
 
 def test_empty_root_is_a_config_error() -> None:
     with pytest.raises(cli.ConfigError):
-        cli.resolve_root("  ")
+        cli_common.resolve_root("  ")
 
 
 def test_hook_port_flag_forms(monkeypatch: pytest.MonkeyPatch) -> None:

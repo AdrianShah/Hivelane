@@ -15,7 +15,8 @@ from typing import Any
 import pytest
 
 from hivelane import cli, landing, landing_git, landing_rules, mcp_server
-from hivelane.daemon import Daemon, TaskOp
+from hivelane.daemon import Daemon
+from hivelane.local_api import TaskOp
 from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
 from hivelane.tests.test_landing_git import commit, git, make_clone
 
@@ -34,7 +35,9 @@ class Rules:
         self.asked: list[Any] = []
 
     def read_policy(self, root: Any, branch: str = "", run: Any = None) -> Any:
-        return SimpleNamespace(mode=self.mode, reason=self.reason, branch=self.branch, auto_merge=False, source=self.source)
+        return SimpleNamespace(
+            mode=self.mode, reason=self.reason, branch=self.branch, auto_merge=False, source=self.source
+        )
 
     def effective(self, policy: Any, team: Any) -> str:
         return "push" if policy.mode == "choose" and team == "push" else "pr"
@@ -45,7 +48,15 @@ class Rules:
 
 
 def pr(number: int = 12, **fields: Any) -> dict[str, Any]:
-    return {"number": number, "merged": False, "state": "open", "checks": "passing", "review": "none", "base": "main", **fields}
+    return {
+        "number": number,
+        "merged": False,
+        "state": "open",
+        "checks": "passing",
+        "review": "none",
+        "base": "main",
+        **fields,
+    }
 
 
 class Conn:
@@ -74,20 +85,37 @@ class Conn:
         found = next(t for t in self.tasks if t["task_id"] == fields["task_id"])
         if op == "done":
             found.update(status="done", claimer=self.name)
-        found.update({k: v for k, v in fields.items() if k in ("branch", "commit", "pr", "landed") and v not in ("", None)})
+        found.update(
+            {k: v for k, v in fields.items() if k in ("branch", "commit", "pr", "landed") and v not in ("", None)}
+        )
         return {"ok": True, "reason": "", "task": dict(found), "tasks": []}
 
 
 def task(**fields: Any) -> dict[str, Any]:
     return {
-        "task_id": "T1", "title": "Build the API", "status": "done", "claimer": "ada", "created_by": "sam",
-        "dashboard_tag": "", "landing": "push", "landed": False, "branch": "", "commit": "", "pr": 0,
-        "files": [], "areas": ["api"], "depends_on": [], "claimed_at": time.time() - 60, **fields,
+        "task_id": "T1",
+        "title": "Build the API",
+        "status": "done",
+        "claimer": "ada",
+        "created_by": "sam",
+        "dashboard_tag": "",
+        "landing": "push",
+        "landed": False,
+        "branch": "",
+        "commit": "",
+        "pr": 0,
+        "files": [],
+        "areas": ["api"],
+        "depends_on": [],
+        "claimed_at": time.time() - 60,
+        **fields,
     }
 
 
 def after(**fields: Any) -> dict[str, Any]:
-    return task(**{"task_id": "T2", "title": "Use it", "status": "open", "claimer": None, "depends_on": ["T1"], **fields})
+    return task(
+        **{"task_id": "T2", "title": "Use it", "status": "open", "claimer": None, "depends_on": ["T1"], **fields}
+    )
 
 
 @pytest.fixture
@@ -108,7 +136,9 @@ def watching(conn: Conn, *roots: Path) -> tuple[landing.LandingWatch, list[Any]]
     async def binding_for(cwd: str) -> Any:
         return bindings[0] if bindings else None
 
-    daemon = SimpleNamespace(_all_bindings=lambda: bindings, binding_for=binding_for, _anchor=None, pending_enabled=True)
+    daemon = SimpleNamespace(
+        _all_bindings=lambda: bindings, binding_for=binding_for, _anchor=None, pending_enabled=True
+    )
     return landing.LandingWatch(daemon), bindings  # type: ignore[arg-type]
 
 
@@ -150,16 +180,21 @@ def test_a_squash_merge_lands_by_its_pull_request(clone: Path, rules: Rules) -> 
     assert conn.sent[-1] == {"op": "land", "task_id": "T1", "landed": True}
 
 
-@pytest.mark.parametrize("fields,waits,says", [
-    ({"checks": "failing"}, "checks", "failing"),
-    ({"checks": "pending"}, "checks", "running"),
-    ({"review": "required"}, "review", "approving"),
-    ({"review": "changes_requested"}, "review", "changes"),
-    ({}, "merge", "can be merged"),
-    ({"state": "closed"}, "pull_request", "closed"),
-    ({"merged": True, "state": "merged", "base": "release"}, "merge", "into release, not into main"),
-])
-def test_what_a_pull_request_waits_for(clone: Path, rules: Rules, fields: dict[str, Any], waits: str, says: str) -> None:
+@pytest.mark.parametrize(
+    "fields,waits,says",
+    [
+        ({"checks": "failing"}, "checks", "failing"),
+        ({"checks": "pending"}, "checks", "running"),
+        ({"review": "required"}, "review", "approving"),
+        ({"review": "changes_requested"}, "review", "changes"),
+        ({}, "merge", "can be merged"),
+        ({"state": "closed"}, "pull_request", "closed"),
+        ({"merged": True, "state": "merged", "base": "release"}, "merge", "into release, not into main"),
+    ],
+)
+def test_what_a_pull_request_waits_for(
+    clone: Path, rules: Rules, fields: dict[str, Any], waits: str, says: str
+) -> None:
     git(clone, "switch", "-q", "-c", "api-work")
     made = commit(clone, "api/a.py")
     rules.prs = {12: pr(**fields)}
@@ -315,7 +350,9 @@ def test_a_named_pull_request_wins_and_nothing_can_stop_done(
     git(clone, "switch", "-q", "-c", "api-work")
     made = commit(clone, "api/a.py")
     watch, bindings = watching(Conn(task(status="claimed", landing="pr")), clone)
-    found, note = asyncio.run(watch.where(bindings[0], REPO, str(clone), "T1", {"pr": 7, "branch": "-x", "commit": "x"}))
+    found, note = asyncio.run(
+        watch.where(bindings[0], REPO, str(clone), "T1", {"pr": 7, "branch": "-x", "commit": "x"})
+    )
     assert found == {"branch": "api-work", "commit": made, "pr": 7}
     assert "#7 has to be merged" in note
 
@@ -323,7 +360,10 @@ def test_a_named_pull_request_wins_and_nothing_can_stop_done(
         raise RuntimeError("boom")
 
     monkeypatch.setattr(landing_git, "locate", broken)
-    assert asyncio.run(watch.where(bindings[0], REPO, str(clone), "T1", {})) == ({"branch": "", "commit": "", "pr": None}, "")
+    assert asyncio.run(watch.where(bindings[0], REPO, str(clone), "T1", {})) == (
+        {"branch": "", "commit": "", "pr": None},
+        "",
+    )
 
 
 def test_untracked_tasks_are_noted_but_say_nothing(clone: Path, rules: Rules) -> None:
@@ -507,9 +547,15 @@ def ask(conn: Conn, root: Path, **body: Any) -> dict[str, Any]:
     return asyncio.run(watch.op({"cwd": str(root), **body}))
 
 
-@pytest.mark.parametrize("team,mode,effective", [
-    ("", "choose", "pr"), ("push", "choose", "push"), ("pr", "choose", "pr"), ("push", "pr", "pr"),
-])
+@pytest.mark.parametrize(
+    "team,mode,effective",
+    [
+        ("", "choose", "pr"),
+        ("push", "choose", "push"),
+        ("pr", "choose", "pr"),
+        ("push", "pr", "pr"),
+    ],
+)
 def test_policy_answers_the_effective_choice(
     clone: Path, rules: Rules, monkeypatch: pytest.MonkeyPatch, team: str, mode: str, effective: str
 ) -> None:
@@ -529,9 +575,12 @@ def test_a_broken_config_file_never_means_push(clone: Path, rules: Rules, monkey
 def test_status_shows_what_waits_and_what_it_holds_up(clone: Path, rules: Rules) -> None:
     made = commit(clone, "api/a.py")
     theirs = task(task_id="T3", claimer="sam", commit="b" * 40, branch="web", areas=["web"])
-    answer = ask(Conn(task(branch="main", commit=made), after(), theirs, task(task_id="T4", landed=True)), clone, op="status")
+    answer = ask(
+        Conn(task(branch="main", commit=made), after(), theirs, task(task_id="T4", landed=True)), clone, op="status"
+    )
     assert [(t["task_id"], t["waits_for"], t["mine"], t["holds_up"]) for t in answer["tasks"]] == [
-        ("T1", "push", True, ["T2"]), ("T3", "push", False, []),
+        ("T1", "push", True, ["T2"]),
+        ("T3", "push", False, []),
     ]
     assert "git fetch" in answer["tasks"][1]["detail"]
 
@@ -571,8 +620,14 @@ def scripted(m: Machine, reply: dict[str, Any]) -> list[tuple[str, Any]]:
 
 def test_cli_status_and_mark(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:  # noqa: F811
     row = {
-        "task_id": "T1", "title": "API\x1b[2J", "claimer": "ada", "mine": True, "pr": 12, "waits_for": "checks",
-        "detail": "#12's checks are failing", "holds_up": ["T2"],
+        "task_id": "T1",
+        "title": "API\x1b[2J",
+        "claimer": "ada",
+        "mine": True,
+        "pr": 12,
+        "waits_for": "checks",
+        "detail": "#12's checks are failing",
+        "holds_up": ["T2"],
     }
     sent = scripted(machine, {"ok": True, "landing": "pr", "branch": "main", "reason": "Rules.", "tasks": [row]})
     assert cli.main(["landing"]) == 0
@@ -585,7 +640,12 @@ def test_cli_status_and_mark(machine: Machine, capsys: pytest.CaptureFixture[str
 
     sent = scripted(machine, {"ok": True, "task": {"task_id": "T1"}})
     assert cli.main(["landing", "mark", "t1", "--force"]) == 0
-    assert (sent[0][1]["op"], sent[0][1]["task_id"], sent[0][1]["landed"], sent[0][1]["force"]) == ("mark", "t1", True, True)
+    assert (sent[0][1]["op"], sent[0][1]["task_id"], sent[0][1]["landed"], sent[0][1]["force"]) == (
+        "mark",
+        "t1",
+        True,
+        True,
+    )
     assert "T1 is marked as landed" in capsys.readouterr().out
     scripted(machine, {"ok": False, "reason": "pr_open", "pr": 12})
     assert cli.main(["landing", "mark", "T1"]) == 1
@@ -593,7 +653,11 @@ def test_cli_status_and_mark(machine: Machine, capsys: pytest.CaptureFixture[str
 
 
 def test_finishing_a_task_says_that_others_wait_for_it(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:  # noqa: F811
-    reply = {"ok": True, "task": {"task_id": "T1"}, "landing_note": "Not landed yet: push it. T2 can only start once it has landed."}
+    reply = {
+        "ok": True,
+        "task": {"task_id": "T1"},
+        "landing_note": "Not landed yet: push it. T2 can only start once it has landed.",
+    }
     sent = scripted(machine, reply)
     assert cli.main(["task", "done", "T1", "built", "--pr", "12"]) == 0
     assert sent[0][1]["pr"] == 12

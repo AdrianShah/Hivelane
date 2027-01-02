@@ -62,8 +62,14 @@ async def run(args) -> dict:
             (root / "src").mkdir(parents=True)
             for f in range(10):
                 (root / "src" / f"mod{f}.py").write_text(SOURCE, encoding="utf-8")
-            d = Daemon(rooms[i // args.per_room], f"dev{i}", server=f"ws://127.0.0.1:{port}/ws",
-                       port=0, root=str(root), token="x" * 43)
+            d = Daemon(
+                rooms[i // args.per_room],
+                f"dev{i}",
+                server=f"ws://127.0.0.1:{port}/ws",
+                port=0,
+                root=str(root),
+                token="x" * 43,
+            )
             daemons.append((d, root))
         started = time.perf_counter()
         with contextlib.redirect_stdout(io.StringIO()):
@@ -91,9 +97,15 @@ async def run(args) -> dict:
                 common = dict(agent="claude-code", session_id=f"s{i}", cwd=str(root), file_path=str(path), tool="Edit")
                 try:
                     t0 = time.perf_counter()
-                    ack = await d.handle_event(NormalizedEvent(kind="pre_edit", old_content=old, new_content=new,
-                                                               edit_hints=[{"old": f"value * {fn}\n", "new": f"value * {fn} + {n}\n"}],
-                                                               **common))
+                    ack = await d.handle_event(
+                        NormalizedEvent(
+                            kind="pre_edit",
+                            old_content=old,
+                            new_content=new,
+                            edit_hints=[{"old": f"value * {fn}\n", "new": f"value * {fn} + {n}\n"}],
+                            **common,
+                        )
+                    )
                     lat["pre_edit"].append((time.perf_counter() - t0) * 1000)
                     decisions[ack.decision] = decisions.get(ack.decision, 0) + 1
                     path.write_text(new, encoding="utf-8")
@@ -116,14 +128,25 @@ async def run(args) -> dict:
         relay.kill()
         relay.wait()
     result = {
-        "daemons": args.daemons, "per_room": args.per_room, "rooms": len(rooms), "rate_cycles_per_s": args.rate,
-        "seconds": args.seconds, "connect_all_s": round(connect_s, 2), "connected": connected,
-        "still_connected": still, "errors": errors, "decisions": decisions,
+        "daemons": args.daemons,
+        "per_room": args.per_room,
+        "rooms": len(rooms),
+        "rate_cycles_per_s": args.rate,
+        "seconds": args.seconds,
+        "connect_all_s": round(connect_s, 2),
+        "connected": connected,
+        "still_connected": still,
+        "errors": errors,
+        "decisions": decisions,
     }
     for kind, values in lat.items():
-        result[kind] = {"n": len(values), "p50_ms": round(pct(values, 50), 2), "p95_ms": round(pct(values, 95), 2),
-                        "p99_ms": round(pct(values, 99), 2),
-                        "mean_ms": round(statistics.fmean(values), 2) if values else None}
+        result[kind] = {
+            "n": len(values),
+            "p50_ms": round(pct(values, 50), 2),
+            "p95_ms": round(pct(values, 95), 2),
+            "p99_ms": round(pct(values, 99), 2),
+            "mean_ms": round(statistics.fmean(values), 2) if values else None,
+        }
     if profiler:
         out = io.StringIO()
         pstats.Stats(profiler, stream=out).sort_stats("cumulative").print_stats(35)

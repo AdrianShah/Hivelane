@@ -42,7 +42,7 @@ STATUS_TIMEOUT = 1.0
 # failing fast; without this cap every "is it running?" would cost a second.
 CONNECT_PROBE = hook_fast.CONNECT_TIMEOUT
 # Registering a repo may run git twice (display name, repo identity) inside
-# the daemon, each bounded by hivelane.daemon.GIT_TIMEOUT.
+# the daemon, each bounded by hivelane.gitinfo.GIT_TIMEOUT.
 REGISTER_TIMEOUT = 15.0
 POLL_INTERVAL = 0.1
 
@@ -256,7 +256,7 @@ def _pid_alive(pid: Optional[int]) -> bool:
     process = _spawned.get(pid)
     if process is not None and process.poll() is not None:
         return False
-    if os.name == "nt":
+    if sys.platform == "win32":
         # Not os.kill(pid, 0): on Windows that is TerminateProcess.
         import ctypes
         from ctypes import wintypes
@@ -297,7 +297,7 @@ def _looks_like_daemon(pid: int) -> bool:
     and the executable's name on Windows; True when it cannot tell."""
     command = ""
     try:
-        if os.name == "nt":
+        if sys.platform == "win32":
             command = _windows_image_name(pid)
         elif Path(f"/proc/{pid}/cmdline").exists():
             command = Path(f"/proc/{pid}/cmdline").read_bytes().replace(bytes(1), b" ").decode("utf-8", "replace")
@@ -319,6 +319,8 @@ def _looks_like_daemon(pid: int) -> bool:
 
 
 def _windows_image_name(pid: int) -> str:
+    if sys.platform != "win32":  # so mypy checks the rest for Windows only
+        return ""
     import ctypes
     from ctypes import wintypes
 
@@ -361,9 +363,9 @@ def _kill(pid: int) -> None:
         os.kill(pid, signal.SIGTERM)  # TerminateProcess on Windows
     except OSError:
         return
-    if os.name != "nt" and not _wait_dead(pid, 2.0):
+    if sys.platform != "win32" and not _wait_dead(pid, 2.0):
         try:
-            os.kill(pid, signal.SIGKILL)  # type: ignore[attr-defined]
+            os.kill(pid, signal.SIGKILL)
         except OSError:
             pass
 
@@ -433,14 +435,8 @@ def start_background(port: int, *, wait: float = 8.0) -> int:
         if exit_code is not None or time.monotonic() >= deadline:
             break
         time.sleep(POLL_INTERVAL)
-    why = (
-        f"exited with status {exit_code}"
-        if exit_code is not None
-        else f"did not answer within {wait:.0f}s"
-    )
-    raise ServiceError(
-        f"the daemon on {LOOPBACK}:{port} {why}. Log: {log_path()}\n{log_tail()}"
-    )
+    why = f"exited with status {exit_code}" if exit_code is not None else f"did not answer within {wait:.0f}s"
+    raise ServiceError(f"the daemon on {LOOPBACK}:{port} {why}. Log: {log_path()}\n{log_tail()}")
 
 
 def stop(port: int, timeout: float = 5.0) -> bool:
@@ -485,9 +481,7 @@ def stop(port: int, timeout: float = 5.0) -> bool:
 # --- repos ---------------------------------------------------------------------------
 
 
-def registration(
-    root: Path, config: HivelaneConfig, *, via_repo_lookup: bool = False
-) -> dict[str, Any]:
+def registration(root: Path, config: HivelaneConfig, *, via_repo_lookup: bool = False) -> dict[str, Any]:
     """POST /repos body for root under config. Team settings are sent only
     when a project file supplied them, so a repo without one never overrides
     the windows its room already uses (except e2e = True when enabled)."""
@@ -519,9 +513,7 @@ def registration(
     }
 
 
-def connect_repo(
-    port: int, root: Path, config: HivelaneConfig, *, via_repo_lookup: bool = False
-) -> dict:
+def connect_repo(port: int, root: Path, config: HivelaneConfig, *, via_repo_lookup: bool = False) -> dict:
     """Register root with the running daemon (replacing any earlier
     registration) and return its /status entry."""
     if not config.room:
@@ -604,9 +596,7 @@ def _log_to_file() -> None:
 
     path = log_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    handler = RotatingFileHandler(
-        path, maxBytes=LOG_MAX_BYTES, backupCount=LOG_BACKUPS, encoding="utf-8"
-    )
+    handler = RotatingFileHandler(path, maxBytes=LOG_MAX_BYTES, backupCount=LOG_BACKUPS, encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
     root = logging.getLogger()
     root.addHandler(handler)
@@ -656,8 +646,7 @@ def serve(port: int, *, log_file: bool = False) -> int:
         # failed exit) and systemd (Restart=on-failure) would otherwise
         # restart us every few seconds, forever, to fail the same way.
         print(
-            f"hivelane: port {port} is in use by another program; not serving "
-            "(set HIVELANE_PORT to use another port)",
+            f"hivelane: port {port} is in use by another program; not serving (set HIVELANE_PORT to use another port)",
             file=sys.stderr,
         )
         return 0
@@ -691,10 +680,7 @@ def systemd_unit_path() -> Path:
 
 def windows_startup_path() -> Path:
     appdata = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
-    return (
-        Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
-        / WINDOWS_STARTUP_SCRIPT
-    )
+    return Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / WINDOWS_STARTUP_SCRIPT
 
 
 def _home_override() -> dict[str, str]:

@@ -4,7 +4,7 @@ The drawing is the Windows bee's (hivelane/bee_win.py: the logo bee from
 frontend/public/favicon.svg, its faces, the amber or red corner dot and the
 wing beat), so both look the same. This file renders those frames to PNG once,
 into HIVELANE_HOME/bee-art/<hash of the drawing code>/, then replaces itself
-with the AppKit menu bar item (MAC_SCRIPT in hivelane/bee.py, run by
+with the AppKit menu bar item (hivelane/bee_mac.js, run by
 `osascript -l JavaScript`), which loads the PNGs and flips through them. The
 exec keeps the pid that `hivelane bee off` reads from bee.pid.
 

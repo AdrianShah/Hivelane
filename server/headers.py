@@ -17,25 +17,27 @@ WebSocket upgrades pass through untouched (WebSocket scopes are skipped).
   ServerErrorMiddleware sits outside every user middleware, so its own 500
   would otherwise go out bare.
 
-The CSP fits the dashboard as built today: frontend/index.html loads Tailwind's
-browser build from cdn.tailwindcss.com, configures it in an inline script, sets
-the theme in another inline script, and pulls fonts from Google Fonts.
+The CSP fits the dashboard as built today: Vite compiles the script and all
+CSS (Tailwind included) into files under /assets, frontend/index.html sets the
+theme in one inline script, and the fonts come from Google Fonts.
 
 - script-src: no 'unsafe-inline'. The dashboard server (dashboard.py) hashes
   the inline scripts of the index.html it serves and allows exactly those
   ('sha256-...'), so injected markup cannot run script. DASHBOARD_CSP below,
   with 'unsafe-inline', is only the fallback for HTML the relay serves without
   knowing its scripts.
-- style-src keeps 'unsafe-inline': the Tailwind Play CDN injects its generated
-  CSS as <style> elements at runtime.
-- connect-src allows ws:, wss: and https: because the relay URL is baked in
-  at build time (VITE_WS_URL) and may differ from the page's origin; the
-  dashboard then also fetches POST /rooms and the webhook API over https.
+- style-src: no 'unsafe-inline' either. React sets style={...} props through
+  the DOM (element.style), which CSP does not restrict, and the SVG strings in
+  frontend/src/brand/mascot.ts use attributes and classes only. A style="..."
+  attribute or a <style> element in an HTML string would be blocked: put the
+  rule in frontend/src/index.css instead.
+- connect-src allows any ws:, wss: and https: target because the relay cannot
+  know which relay the page will talk to. The visitor may pick one in the
+  browser (?relay=wss://... on a room link, or the Home page's relay field),
+  and a build may carry another in VITE_WS_URL. The dashboard opens its
+  WebSocket there and calls its HTTP API (/rooms, /readyz, webhooks). Plain
+  http: is not listed, so those calls reach another origin over https only.
 
-Follow-up once the redesigned dashboard compiles Tailwind at build time (no
-Play CDN, config in the bundle, theme script in a bundled file): drop
-https://cdn.tailwindcss.com from script-src, drop 'unsafe-inline' from
-style-src, and narrow connect-src to 'self' plus the configured relay origin.
 See docs/security.md.
 
 frame-ancestors 'none' keeps the dashboard out of other sites' frames, so
@@ -56,8 +58,6 @@ log = logging.getLogger(__name__)
 
 HSTS_VALUE = "max-age=31536000; includeSubDomains"
 
-TAILWIND_CDN = "https://cdn.tailwindcss.com"
-
 
 def csp_hash(script: str) -> str:
     """The CSP source expression allowing one inline script body."""
@@ -72,12 +72,12 @@ def build_dashboard_csp(script_hashes: Iterable[str] | None = None) -> str:
         inline = "'unsafe-inline'"
     else:
         inline = " ".join(sorted(set(script_hashes)))
-    script_src = " ".join(part for part in ("'self'", inline, TAILWIND_CDN) if part)
+    script_src = " ".join(part for part in ("'self'", inline) if part)
     return "; ".join(
         (
             "default-src 'self'",
             f"script-src {script_src}",
-            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+            "style-src 'self' https://fonts.googleapis.com",
             "font-src 'self' https://fonts.gstatic.com",
             "img-src 'self' data:",
             "connect-src 'self' ws: wss: https:",

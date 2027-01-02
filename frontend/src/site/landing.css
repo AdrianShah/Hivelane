@@ -1,4 +1,4 @@
-/* Landing page (site/Landing.tsx). Theme tokens from index.css, so light and
+/* Landing page (site/Landing.tsx). Theme tokens from styles/tokens.css, so light and
    dark both work; one easing curve (--v3-ease) for all motion, and none of it
    under prefers-reduced-motion. */
 

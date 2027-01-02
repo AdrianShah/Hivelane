@@ -54,7 +54,7 @@ def per_call_us(fn, number: int) -> float:
 
 def bench() -> dict:
     logging.disable(logging.CRITICAL)  # handlers' log.info measured separately
-    from server import history, main, models
+    from server import activity_relay, edit_check_relay, history, main, models
     from server.room import Room
 
     out: dict = {}
@@ -67,12 +67,23 @@ def bench() -> dict:
         for u in range(touches + 1):
             room.add_member(f"u{u}", FakeSocket(), "claude-code")
         for u in range(1, touches + 1):
-            room.record_activity(models.ActivityMessage(
-                user_id=f"u{u}", timestamp=now - 5, changes=[{"file_path": "src/a.py", "diff": DIFF,
-                                                             "symbols": [f"fn{u % 8}"], "line_ranges": [[u, u + 20]]}]))
+            room.record_activity(
+                models.ActivityMessage(
+                    user_id=f"u{u}",
+                    timestamp=now - 5,
+                    changes=[
+                        {"file_path": "src/a.py", "diff": DIFF, "symbols": [f"fn{u % 8}"], "line_ranges": [[u, u + 20]]}
+                    ],
+                )
+            )
         fn = lambda: room.evaluate_edit("u0", "src/a.py", now, symbols=["fn3"], line_ranges=[(10, 30)])
-        rows.append({"touches_on_file": touches, "us": round(per_call_us(fn, 2000 if touches < 100 else 200), 2),
-                     "decision": fn().decision})
+        rows.append(
+            {
+                "touches_on_file": touches,
+                "us": round(per_call_us(fn, 2000 if touches < 100 else 200), 2),
+                "decision": fn().decision,
+            }
+        )
     out["evaluate_edit_vs_touches"] = rows
 
     rows = []
@@ -81,8 +92,13 @@ def bench() -> dict:
         for u in range(peers + 1):
             room.add_member(f"u{u}", FakeSocket(), "claude-code")
         for u in range(1, peers + 1):
-            room.record_plan(models.PlanMessage(user_id=f"u{u}", summary="refactor parser",
-                                                files=[f"src/f{u}_{k}.py" for k in range(10)]), now, "claude-code")
+            room.record_plan(
+                models.PlanMessage(
+                    user_id=f"u{u}", summary="refactor parser", files=[f"src/f{u}_{k}.py" for k in range(10)]
+                ),
+                now,
+                "claude-code",
+            )
             room.record_intent(f"u{u}", f"fix the bug in module{u}.py and tidy up", now, "claude-code")
         fn = lambda: room.evaluate_edit("u0", "src/zzz.py", now)  # misses: worst case scan
         rows.append({"peers_with_plan_and_intent": peers, "us": round(per_call_us(fn, 500), 2)})
@@ -98,38 +114,53 @@ def bench() -> dict:
         for u, s in enumerate(socks):
             room.add_member(f"u{u}", s, "claude-code")
         for u in range(1, members):
-            room.record_activity(models.ActivityMessage(user_id=f"u{u}", timestamp=now,
-                                                        changes=[{"file_path": f"src/m{u % 20}.py", "diff": DIFF}]))
-        raw = {"type": "edit_check", "request_id": "r", "file_path": "src/m3.py", "symbols": ["fn1"], "line_ranges": [[1, 9]]}
+            room.record_activity(
+                models.ActivityMessage(
+                    user_id=f"u{u}", timestamp=now, changes=[{"file_path": f"src/m{u % 20}.py", "diff": DIFF}]
+                )
+            )
+        raw = {
+            "type": "edit_check",
+            "request_id": "r",
+            "file_path": "src/m3.py",
+            "symbols": ["fn1"],
+            "line_ranges": [[1, 9]],
+        }
 
         async def many(n=300):
             for _ in range(n):
-                await main.handle_edit_check(room, socks[0], "u0", dict(raw))
+                await edit_check_relay.handle_edit_check(room, socks[0], "u0", dict(raw))
+
         t0 = time.perf_counter()
         loop.run_until_complete(many())
         per = (time.perf_counter() - t0) / 300 * 1e6
-        if room._flush_task:
-            room._flush_task.cancel()
-        room._broadcast_queue.clear()
+        if room.delivery._flush_task:
+            room.delivery._flush_task.cancel()
+        room.delivery._broadcast_queue.clear()
         rows.append({"members": members, "handle_edit_check_us": round(per, 1)})
     out["handle_edit_check"] = rows
 
     room = Room()
     sock = FakeSocket()
     room.add_member("u0", sock, "claude-code")
-    act = {"type": "activity", "user_id": "u0", "prompt": "make the change",
-           "changes": [{"file_path": "src/a.py", "diff": DIFF, "symbols": ["fn1"], "line_ranges": [[1, 30]]}]}
+    act = {
+        "type": "activity",
+        "user_id": "u0",
+        "prompt": "make the change",
+        "changes": [{"file_path": "src/a.py", "diff": DIFF, "symbols": ["fn1"], "line_ranges": [[1, 30]]}],
+    }
 
     async def acts(n=300):
         for _ in range(n):
             room._last_activity_at.clear()  # bypass the 0.5 s per-member throttle
-            await main.handle_activity(room, "u0", dict(act))
+            await activity_relay.handle_activity(room, "u0", dict(act))
+
     t0 = time.perf_counter()
     loop.run_until_complete(acts())
     out["handle_activity_us"] = round((time.perf_counter() - t0) / 300 * 1e6, 1)
-    if room._flush_task:
-        room._flush_task.cancel()
-    room._broadcast_queue.clear()
+    if room.delivery._flush_task:
+        room.delivery._flush_task.cancel()
+    room.delivery._broadcast_queue.clear()
 
     # logging cost of the per-message log.info lines (as configured in dev)
     logging.disable(logging.NOTSET)
@@ -137,12 +168,20 @@ def bench() -> dict:
     lg.setLevel(logging.INFO)
     lg.propagate = False
     lg.addHandler(logging.StreamHandler(io.StringIO()))
-    out["log_info_line_us"] = round(per_call_us(lambda: lg.info("activity from %s (%d file(s), prompt=%s)", "u0", 1, "yes"), 5000), 2)
+    out["log_info_line_us"] = round(
+        per_call_us(lambda: lg.info("activity from %s (%d file(s), prompt=%s)", "u0", 1, "yes"), 5000), 2
+    )
     logging.disable(logging.CRITICAL)
 
     # --- broadcast fan-out --------------------------------------------------------
-    update = models.ActivityUpdate(user_id="u1", timestamp=now, prompt="make the change",
-                                   changes=[{"file_path": "src/a.py", "diff": DIFF}], caption=None, agent="claude-code")
+    update = models.ActivityUpdate(
+        user_id="u1",
+        timestamp=now,
+        prompt="make the change",
+        changes=[{"file_path": "src/a.py", "diff": DIFF}],
+        caption=None,
+        agent="claude-code",
+    )
     rows = []
     for sockets in (2, 7, 26, 101, 501):
         room = Room()
@@ -153,14 +192,20 @@ def bench() -> dict:
 
         async def deliver(n=20):
             for _ in range(n):
-                await room._deliver(feed)
+                await room.delivery.deliver(feed)
+
         t0 = time.perf_counter()
         loop.run_until_complete(deliver())
         per_flush = (time.perf_counter() - t0) / 20 * 1e3
         once = per_call_us(lambda: json.dumps(feed, separators=(",", ":"), ensure_ascii=False), 200) / 1e3
-        rows.append({"sockets": sockets, "flush_10_events_ms": round(per_flush, 3),
-                     "serialize_once_ms": round(once, 3),
-                     "feed_bytes": len(json.dumps(feed, separators=(",", ":")))})
+        rows.append(
+            {
+                "sockets": sockets,
+                "flush_10_events_ms": round(per_flush, 3),
+                "serialize_once_ms": round(once, 3),
+                "feed_bytes": len(json.dumps(feed, separators=(",", ":"))),
+            }
+        )
     out["broadcast_flush"] = rows
 
     # --- serialization -----------------------------------------------------------------
@@ -173,11 +218,13 @@ def bench() -> dict:
     ser["json_loads_activity_us"] = per_call_us(lambda: json.loads(json.dumps(act)), 20000)
     try:
         import orjson  # type: ignore
+
         ser["orjson_dumps_us"] = per_call_us(lambda: orjson.dumps(d), 20000)
     except ImportError:
         pass
     try:
         import msgspec  # type: ignore
+
         enc = msgspec.json.Encoder()
         ser["msgspec_dumps_us"] = per_call_us(lambda: enc.encode(d), 20000)
     except ImportError:
@@ -192,7 +239,9 @@ def bench() -> dict:
         for h in hs:
             h.record(events)
         first, batch = hs[0], events  # bound now: the lambda must not see a later hs
-        rows.append({"rooms_with_history": live, "record_5_events_us": round(per_call_us(lambda: first.record(batch), 300), 1)})
+        rows.append(
+            {"rooms_with_history": live, "record_5_events_us": round(per_call_us(lambda: first.record(batch), 300), 1)}
+        )
         for h in hs:
             h.clear()
         hs.clear()
@@ -202,12 +251,14 @@ def bench() -> dict:
     sink = main.webhook_service.observe
     room = Room()
     room.code = "ABCDEFGH"
-    dec = models.EditDecision(user_id="u", agent="claude-code", file_path="a.py", decision="block", others=["v"],
-                              reason="x", timestamp=now).model_dump()
+    dec = models.EditDecision(
+        user_id="u", agent="claude-code", file_path="a.py", decision="block", others=["v"], reason="x", timestamp=now
+    ).model_dump()
 
     async def sinks(n=2000):
         for _ in range(n):
             sink(room, dec)
+
     loop.run_until_complete(sinks(1))  # first call loads (empty) cache
     loop.run_until_complete(asyncio.sleep(0.05))
     t0 = time.perf_counter()
@@ -220,22 +271,33 @@ def bench() -> dict:
 
 def cprofile_edit_check() -> str:
     logging.disable(logging.CRITICAL)
-    from server import main, models
+    from server import edit_check_relay, models
     from server.room import Room
+
     room = Room()
     socks = [FakeSocket() for _ in range(6)]
     for u, s in enumerate(socks):
         room.add_member(f"u{u}", s, "claude-code")
     now = time.time()
     for u in range(1, 6):
-        room.record_activity(models.ActivityMessage(user_id=f"u{u}", timestamp=now,
-                                                    changes=[{"file_path": "src/m3.py", "diff": DIFF, "symbols": ["fn1"]}]))
-    raw = {"type": "edit_check", "request_id": "r", "file_path": "src/m3.py", "symbols": ["fn1"], "line_ranges": [[1, 9]]}
+        room.record_activity(
+            models.ActivityMessage(
+                user_id=f"u{u}", timestamp=now, changes=[{"file_path": "src/m3.py", "diff": DIFF, "symbols": ["fn1"]}]
+            )
+        )
+    raw = {
+        "type": "edit_check",
+        "request_id": "r",
+        "file_path": "src/m3.py",
+        "symbols": ["fn1"],
+        "line_ranges": [[1, 9]],
+    }
 
     async def many():
         for _ in range(3000):
-            await main.handle_edit_check(room, socks[0], "u0", dict(raw))
-            room._broadcast_queue.clear()
+            await edit_check_relay.handle_edit_check(room, socks[0], "u0", dict(raw))
+            room.delivery._broadcast_queue.clear()
+
     prof = cProfile.Profile()
     loop = asyncio.new_event_loop()
     prof.enable()

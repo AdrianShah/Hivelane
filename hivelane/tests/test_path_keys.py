@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from hivelane.daemon import repo_relative_path, repo_root
+from hivelane.repos import repo_relative_path, repo_root
 
 
 def _repo(tmp_path: Path) -> Path:

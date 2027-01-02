@@ -33,9 +33,15 @@ def timed(cmd: list[str], cwd: Path, env: dict, runs: int) -> dict:
         samples.append((time.perf_counter() - t0) * 1000)
         code = proc.returncode
         tail = (proc.stdout + proc.stderr).strip().splitlines()[-1:] or [""]
-    return {"cmd": " ".join(cmd[1:]) if cmd[0].endswith(("hivelane", "hivelane.exe")) else " ".join(cmd),
-            "runs": runs, "median_ms": round(statistics.median(samples), 0), "min_ms": round(min(samples), 0),
-            "max_ms": round(max(samples), 0), "exit": code, "last_line": tail[0][:120]}
+    return {
+        "cmd": " ".join(cmd[1:]) if cmd[0].endswith(("hivelane", "hivelane.exe")) else " ".join(cmd),
+        "runs": runs,
+        "median_ms": round(statistics.median(samples), 0),
+        "min_ms": round(min(samples), 0),
+        "max_ms": round(max(samples), 0),
+        "exit": code,
+        "last_line": tail[0][:120],
+    }
 
 
 def main() -> int:
@@ -52,9 +58,16 @@ def main() -> int:
     home.mkdir()
     relay_port, daemon_port = free_port(), free_port()
     relay = start_relay(relay_port, work / "relay.log", sys.executable)
-    env = dict(os.environ, HIVELANE_HOME=str(home / ".hivelane"), HOME=str(home), USERPROFILE=str(home),
-               HIVELANE_PORT=str(daemon_port), HIVELANE_RELAY=f"ws://127.0.0.1:{relay_port}/ws",
-               HIVELANE_NAME="bench", HIVELANE_DASHBOARD="http://127.0.0.1:5173")
+    env = dict(
+        os.environ,
+        HIVELANE_HOME=str(home / ".hivelane"),
+        HOME=str(home),
+        USERPROFILE=str(home),
+        HIVELANE_PORT=str(daemon_port),
+        HIVELANE_RELAY=f"ws://127.0.0.1:{relay_port}/ws",
+        HIVELANE_NAME="bench",
+        HIVELANE_DASHBOARD="http://127.0.0.1:5173",
+    )
     s = args.hivelane
     rows = []
     try:
@@ -73,7 +86,9 @@ def main() -> int:
         relay.wait()
     rows.pop(1)  # importtime run is only there to warm caches
     for r in rows:
-        print(f"{r['cmd']:<58} median {r['median_ms']:>6.0f} ms  (min {r['min_ms']:.0f}, max {r['max_ms']:.0f}, exit {r['exit']})")
+        print(
+            f"{r['cmd']:<58} median {r['median_ms']:>6.0f} ms  (min {r['min_ms']:.0f}, max {r['max_ms']:.0f}, exit {r['exit']})"
+        )
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(json.dumps(rows, indent=2))
     return 0

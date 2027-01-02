@@ -46,15 +46,10 @@ def build_schema() -> dict[str, Any]:
     message travels, keyed by its `type` literal.
     """
     messages = [*protocol.CLIENT_TO_RELAY, *protocol.RELAY_TO_CLIENT]
-    _, document = models_json_schema(
-        [(model, "validation") for model in messages], ref_template=DEFS_REF
-    )
+    _, document = models_json_schema([(model, "validation") for model in messages], ref_template=DEFS_REF)
 
     def refs(models: tuple[type[BaseModel], ...]) -> dict[str, str]:
-        return {
-            message_type(model): DEFS_REF.format(model=model.__name__)
-            for model in models
-        }
+        return {message_type(model): DEFS_REF.format(model=model.__name__) for model in models}
 
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -68,9 +63,7 @@ def build_schema() -> dict[str, Any]:
         "x-min-supported-protocol": protocol.MIN_SUPPORTED_PROTOCOL,
         "x-client-to-relay": refs(protocol.CLIENT_TO_RELAY),
         "x-relay-to-client": refs(protocol.RELAY_TO_CLIENT),
-        "oneOf": [
-            {"$ref": DEFS_REF.format(model=model.__name__)} for model in messages
-        ],
+        "oneOf": [{"$ref": DEFS_REF.format(model=model.__name__)} for model in messages],
         "$defs": document.get("$defs", {}),
     }
 
@@ -103,8 +96,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{SCHEMA_PATH.relative_to(REPO_ROOT).as_posix()} is up to date")
             return 0
         print(
-            f"{SCHEMA_PATH.relative_to(REPO_ROOT).as_posix()} is stale: "
-            "run `python protocol/generate.py`",
+            f"{SCHEMA_PATH.relative_to(REPO_ROOT).as_posix()} is stale: run `python protocol/generate.py`",
             file=sys.stderr,
         )
         return 1

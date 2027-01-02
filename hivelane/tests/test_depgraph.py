@@ -15,8 +15,11 @@ from hivelane.depgraph import DepTracker, _imports_module, changed_signatures, d
 def unified_diff(file_path: str, old: str, new: str) -> str:
     """hivelane.daemon.unified_diff's format, without importing the daemon."""
     lines = difflib.unified_diff(
-        old.splitlines(keepends=True), new.splitlines(keepends=True),
-        fromfile=f"a/{file_path}", tofile=f"b/{file_path}", n=2,
+        old.splitlines(keepends=True),
+        new.splitlines(keepends=True),
+        fromfile=f"a/{file_path}",
+        tofile=f"b/{file_path}",
+        n=2,
     )
     return "".join(lines).strip()
 
@@ -28,6 +31,7 @@ def test_from_import_of_a_same_named_module_elsewhere_is_not_an_import() -> None
     assert _imports_module("from app.pkg import util, other\n", "app/pkg/util.py", "foo")
     assert not _imports_module("from other import util\n", "pkg/util.py", "foo")
     assert _imports_module("from pkg import thing\n", "pkg/thing/__init__.py", "foo")
+
 
 OLD = "def foo(a):\n    return a\n\n\ndef bar():\n    return 1\n"
 NEW = "def foo(a, b=2):\n    return a + b\n\n\ndef bar():\n    return 1\n"
@@ -69,7 +73,8 @@ def test_peer_diff_warns_with_their_name_and_age() -> None:
 def test_js_importer() -> None:
     deps = DepTracker()
     deps.record_peer_diff(
-        "kai", "web/api.ts",
+        "kai",
+        "web/api.ts",
         unified_diff("web/api.ts", "export function load(p) {}\n", "export function load(p, o) {}\n"),
     )
     caller = "import { load } from './api';\n\nload('x');\n"
@@ -104,7 +109,9 @@ class Car {
 MORE = ZOO.replace("eat(int x)", "eat(int x, int y)")
 
 
-def _peer(old: str = ZOO, new: str = MORE, path: str = "src/zoo/Animal.java", edited: tuple[str, ...] = ("Animal.eat",)) -> DepTracker:
+def _peer(
+    old: str = ZOO, new: str = MORE, path: str = "src/zoo/Animal.java", edited: tuple[str, ...] = ("Animal.eat",)
+) -> DepTracker:
     deps = DepTracker()
     deps.record_peer_diff("sam", path, unified_diff(path, old, new), edited=edited)
     return deps
@@ -128,14 +135,19 @@ def test_java_signature_changes() -> None:
 def test_csharp_signature_change_reaches_subclasses() -> None:
     old = "public class Animal {\n    public virtual int Eat(int x) {\n        return x;\n    }\n}\n"
     deps = _peer(old, old.replace("int x", "long x"), "Zoo/Animal.cs", ("Animal.Eat",))
-    assert "`Dog`, which inherits `Animal.Eat`" in (deps.note_for("App/Dog.cs", "public class Dog : Animal, IPet {\n}\n") or "")
+    assert "`Dog`, which inherits `Animal.Eat`" in (
+        deps.note_for("App/Dog.cs", "public class Dog : Animal, IPet {\n}\n") or ""
+    )
     assert deps.note_for("App/Box.cs", "public class Box : List<Animal> {\n}\n") is None
 
 
 def test_a_child_class_hears_about_its_parents_method() -> None:
     child = "class Dog extends Animal {\n    void bark() {}\n}\n"
     note = _peer().note_for("src/zoo/Dog.java", "package zoo;\n" + child)
-    assert note is not None and "`Dog`, which inherits `Animal.eat` (src/zoo/Animal.java), whose signature sam changed" in note
+    assert (
+        note is not None
+        and "`Dog`, which inherits `Animal.eat` (src/zoo/Animal.java), whose signature sam changed" in note
+    )
     # Another package needs the import; another class of that name is not it.
     assert _peer().note_for("src/app/Dog.java", "import zoo.Animal;\n" + child)
     assert _peer().note_for("src/app/Dog.java", "import zoo.*;\n" + child)
@@ -161,7 +173,9 @@ def test_in_the_same_file_only_an_edit_inside_the_child_class() -> None:
 def test_python_and_typescript_children() -> None:
     old = "class Animal:\n    def eat(self, x):\n        return x\n"
     deps = _peer(old, old.replace("x)", "x, y)"), "zoo/animal.py")
-    assert "`Dog`, which inherits" in (deps.note_for("app/dog.py", "from zoo.animal import Animal\n\nclass Dog(Animal):\n    pass\n") or "")
+    assert "`Dog`, which inherits" in (
+        deps.note_for("app/dog.py", "from zoo.animal import Animal\n\nclass Dog(Animal):\n    pass\n") or ""
+    )
     assert deps.note_for("app/dog.py", "from farm.cow import Animal\n\nclass Dog(Animal):\n    pass\n") is None
 
 
@@ -179,9 +193,21 @@ def test_told_once_per_session(monkeypatch: pytest.MonkeyPatch) -> None:
     assert deps.note_for("app/main.py", CALLER, session="one")
 
 
-@pytest.mark.parametrize("piece", [
-    "class A ", "class A extends ", "class A : ", "class A(", "<", "a<b ", "int f(\n", "public ", "@a ", "int f((a",
-])
+@pytest.mark.parametrize(
+    "piece",
+    [
+        "class A ",
+        "class A extends ",
+        "class A : ",
+        "class A(",
+        "<",
+        "a<b ",
+        "int f(\n",
+        "public ",
+        "@a ",
+        "int f((a",
+    ],
+)
 def test_hostile_files_cost_no_time_on_the_edit_path(piece: str) -> None:
     source = piece * (150_000 // len(piece)) + " Animal " + ">" * 1000
     started = time.perf_counter()

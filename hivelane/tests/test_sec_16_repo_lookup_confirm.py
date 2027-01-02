@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from hivelane import cli
+from hivelane import cli, cli_common
 from hivelane.tests.cli_fakes import Machine, machine  # noqa: F401  (fixture)
 
 pytestmark = pytest.mark.usefixtures("machine")
@@ -55,7 +55,7 @@ def test_yes_flag_does_not_answer_the_lookup_question(machine: Machine, monkeypa
             return False
         return True
 
-    monkeypatch.setattr(cli, "confirm", fake_confirm)
+    monkeypatch.setattr(cli_common, "confirm", fake_confirm)
 
     assert cli.main(["up", "--yes"]) == 1
     assert asked == [{"assume_yes": False, "default": False}]
@@ -66,7 +66,7 @@ def test_person_who_says_yes_joins_the_looked_up_room(machine: Machine, monkeypa
     from hivelane import config as cfg
 
     _bind_lookup_key(machine, monkeypatch)
-    monkeypatch.setattr(cli, "confirm", lambda question, **kw: True)
+    monkeypatch.setattr(cli_common, "confirm", lambda question, **kw: True)
 
     assert cli.main(["up"]) == 0
     assert machine.service.called("connect_repo")[-1][3].room == SQUATTED_ROOM

@@ -44,12 +44,15 @@ def test_dry_run_continues_the_asked_number_of_times_and_then_stops(agent):
     assert lab_tool.format_report(summary).startswith("DRY RUN")
 
 
-@pytest.mark.parametrize("agent, expected", [
-    ("claude-code", {"decision": "block", "reason": "go"}),
-    ("codex", {"decision": "block", "reason": "go"}),
-    ("gemini-cli", {"decision": "deny", "reason": "go"}),
-    ("cursor", {"followup_message": "go"}),
-])
+@pytest.mark.parametrize(
+    "agent, expected",
+    [
+        ("claude-code", {"decision": "block", "reason": "go"}),
+        ("codex", {"decision": "block", "reason": "go"}),
+        ("gemini-cli", {"decision": "deny", "reason": "go"}),
+        ("cursor", {"followup_message": "go"}),
+    ],
+)
 def test_the_answer_uses_the_agents_own_format(agent, expected):
     assert json.loads(lab_tool.render(agent, "stop", "go")) == expected
     assert json.loads(lab_tool.render(agent, "stop", "")) == {}
@@ -158,8 +161,13 @@ def test_email_and_environment_values_stay_out_of_the_log(monkeypatch):
 def test_the_hook_never_fails_the_agent(payload, capsys, monkeypatch, tmp_path):
     lab = lab_tool.create_lab("codex", 0, 0)
     for folder in (lab, tmp_path):  # the second one is no lab at all
-        run = subprocess.run([sys.executable, str(SCRIPT), "hook", "--lab", str(folder), "--event", "stop"],
-                             input=payload, text=True, capture_output=True, timeout=60)
+        run = subprocess.run(
+            [sys.executable, str(SCRIPT), "hook", "--lab", str(folder), "--event", "stop"],
+            input=payload,
+            text=True,
+            capture_output=True,
+            timeout=60,
+        )
         assert (run.returncode, run.stdout.strip()) == (0, "{}")
     assert not (tmp_path / "log.jsonl").exists()
 
@@ -168,12 +176,25 @@ def test_writes_only_inside_its_own_temporary_folder(tmp_path, temp_root):
     home, cwd = tmp_path / "home", tmp_path / "cwd"
     home.mkdir()
     cwd.mkdir()
-    env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home), "TMPDIR": str(temp_root),
-           "TEMP": str(temp_root), "TMP": str(temp_root), "GIT_DIR": str(cwd / "someone-elses.git")}
+    env = {
+        **os.environ,
+        "HOME": str(home),
+        "USERPROFILE": str(home),
+        "TMPDIR": str(temp_root),
+        "TEMP": str(temp_root),
+        "TMP": str(temp_root),
+        "GIT_DIR": str(cwd / "someone-elses.git"),
+    }
     for agent in lab_tool.AGENTS:
         for action in ("setup", "dry-run"):
-            subprocess.run([sys.executable, str(SCRIPT), action, agent, "--times", "1"], env=env, cwd=cwd,
-                           check=True, capture_output=True, timeout=60)
+            subprocess.run(
+                [sys.executable, str(SCRIPT), action, agent, "--times", "1"],
+                env=env,
+                cwd=cwd,
+                check=True,
+                capture_output=True,
+                timeout=60,
+            )
     assert list(home.iterdir()) == list(cwd.iterdir()) == []
     labs = list(temp_root.iterdir())
     assert len(labs) == 8 and all(p.name.startswith(lab_tool.PREFIX) for p in labs)
@@ -185,10 +206,16 @@ def test_setup_prints_the_command_to_run(capsys):
     assert "CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=20 claude " in out and "report" in out
 
 
-@pytest.mark.parametrize("argv", [
-    ["setup", "codex", "--cap", "3"], ["setup", "gemini-cli", "--interrupt-hook"],
-    ["setup", "codex", "--claude-style"], ["setup", "codex", "--times", "-1"], ["report", "."],
-])
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["setup", "codex", "--cap", "3"],
+        ["setup", "gemini-cli", "--interrupt-hook"],
+        ["setup", "codex", "--claude-style"],
+        ["setup", "codex", "--times", "-1"],
+        ["report", "."],
+    ],
+)
 def test_options_an_agent_does_not_have_are_refused(argv, capsys):
     assert lab_tool.main(argv) == 2
     assert capsys.readouterr().err.startswith("stop_hook_lab: ")

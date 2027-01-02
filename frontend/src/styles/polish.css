@@ -1,0 +1,44 @@
+/* Tactile press, focus and figures, for every element. */
+
+@layer components {
+
+/* The grain texture lives on the Home page only (.home::before in Home.css):
+   over the live dashboard it sat above the header and softened data text. */
+
+/* A small press, but never on full-screen dialog backdrops (they are buttons;
+   a transform shifted the whole overlay). */
+button:not(:disabled):not(.overlay-backdrop):active {
+  transform: translateY(1px);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Tabular figures where digits line up (mono, stats, tables), not in prose. */
+.font-mono,
+.tabular-nums,
+table,
+time {
+  font-variant-numeric: tabular-nums;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+  letter-spacing: -0.02em;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button:not(:disabled):active {
+    transform: none !important;
+  }
+}
+
+} /* @layer components */

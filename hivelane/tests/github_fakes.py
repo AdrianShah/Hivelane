@@ -37,8 +37,13 @@ class FakeGitHub:
 
     def __init__(self) -> None:
         self.repo: dict[str, Any] = {
-            "id": 77, "full_name": "acme/app", "visibility": "private", "private": True,
-            "has_issues": True, "archived": False, "permissions": {"push": True},
+            "id": 77,
+            "full_name": "acme/app",
+            "visibility": "private",
+            "private": True,
+            "has_issues": True,
+            "archived": False,
+            "permissions": {"push": True},
         }
         self.login = "octo"
         self.labels: dict[str, dict[str, Any]] = {}
@@ -82,7 +87,9 @@ class FakeGitHub:
         head = "".join(f"{k}: {v}\r\n" for k, v in {"Content-Type": "application/json", **headers}.items())
         raw = f"HTTP/2.0 {status} X\r\n{head}\r\n".encode() + (b"" if data is None else json.dumps(data).encode())
         ok = 200 <= status < 300
-        return SimpleNamespace(returncode=0 if ok else 1, stdout=raw, stderr=b"" if ok else f"gh: no (HTTP {status})".encode())
+        return SimpleNamespace(
+            returncode=0 if ok else 1, stdout=raw, stderr=b"" if ok else f"gh: no (HTTP {status})".encode()
+        )
 
     def carry_out(self, method: str, path: str, body: Any) -> tuple[int, Any]:
         url = urlsplit(path)
@@ -97,13 +104,19 @@ class FakeGitHub:
             return self._label(method, parts, body)
         if parts == ["issues"] and method == "GET":
             assert query["labels"] == "hivelane" and query["state"] == "all"
-            rows = [i for i in self.issues.values() if any(la["name"] == "hivelane" for la in i["labels"])
-                    and i["number"] not in self.unlisted]
+            rows = [
+                i
+                for i in self.issues.values()
+                if any(la["name"] == "hivelane" for la in i["labels"]) and i["number"] not in self.unlisted
+            ]
             return 200, self._page(sorted(rows, key=lambda i: -i["number"]), query)
         if parts == ["issues"]:
             number, self.next = self.next, self.next + 1
             self.issues[number] = {
-                "number": number, "title": body["title"], "body": body["body"], "state": "open",
+                "number": number,
+                "title": body["title"],
+                "body": body["body"],
+                "state": "open",
                 "labels": [{"name": name} for name in body["labels"]],
             }
             return 201, dict(self.issues[number])
@@ -117,7 +130,12 @@ class FakeGitHub:
             return 200, self._page([c for c in self.comments.values() if c["issue"] == issue["number"]], query)
         if len(parts) == 3:
             cid = 900 + len(self.comments)
-            self.comments[cid] = {"id": cid, "issue": issue["number"], "body": body["body"], "user": {"login": self.login}}
+            self.comments[cid] = {
+                "id": cid,
+                "issue": issue["number"],
+                "body": body["body"],
+                "user": {"login": self.login},
+            }
             return 201, dict(self.comments[cid])
         if method == "PATCH":
             issue.update(body)
@@ -126,7 +144,7 @@ class FakeGitHub:
     @staticmethod
     def _page(rows: list[Any], query: dict[str, str]) -> list[Any]:
         size, page = int(query["per_page"]), int(query["page"])
-        return rows[(page - 1) * size: page * size]
+        return rows[(page - 1) * size : page * size]
 
     def _label(self, method: str, parts: list[str], body: Any) -> tuple[int, Any]:
         if method == "POST":
@@ -153,9 +171,22 @@ class FakeRoom:
     def add(self, **fields: Any) -> dict[str, Any]:
         number = len(self.tasks) + 1
         task = {
-            "task_id": f"T{number}", "repo_id": REPO_ID, "title": f"Task {number}", "body": "", "areas": [],
-            "status": "open", "created_by": "sam", "created_at": 1_799_999_000.25 + number, "source": "manual",
-            "draft": False, "landing": "", "landed": False, "pr": 0, "issue": 0, "notes": [], "files": [],
+            "task_id": f"T{number}",
+            "repo_id": REPO_ID,
+            "title": f"Task {number}",
+            "body": "",
+            "areas": [],
+            "status": "open",
+            "created_by": "sam",
+            "created_at": 1_799_999_000.25 + number,
+            "source": "manual",
+            "draft": False,
+            "landing": "",
+            "landed": False,
+            "pr": 0,
+            "issue": 0,
+            "notes": [],
+            "files": [],
             **fields,
         }
         self.tasks.append(task)
@@ -213,12 +244,15 @@ class Machine:
 
     def start(self) -> None:
         """A fresh daemon process: nothing in memory, only what is on disk."""
+
         async def binding_for(cwd: str) -> Any:
             return self.binding
 
         daemon: Any = SimpleNamespace(
-            _all_bindings=lambda: [self.binding], _pending_root=lambda binding: binding.root,
-            _connections=lambda: [self.conn], binding_for=binding_for,
+            _all_bindings=lambda: [self.binding],
+            _pending_root=lambda binding: binding.root,
+            _connections=lambda: [self.conn],
+            binding_for=binding_for,
         )
         if hasattr(self, "mirror"):
             self.mirror.stop()

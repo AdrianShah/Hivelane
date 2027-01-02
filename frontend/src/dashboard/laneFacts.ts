@@ -13,7 +13,7 @@ import {
   type Touch,
 } from './sessionLog.ts';
 
-/** The parts of App.tsx's lane entry this reads. */
+/** The parts of a live lane (liveLanes.ts LaneEntry) this reads. */
 export interface LaneLike {
   agent: string;
   intent: string | null;

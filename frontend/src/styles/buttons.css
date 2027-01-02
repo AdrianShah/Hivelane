@@ -1,0 +1,27 @@
+/* The filled button. */
+
+@layer components {
+
+.deploy-btn {
+  background: var(--accent-gradient);
+  color: var(--accent-fg);
+  border-radius: 8px;
+  box-shadow: none;
+  transition: opacity 0.15s ease;
+}
+
+.deploy-btn:hover {
+  opacity: 0.88;
+}
+
+.deploy-btn:active {
+  opacity: 0.75;
+}
+
+.deploy-btn:disabled {
+  opacity: 0.6;
+  transform: none;
+  cursor: default;
+}
+
+} /* @layer components */

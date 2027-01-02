@@ -13,8 +13,26 @@ from hivelane.tests.github_fakes import KEY, REPO, REPO_ID, SETTING
 
 pytestmark = pytest.mark.usefixtures("machine")
 
-CHECK = {"ok": True, "repo": REPO, "id": 77, "visibility": "private", "login": "octo", "held": False, "holder": "", "key": KEY}
-REPORT = {"ok": True, "on": True, "repo": REPO, "visibility": "private", "mirrored": 2, "waiting": 0, "problem": "", "held": False}
+CHECK = {
+    "ok": True,
+    "repo": REPO,
+    "id": 77,
+    "visibility": "private",
+    "login": "octo",
+    "held": False,
+    "holder": "",
+    "key": KEY,
+}
+REPORT = {
+    "ok": True,
+    "on": True,
+    "repo": REPO,
+    "visibility": "private",
+    "mirrored": 2,
+    "waiting": 0,
+    "problem": "",
+    "held": False,
+}
 
 
 def answers(m: Machine, **replies: dict[str, Any]) -> list[dict[str, Any]]:
@@ -45,7 +63,9 @@ def person(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return prompts
 
 
-def test_on_needs_a_person_and_asks_nothing_of_github_without_one(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:
+def test_on_needs_a_person_and_asks_nothing_of_github_without_one(
+    machine: Machine, capsys: pytest.CaptureFixture[str]
+) -> None:
     sent = answers(machine, check=CHECK, sync=REPORT)
     assert cli.main(["github", "mirror", "on"]) == 1
     assert "at a terminal" in capsys.readouterr().err
@@ -72,14 +92,18 @@ def test_a_wrong_code_changes_nothing(machine: Machine, person: list[str], monke
     assert [body["op"] for body in sent] == ["check"] and github_mirror.load_settings() == {}
 
 
-def test_on_is_refused_in_an_encrypted_room(machine: Machine, person: list[str], capsys: pytest.CaptureFixture[str]) -> None:
+def test_on_is_refused_in_an_encrypted_room(
+    machine: Machine, person: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
     answers(machine, check={"ok": False, "reason": "encrypted"})
     assert cli.main(["github", "mirror", "on"]) == 1
     assert "end-to-end encrypted" in capsys.readouterr().err and not person
     assert github_mirror.load_settings() == {}
 
 
-def test_on_is_refused_while_another_machine_mirrors(machine: Machine, person: list[str], capsys: pytest.CaptureFixture[str]) -> None:
+def test_on_is_refused_while_another_machine_mirrors(
+    machine: Machine, person: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
     sent = answers(machine, check={**CHECK, "held": True, "holder": "bob"}, sync=REPORT)
     assert cli.main(["github", "mirror", "on"]) == 1
     assert "bob's machine already mirrors" in capsys.readouterr().err and not person
@@ -96,9 +120,9 @@ def test_losing_the_race_leaves_it_off(machine: Machine, person: list[str], caps
 def test_off_works_without_a_terminal_or_a_daemon(
     machine: Machine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from hivelane import daemon
+    from hivelane import repos
 
-    monkeypatch.setattr(daemon, "repo_id_for", lambda root: REPO_ID)
+    monkeypatch.setattr(repos, "repo_id_for", lambda root: REPO_ID)
     github_mirror.turn_on(KEY, SETTING)
     assert cli.main(["github", "mirror", "off"]) == 0
     captured = capsys.readouterr()

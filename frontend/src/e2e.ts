@@ -437,7 +437,7 @@ export class E2EDecoder {
   }
 
   /**
-   * A task the dashboard adds, in its e2e form (as hivelane/daemon.py
+   * A task the dashboard adds, in its e2e form (as hivelane/room_cipher.py
    * _seal does for a TaskRequest): title and body only in a "task" blob,
    * files and areas hashed so the relay can still match reservations.
    */

@@ -23,8 +23,7 @@ import uvicorn
 from websockets.sync.client import ClientConnection
 from websockets.sync.client import connect as ws_connect
 
-from server import limits
-from server import main as relay_main
+from server import limits, room_routes
 from server.main import app as relay_app
 from hivelane import auth
 from hivelane.daemon import Daemon
@@ -35,14 +34,12 @@ SHUTDOWN_TIMEOUT = 10.0
 
 
 @pytest.fixture(autouse=True)
-def _code_only_rooms_unless_marked(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _code_only_rooms_unless_marked(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     """Teammates here join with the room code alone, which the relay's
     default (invite links) holds for approval; tests of invite links opt in
     with @pytest.mark.invite_links."""
     if request.node.get_closest_marker("invite_links") is None:
-        monkeypatch.setattr(relay_main, "INVITE_LINKS", False)
+        monkeypatch.setattr(room_routes, "INVITE_LINKS", False)
 
 
 @pytest.fixture(autouse=True)
@@ -64,9 +61,7 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
-def wait_until(
-    predicate: Callable[[], bool], *, what: str, timeout: float = STARTUP_TIMEOUT
-) -> None:
+def wait_until(predicate: Callable[[], bool], *, what: str, timeout: float = STARTUP_TIMEOUT) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():
@@ -137,9 +132,7 @@ class DaemonPool:
         self._loop = asyncio.get_running_loop()
         self._main = asyncio.current_task()
         self._ready.set()
-        self.results = await asyncio.gather(
-            *(daemon.run() for daemon in self.daemons), return_exceptions=True
-        )
+        self.results = await asyncio.gather(*(daemon.run() for daemon in self.daemons), return_exceptions=True)
 
     def start(self) -> None:
         self.thread.start()
@@ -203,16 +196,10 @@ class Spectator:
         # websockets 17 wants connect() used as a context manager; the stack
         # holds it open across wait_for() calls until close().
         self._stack = ExitStack()
-        self._socket: ClientConnection = self._stack.enter_context(
-            ws_connect(f"{relay.ws_url}/{room}")
-        )
-        self._socket.send(
-            json.dumps({"type": "join", "name": None, "role": "spectator"})
-        )
+        self._socket: ClientConnection = self._stack.enter_context(ws_connect(f"{relay.ws_url}/{room}"))
+        self._socket.send(json.dumps({"type": "join", "name": None, "role": "spectator"}))
 
-    def wait_for(
-        self, predicate: Callable[[dict[str, Any]], bool], *, what: str
-    ) -> dict[str, Any]:
+    def wait_for(self, predicate: Callable[[dict[str, Any]], bool], *, what: str) -> dict[str, Any]:
         deadline = time.monotonic() + STARTUP_TIMEOUT
         while True:
             remaining = deadline - time.monotonic()
@@ -255,9 +242,7 @@ class Cluster:
         self._spectators.append(spectator)
         return spectator
 
-    def start_daemons(
-        self, room: str, specs: list[dict[str, Any]]
-    ) -> list[DaemonClient]:
+    def start_daemons(self, room: str, specs: list[dict[str, Any]]) -> list[DaemonClient]:
         """Start one daemon per spec (Daemon keyword arguments plus `name`) and
         wait until every one is connected and sees all the others."""
         assert self._pool is None, "start all daemons in one call"
@@ -265,9 +250,7 @@ class Cluster:
         for spec in specs:
             kwargs = dict(spec)
             name = kwargs.pop("name")
-            daemons.append(
-                Daemon(room, name, server=self.relay.ws_url, port=free_port(), **kwargs)
-            )
+            daemons.append(Daemon(room, name, server=self.relay.ws_url, port=free_port(), **kwargs))
         clients = self.run_daemons(daemons)
         names = {client.name for client in clients}
 
@@ -295,6 +278,15 @@ class Cluster:
             what="every daemon's HTTP endpoint",
         )
         return clients
+
+    def stop_daemons(self) -> None:
+        """Shut every daemon down as `hivelane down` does, so that a test can
+        start new ones against the same relay."""
+        assert self._pool is not None, "no daemons to stop"
+        pool, self._pool = self._pool, None
+        pool.request_stop()
+        pool.join()
+        assert pool.results == [0] * len(pool.daemons), f"daemons exited uncleanly: {pool.results!r}"
 
     def close(self) -> None:
         for spectator in self._spectators:

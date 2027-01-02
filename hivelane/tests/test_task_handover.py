@@ -14,15 +14,29 @@ from hivelane.tests.test_task_text import task
 
 
 SCAFFOLD = task(
-    task_id="T1", title="Scaffold", status="done", claimer="bob", landing="pr", landed=True, branch="scaffold", pr=12,
+    task_id="T1",
+    title="Scaffold",
+    status="done",
+    claimer="bob",
+    landing="pr",
+    landed=True,
+    branch="scaffold",
+    pr=12,
     notes=[
         {"user_id": "bob", "kind": "note", "text": "halfway"},
         {"user_id": "bob", "kind": "done", "text": "limits.py has the token bucket"},
     ],
 )
 FULL = task(
-    status="claimed", claimer="ada", lease_until=9e9, depends_on=["T1"], areas=["api"], check="pytest -q \"api\"",
-    landing="pr", issue=7, notes=[{"user_id": "sam", "kind": "note", "text": "keep it per user"}],
+    status="claimed",
+    claimer="ada",
+    lease_until=9e9,
+    depends_on=["T1"],
+    areas=["api"],
+    check='pytest -q "api"',
+    landing="pr",
+    issue=7,
+    notes=[{"user_id": "sam", "kind": "note", "text": "keep it per user"}],
 )
 
 
@@ -64,7 +78,10 @@ def _assert_whole(text: str) -> None:
     assert "Areas (everything under them): api/" in text
     assert '  | pytest -q "api"' in text  # a command keeps its quotes
     assert "through a pull request" in text and "GitHub issue: #7" in text
-    assert 'T1 (done by bob, landed, branch scaffold, PR #12): "Scaffold". bob\'s result: "limits.py has the token bucket"' in text
+    assert (
+        'T1 (done by bob, landed, branch scaffold, PR #12): "Scaffold". bob\'s result: "limits.py has the token bucket"'
+        in text
+    )
     assert "halfway" not in text  # a dependency's progress notes are history
     assert 'sam: "keep it per user"' in text
 
@@ -147,13 +164,16 @@ def test_an_area_is_a_plain_directory(bad: str) -> None:
 # --- one line per task ---------------------------------------------------------------
 
 
-@pytest.mark.parametrize("fields,shown", [
-    ({"areas": ["api"], "files": []}, "(api/)"),
-    ({"draft": True}, "[draft]"),
-    ({"landing": "pr", "issue": 7}, "[lands by pr, issue #7]"),
-    ({"status": "done", "landing": "pr", "pr": 12}, "[not landed yet, PR #12]"),
-    ({"status": "done", "landing": "pr", "landed": True, "pr": 12}, "[landed, PR #12]"),
-])
+@pytest.mark.parametrize(
+    "fields,shown",
+    [
+        ({"areas": ["api"], "files": []}, "(api/)"),
+        ({"draft": True}, "[draft]"),
+        ({"landing": "pr", "issue": 7}, "[lands by pr, issue #7]"),
+        ({"status": "done", "landing": "pr", "pr": 12}, "[not landed yet, PR #12]"),
+        ({"status": "done", "landing": "pr", "landed": True, "pr": 12}, "[landed, PR #12]"),
+    ],
+)
 def test_task_line_shows_the_plan_fields(fields: dict[str, Any], shown: str) -> None:
     assert shown in tasks_cli.task_line(task(**fields))
 
@@ -178,22 +198,37 @@ def test_cli_show_has_the_check_and_where_the_work_is(machine: Machine, capsys: 
 NOT_LANDED = {**SCAFFOLD, "landed": False}
 
 
-@pytest.mark.parametrize("tasks,reason,expected", [
-    ([task(draft=True)], "not_ready", "T2 is part of a draft plan; it can be claimed once someone starts the plan."),
-    ([NOT_LANDED, task(depends_on=["T1"])], "not_ready",
-     "T2 is waiting for T1 (done by bob, not landed yet, branch scaffold, PR #12)."),
-    ([task(task_id="T1"), task(depends_on=["T1", "T0"])], "not_ready", "T2 is waiting for T1 (open)."),
-    # Nothing in the list explains it, or no list: the reason alone.
-    ([task()], "not_ready", "T2 is waiting on tasks it depends on."),
-    ([], "draft", "T2 is part of a draft plan; it can be claimed once someone starts the plan."),
-    ([], "not_landed", "T2 is waiting for finished work it depends on to land on the shared branch."),
-])
+@pytest.mark.parametrize(
+    "tasks,reason,expected",
+    [
+        (
+            [task(draft=True)],
+            "not_ready",
+            "T2 is part of a draft plan; it can be claimed once someone starts the plan.",
+        ),
+        (
+            [NOT_LANDED, task(depends_on=["T1"])],
+            "not_ready",
+            "T2 is waiting for T1 (done by bob, not landed yet, branch scaffold, PR #12).",
+        ),
+        ([task(task_id="T1"), task(depends_on=["T1", "T0"])], "not_ready", "T2 is waiting for T1 (open)."),
+        # Nothing in the list explains it, or no list: the reason alone.
+        ([task()], "not_ready", "T2 is waiting on tasks it depends on."),
+        ([], "draft", "T2 is part of a draft plan; it can be claimed once someone starts the plan."),
+        ([], "not_landed", "T2 is waiting for finished work it depends on to land on the shared branch."),
+    ],
+)
 def test_a_refused_claim_names_what_holds_the_task_up(tasks: list[dict[str, Any]], reason: str, expected: str) -> None:
     assert mcp(FakeRoom(tasks, claim={"ok": False, "reason": reason})).task_claim({"task_id": "t2"}) == expected
 
 
 def test_nothing_ready_says_what_everyone_is_waiting_for(machine: Machine, capsys: pytest.CaptureFixture[str]) -> None:  # noqa: F811
-    tasks = [NOT_LANDED, task(depends_on=["T1"]), task(task_id="T3", draft=True), task(task_id="T4", source="agent_plan", draft=True)]
+    tasks = [
+        NOT_LANDED,
+        task(depends_on=["T1"]),
+        task(task_id="T3", draft=True),
+        task(task_id="T4", source="agent_plan", draft=True),
+    ]
     room = FakeRoom(tasks, claim={"ok": False, "reason": "none_ready"})
     shell(machine, room)
     assert cli.main(["task", "claim", "--next"]) == 1
@@ -205,11 +240,14 @@ def test_nothing_ready_says_what_everyone_is_waiting_for(machine: Machine, capsy
 
 
 def test_claim_wait_also_waits_for_a_draft_to_start(
-    machine: Machine, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+    machine: Machine,
+    monkeypatch: pytest.MonkeyPatch,  # noqa: F811
 ) -> None:
     monkeypatch.setattr(tasks_cli, "CLAIM_RETRY_SECONDS", 0.0)
     room = FakeRoom([])
-    replies = iter([{"ok": False, "reason": "draft"}, {"ok": False, "reason": "not_landed"}, {"ok": True, "task": task()}])
+    replies = iter(
+        [{"ok": False, "reason": "draft"}, {"ok": False, "reason": "not_landed"}, {"ok": True, "task": task()}]
+    )
     monkeypatch.setattr(room, "tasks", lambda body: next(replies))
     shell(machine, room)
     assert cli.main(["task", "claim", "T2", "--wait", "1m"]) == 0

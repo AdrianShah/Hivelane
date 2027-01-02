@@ -228,10 +228,10 @@ def _client() -> Any:
 
 def _no_task_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     try:
-        from server import main
+        from server import task_relay
     except ImportError:  # Render rootDir=server
-        import main  # type: ignore[no-redef]
-    monkeypatch.setattr(main, "TASK_MIN_INTERVAL_SECONDS", 0.0)
+        import task_relay  # type: ignore[no-redef]
+    monkeypatch.setattr(task_relay, "TASK_MIN_INTERVAL_SECONDS", 0.0)
 
 
 def test_task_requests_are_rate_limited_per_member() -> None:
@@ -361,11 +361,21 @@ def test_a_plan_step_is_created_claimed_and_reserves_only_while_active() -> None
     room = _room("ada", "ben")
     board = room.tasks
     step = board.create(
-        "ada", T0, title="Wire the API", repo_id="r", claim=True, source="agent_plan",
-        lane="ada-claude", lease_seconds=3600,
+        "ada",
+        T0,
+        title="Wire the API",
+        repo_id="r",
+        claim=True,
+        source="agent_plan",
+        lane="ada-claude",
+        lease_seconds=3600,
     )
     assert (step.status, step.claimer, step.source, step.lane, step.active) == (
-        "claimed", "ada", "agent_plan", "ada-claude", False,
+        "claimed",
+        "ada",
+        "agent_plan",
+        "ada-claude",
+        False,
     )
     assert step.lease_until == T0 + 3600
 
@@ -464,26 +474,34 @@ def test_dashboards_may_fill_only_part_of_the_list() -> None:
     assert board.create("sam", T0, title="d").task_id == "T3"
 
 
-def _main_module() -> Any:
+def _task_relay() -> Any:
     try:
-        from server import main
+        from server import task_relay
     except ImportError:  # Render rootDir=server
-        import main  # type: ignore[no-redef]
-    return main
+        import task_relay  # type: ignore[no-redef]
+    return task_relay
 
 
 def test_a_dashboard_creates_and_cancels_its_tasks_over_the_wire(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(_main_module(), "DASHBOARD_TASK_MIN_INTERVAL_SECONDS", 0.0)
+    monkeypatch.setattr(_task_relay(), "DASHBOARD_TASK_MIN_INTERVAL_SECONDS", 0.0)
     _no_task_rate_limit(monkeypatch)
     client = _client()
     room_id = client.post("/rooms").json()["room_id"]
     with client.websocket_connect(f"/ws/{room_id}") as ben, client.websocket_connect(f"/ws/{room_id}") as dash:
         _join(ben, "ben")
         dash.send_json({"type": "join", "name": None, "role": "spectator"})
-        dash.send_json({
-            "type": "task", "request_id": "d1", "op": "create", "title": "Fix login",
-            "files": [API], "as_name": "Adrian!", "suggested_for": "ben", "dashboard_key": KEY,
-        })
+        dash.send_json(
+            {
+                "type": "task",
+                "request_id": "d1",
+                "op": "create",
+                "title": "Fix login",
+                "files": [API],
+                "as_name": "Adrian!",
+                "suggested_for": "ben",
+                "dashboard_key": KEY,
+            }
+        )
         created = _next(dash, "task_reply")
         assert created["ok"], created
         task = created["task"]
@@ -526,7 +544,7 @@ def test_dashboard_task_changes_are_rate_limited() -> None:
 
 
 def test_a_dashboard_cannot_add_clear_text_tasks_to_an_e2e_room(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(_main_module(), "DASHBOARD_TASK_MIN_INTERVAL_SECONDS", 0.0)
+    monkeypatch.setattr(_task_relay(), "DASHBOARD_TASK_MIN_INTERVAL_SECONDS", 0.0)
     client = _client()
     room_id = client.post("/rooms", json={"settings": {"e2e": True}}).json()["room_id"]
     with client.websocket_connect(f"/ws/{room_id}") as dash:

@@ -16,19 +16,34 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from server import file_queue, main, metrics, room as room_module, room_manager as rm_module
+from server import (
+    activity,
+    activity_relay,
+    delivery,
+    file_queue,
+    join_handshake,
+    main,
+    metrics,
+    room_manager as rm_module,
+    status_routes,
+    ws_frames,
+)
+from server.decision import ranges_near
+from server.delivery import feed_frames
 from server.file_queue import FileQueues
 from server.limits import TokenBucket
-from server.main import _edit_check_reason, app
+from server.edit_check_relay import _edit_check_reason
+from server.main import app
 from server.models import (
     PROTOCOL_VERSION,
     ActivityMessage,
     FileChange,
     PlanConflict,
+    PlanConflicts,
     PlanMessage,
     RoomSettings,
 )
-from server.room import FileTouch, Room, feed_frames, fit_e2e, ranges_near
+from server.room import FileTouch, Room, fit_e2e
 from server.room_manager import RoomManager
 from server.store import MemoryRoomStore
 
@@ -84,9 +99,7 @@ def _fresh_counters() -> Iterator[None]:
 
 
 def _join(socket: Any, name: Optional[str]) -> None:
-    socket.send_json(
-        {"type": "join", "name": name, "agent": "cursor", "protocol_version": PROTOCOL_VERSION}
-    )
+    socket.send_json({"type": "join", "name": name, "agent": "cursor", "protocol_version": PROTOCOL_VERSION})
 
 
 def _next_event(socket: Any, type_name: str, frames: int = 30) -> dict:
@@ -103,8 +116,8 @@ def _next_event(socket: Any, type_name: str, frames: int = 30) -> dict:
 
 
 def test_a_slow_socket_does_not_stall_broadcast_or_the_room(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(room_module, "SEND_TIMEOUT_SECONDS", 0.2)
-    monkeypatch.setattr(room_module, "BROADCAST_FLUSH_SECONDS", 0.01)
+    monkeypatch.setattr(delivery, "SEND_TIMEOUT_SECONDS", 0.2)
+    monkeypatch.setattr(delivery, "BROADCAST_FLUSH_SECONDS", 0.01)
 
     async def scenario() -> None:
         room = Room()
@@ -121,7 +134,7 @@ def test_a_slow_socket_does_not_stall_broadcast_or_the_room(monkeypatch: pytest.
         # Both feeds reached the fast socket; the slow ones were dropped once
         # (bounded by the send timeout), not waited on per frame.
         assert len(fast.sent) == 2
-        assert slow.closed == room_module.WS_CLOSE_TOO_SLOW
+        assert slow.closed == delivery.WS_CLOSE_TOO_SLOW
         # 03-9: membership is left to bob's own handler, never popped by name.
         assert room.is_taken("bob")
         assert room.spectator_count == 0
@@ -145,12 +158,12 @@ def test_catch_up_holds_feeds_until_the_snapshot_is_out() -> None:
         dash = FakeSocket()
         room.add_spectator(dash)
         room.begin_catch_up(dash)
-        await room._deliver({"type": "newer"})
+        await room.delivery.deliver({"type": "newer"})
         assert dash.sent == []
         await room.send(dash, room.policy_update())  # the snapshot
         await room.finish_catch_up(dash)
         assert [frame["type"] for frame in dash.sent] == ["room_policy_update", "newer"]
-        await room._deliver({"type": "live"})
+        await room.delivery.deliver({"type": "live"})
         assert dash.sent[-1] == {"type": "live"}
 
     asyncio.run(scenario())
@@ -200,21 +213,19 @@ def test_back_to_back_activity_for_two_repos_is_recorded(monkeypatch: pytest.Mon
         room.add_member("alice", FakeSocket())
         room.add_member("bob", FakeSocket())
         for repo, path in (("repoA", "a.py"), ("repoB", "b.py"), ("repoB", "c.py")):
-            await main.handle_activity(
+            await activity_relay.handle_activity(
                 room,
                 "alice",
-                {"type": "activity", "user_id": "x", "repo_id": repo,
-                 "changes": [{"file_path": path, "diff": "@@"}]},
+                {"type": "activity", "user_id": "x", "repo_id": repo, "changes": [{"file_path": path, "diff": "@@"}]},
             )
         for repo, path in (("repoA", "a.py"), ("repoB", "b.py"), ("repoB", "c.py")):
             verdict = room.evaluate_edit("bob", path, time.time(), repo_id=repo)
             assert verdict.decision == "block", (repo, path)
         # The throttled third one is coalesced and still broadcast.
         assert ("alice", "repoB") in room.deferred_activity
-        await asyncio.sleep(main.ACTIVITY_MIN_INTERVAL_SECONDS + 0.2)
+        await asyncio.sleep(activity_relay.ACTIVITY_MIN_INTERVAL_SECONDS + 0.2)
         assert ("alice", "repoB") not in room.deferred_activity
-        assert any(u.repo_id == "repoB" and u.changes[0].file_path == "c.py"
-                   for u in room.latest_updates())
+        assert any(u.repo_id == "repoB" and u.changes[0].file_path == "c.py" for u in room.latest_updates())
 
     asyncio.run(scenario())
 
@@ -237,9 +248,9 @@ def test_derived_e2e_copies_are_trimmed_to_the_frame_budget() -> None:
         PlanConflict(file_path=f"h:{i}", user_id="alice", kind="edited", seconds_ago=1, e2e="b" * 200_000)
         for i in range(50)
     ]
-    main._fit_plan_conflicts(conflicts, "p1")
-    frame = main.PlanConflicts(conflicts=conflicts, request_id="p1").model_dump_json()
-    assert len(frame) <= room_module.OUTBOUND_FRAME_BUDGET
+    activity_relay._fit_plan_conflicts(conflicts, "p1")
+    frame = PlanConflicts(conflicts=conflicts, request_id="p1").model_dump_json()
+    assert len(frame) <= delivery.OUTBOUND_FRAME_BUDGET
     assert conflicts[0].e2e  # the most relevant keep theirs
     assert len(conflicts) == 50
     assert fit_e2e([], 10) == 0
@@ -249,7 +260,7 @@ def test_derived_e2e_copies_are_trimmed_to_the_frame_budget() -> None:
 
 
 def test_touch_table_is_bounded_per_room(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(room_module, "MAX_TOUCHES_PER_ROOM", 10)
+    monkeypatch.setattr(activity, "MAX_TOUCHES_PER_ROOM", 10)
     room = Room()
     room.add_member("alice", FakeSocket())
     for i in range(50):
@@ -260,13 +271,14 @@ def test_touch_table_is_bounded_per_room(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 def test_touch_bytes_are_bounded_and_long_paths_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(room_module, "MAX_TOUCH_BYTES_PER_ROOM", 50_000)
-    monkeypatch.setattr(room_module, "MAX_TRACKED_PATH_CHARS", 100)
+    monkeypatch.setattr(activity, "MAX_TOUCH_BYTES_PER_ROOM", 50_000)
+    monkeypatch.setattr(activity, "MAX_TRACKED_PATH_CHARS", 100)
     room = Room()
     for i in range(100):
         room.record_activity(
             ActivityMessage(
-                user_id="alice", timestamp=1000.0,
+                user_id="alice",
+                timestamp=1000.0,
                 changes=[FileChange(file_path=f"f{i}.py", diff="x" * 9000)],
             )
         )
@@ -376,13 +388,13 @@ def test_the_name_is_taken_as_soon_as_the_handshake_passes(relay: RoomManager) -
 
 
 def test_a_socket_that_never_joins_is_closed(relay: RoomManager, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(main, "HANDSHAKE_TIMEOUT_SECONDS", 0.3)
+    monkeypatch.setattr(join_handshake, "HANDSHAKE_TIMEOUT_SECONDS", 0.3)
     client = TestClient(app)
     room_id = client.post("/rooms").json()["room_id"]
     with client.websocket_connect(f"/ws/{room_id}") as idle:
         with pytest.raises(WebSocketDisconnect) as closed:
             idle.receive_json()
-    assert closed.value.code == main.WS_CLOSE_HANDSHAKE_TIMEOUT
+    assert closed.value.code == ws_frames.WS_CLOSE_HANDSHAKE_TIMEOUT
     room = relay.live(room_id)
     assert room is not None and room.connecting == 0
 
@@ -391,13 +403,13 @@ def test_too_many_invalid_joins_close_the_socket(relay: RoomManager) -> None:
     client = TestClient(app)
     room_id = client.post("/rooms").json()["room_id"]
     with client.websocket_connect(f"/ws/{room_id}") as noisy:
-        for _ in range(main.MAX_HANDSHAKE_ATTEMPTS):
+        for _ in range(join_handshake.MAX_HANDSHAKE_ATTEMPTS):
             _join(noisy, "!!!")
             assert _next_event(noisy, "name_rejected")
         _join(noisy, "!!!")
         with pytest.raises(WebSocketDisconnect) as closed:
             noisy.receive_json()
-    assert closed.value.code == main.WS_CLOSE_HANDSHAKE_TIMEOUT
+    assert closed.value.code == ws_frames.WS_CLOSE_HANDSHAKE_TIMEOUT
 
 
 # --- 03-10: plan correlation -------------------------------------------------------------------
@@ -442,8 +454,9 @@ def test_a_throttled_edit_check_is_answered_with_warn(relay: RoomManager) -> Non
 
 
 def test_edit_reasons_describe_real_edits_without_a_diff() -> None:
-    peer = FileTouch(user_id="alice", file_path=FILE, diff="", prompt=None, timestamp=997.0,
-                     agent="cursor", symbols=["foo"])
+    peer = FileTouch(
+        user_id="alice", file_path=FILE, diff="", prompt=None, timestamp=997.0, agent="cursor", symbols=["foo"]
+    )
     reason = _edit_check_reason("block", FILE, [peer], 1000.0, "symbol")
     assert reason == f"alice's cursor is editing foo in {FILE} (3s ago)"
 
@@ -490,7 +503,7 @@ def test_ranges_near_matches_the_brute_force_answer() -> None:
 
 
 def test_readyz_reports_version_and_commit(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(main, "RELAY_COMMIT", "abc123")
+    monkeypatch.setattr(status_routes, "RELAY_COMMIT", "abc123")
     body = TestClient(app).get("/readyz").json()
     assert body["commit"] == "abc123"
     assert isinstance(body["version"], str) and body["version"]
@@ -529,3 +542,16 @@ def test_eviction_notifies_listeners() -> None:
     manager.evict_listeners.append(seen.append)
     manager.cleanup_if_empty(code)
     assert seen == [code]
+
+
+# --- conflict alerts ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("window", "words"),
+    [(60.0, "last minute."), (300.0, "last 5 minutes."), (90.0, "last 90 seconds."), (1.0, "last second.")],
+)
+def test_a_conflict_alert_names_the_rooms_own_window(window: float, words: str) -> None:
+    other = FileTouch(user_id="ben", file_path=FILE, diff="", prompt=None, timestamp=1.0, agent="codex")
+    alert = activity_relay.heuristic_conflict_alert(FILE, "ana", other, window)
+    assert alert.explanation == f"ana and ben both edited {FILE} within the {words}"

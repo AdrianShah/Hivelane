@@ -61,9 +61,11 @@ def render_ledger(repo: outcomes.RepoOutcomes, mode: str, say: Say, now: Optiona
 
 def render_calibration(repo: outcomes.RepoOutcomes, min_samples: float, say: Say) -> list[dict[str, Any]]:
     table = outcomes.Calibrator(repo.records, min_samples=min_samples).table()
-    say(f"  calibration classes (quiet needs >= {max(outcomes.MIN_SAMPLES_FLOOR, min_samples):g} labelled, "
+    say(
+        f"  calibration classes (quiet needs >= {max(outcomes.MIN_SAMPLES_FLOOR, min_samples):g} labelled, "
         f"conflict rate <= {outcomes.HARM_CEILING:.0%} at 95%, no conflict in "
-        f"{outcomes.REARM_SECONDS // 86400} days; blocks never):")
+        f"{outcomes.REARM_SECONDS // 86400} days; blocks never):"
+    )
     if not table:
         say("    none yet (only warnings without a shared definition count)")
     for row in table:
@@ -127,8 +129,9 @@ def stats(
     return 0
 
 
-def feedback(ref: str, useful: bool, root: Optional[Path], port: int, say: Say = print,
-             directory: Optional[Path] = None) -> int:
+def feedback(
+    ref: str, useful: bool, root: Optional[Path], port: int, say: Say = print, directory: Optional[Path] = None
+) -> int:
     """Vote through the daemon, or straight into the store when it is down."""
     from hivelane.mcp_server import DaemonClient, DaemonDown
 

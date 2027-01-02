@@ -1,0 +1,38 @@
+/* The board of lanes, and what draws the eye to one: the live dot, the ring. */
+
+@layer components {
+
+.lane-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 1.25rem;
+  width: 100%;
+}
+
+.lane-grid > * {
+  min-width: 0;
+}
+
+@keyframes status-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.92);
+  }
+}
+
+.status-dot-live {
+  animation: status-pulse 2s ease-in-out infinite;
+}
+
+.highlight-ring {
+  box-shadow:
+    0 0 0 1px rgb(var(--c-amber) / 0.5),
+    var(--elev-highlight);
+}
+
+} /* @layer components */

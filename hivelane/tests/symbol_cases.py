@@ -55,8 +55,15 @@ CONFORMANCE: dict[str, tuple[str, list[tuple[str, int, int]]]] = {
     ),
 }
 
-LANGS = {".rs": "rust", ".js": "javascript", ".rb": "ruby", ".go": "go", ".ts": "typescript",
-         ".java": "java", ".cs": "csharp"}
+LANGS = {
+    ".rs": "rust",
+    ".js": "javascript",
+    ".rb": "ruby",
+    ".go": "go",
+    ".ts": "typescript",
+    ".java": "java",
+    ".cs": "csharp",
+}
 
 
 def defs_of(outline) -> list[tuple[str, int, int]]:  # type: ignore[no-untyped-def]
@@ -71,7 +78,7 @@ def check_tree_sitter() -> None:
 
     failures = []
     for path, (source, expected) in CONFORMANCE.items():
-        lang = LANGS[path[path.rfind("."):]]
+        lang = LANGS[path[path.rfind(".") :]]
         got = defs_of(symbols._ts_outline(get_parser(lang), source))
         if got != expected:
             failures.append((path, got, expected))

@@ -2,7 +2,8 @@ import { useId, useState } from 'react';
 import DiffLines from '../components/DiffLines';
 import Icon from '../components/Icon';
 import { clockTime, diffStat, relativeTime } from '../dashboard/people';
-import { editsBehind, type RecapDetail } from '../dashboard/recap';
+import { editsBehind } from '../dashboard/recap';
+import type { RecapDetail } from '../dashboard/recapTypes';
 import type { SessionLog } from '../dashboard/sessionLog';
 
 export type RecapDot = 'is-block' | 'is-warn' | 'is-wait' | 'is-live' | 'is-idle';

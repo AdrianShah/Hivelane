@@ -1,8 +1,20 @@
 import WebSocket from "ws";
 
+/**
+ * What this client says it speaks when it joins: 1 on purpose, although the
+ * relay is at 3 (server/models.py). The number promises duties. 2 stands for
+ * the owner's resolve actions, 3 for v3 end-to-end room keys, and the relay
+ * lets a member into an encrypted room on the strength of a 3. This feed only
+ * reads broadcasts and holds no room key, so it claims neither.
+ *
+ * Nothing is lost by it: the relay does not check a spectator's version (the
+ * dashboard, a spectator too, sends none), and feedPlan opens no feed in an
+ * encrypted room. Raise it together with the code that meets the new duty.
+ * test/feed.test.ts and server/tests/test_protocol_version.py hold it here.
+ */
 export const PROTOCOL_VERSION = 1;
 
-/** Close codes the relay uses (server/main.py). */
+/** Close codes the relay uses (server/ws_frames.py). */
 export const WS_CLOSE_JOIN_REFUSED = 4403;
 export const WS_CLOSE_ROOM_NOT_FOUND = 4404;
 export const WS_CLOSE_VERSION_TOO_OLD = 4426;

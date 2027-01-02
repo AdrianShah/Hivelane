@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from hivelane import daemon as daemon_module
+from hivelane import repos
 from hivelane.daemon import Daemon
 
 
@@ -53,8 +54,7 @@ def test_a_successful_send_counts_as_contact() -> None:
     async def scenario() -> tuple[list[str], float | None]:
         daemon = _daemon()
         socket = Socket()
-        daemon._outbox.put_nowait('{"type":"intent"}')
-        daemon._outbox_ready.set()
+        daemon.outbox.put('{"type":"intent"}')
         drain = asyncio.create_task(daemon._drain(socket))
         # Wait for the send itself (and the contact it records), not a delay.
         deadline = asyncio.get_running_loop().time() + 5.0
@@ -81,8 +81,8 @@ def test_status_reports_the_root_override(tmp_path: Path) -> None:
 def test_warns_outside_git_without_root(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(daemon_module, "_repo_roots", {})
-    if daemon_module.repo_root(str(tmp_path)) is not None:
+    monkeypatch.setattr(repos, "_repo_roots", {})
+    if repos.repo_root(str(tmp_path)) is not None:
         pytest.skip("the temp directory is itself inside a git repo")
     monkeypatch.chdir(tmp_path)
 
@@ -105,7 +105,7 @@ def test_no_warning_with_an_explicit_root(
 def test_no_warning_inside_a_repo(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(daemon_module, "_repo_roots", {})
+    monkeypatch.setattr(repos, "_repo_roots", {})
     (tmp_path / ".git").mkdir()
     (tmp_path / "sub").mkdir()
     monkeypatch.chdir(tmp_path / "sub")

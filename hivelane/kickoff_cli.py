@@ -63,23 +63,36 @@ def register(sub: Any, port_help: str, run: Callable[[argparse.Namespace], int])
         "tasks, as JSON); --from adds notes or a transcript to work from. The subcommands share the plan "
         "with the room as a draft, show it, and start it.",
     )
-    kick.add_argument("--from", dest="notes", default="", metavar="NOTES", help="a text file with notes or a transcript (- for stdin)")
+    kick.add_argument(
+        "--from", dest="notes", default="", metavar="NOTES", help="a text file with notes or a transcript (- for stdin)"
+    )
     kick.add_argument("--port", type=int, default=None, help=port_help)
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--port", type=int, default=argparse.SUPPRESS, help=port_help)
     actions = kick.add_subparsers(dest="kickoff_command", metavar="COMMAND")
 
-    publish = actions.add_parser("publish", parents=[common], help="check a plan and share it as a draft nobody can claim from yet")
+    publish = actions.add_parser(
+        "publish", parents=[common], help="check a plan and share it as a draft nobody can claim from yet"
+    )
     publish.add_argument("file", metavar="FILE", help="the plan as JSON (- for stdin)")
     publish.add_argument("--dry-run", action="store_true", help="only check the file; share nothing")
-    publish.add_argument("--replace", type=int, default=None, metavar="REV", help="replace the room's plan, which is at this revision")
+    publish.add_argument(
+        "--replace", type=int, default=None, metavar="REV", help="replace the room's plan, which is at this revision"
+    )
 
     show = actions.add_parser("show", parents=[common], help="show the room's plan and its tasks")
     show.add_argument("--full", action="store_true", help="with each task's full text")
     show.add_argument("--json", action="store_true", help="print JSON")
 
     start = actions.add_parser("start", parents=[common], help="start the draft: its tasks can be claimed")
-    start.add_argument("rev", nargs="?", type=int, default=None, metavar="REV", help="the revision you looked at (asked for when not at a terminal)")
+    start.add_argument(
+        "rev",
+        nargs="?",
+        type=int,
+        default=None,
+        metavar="REV",
+        help="the revision you looked at (asked for when not at a terminal)",
+    )
     actions.add_parser("pause", parents=[common], help="stop agents that work on their own from claiming more tasks")
     actions.add_parser("resume", parents=[common], help="let them claim again")
     clear = actions.add_parser("clear", parents=[common], help="remove the plan from the room")
@@ -109,7 +122,9 @@ def current(post: Post, cwd: str) -> dict[str, Any]:
 
 def _headline(brief: dict[str, Any]) -> str:
     title = brief.get("title") or "(no title)"
-    return _printable(f'"{title}" (revision {brief.get("rev", 0)}, {brief.get("state") or "draft"}, by {brief.get("author") or "?"})')
+    return _printable(
+        f'"{title}" (revision {brief.get("rev", 0)}, {brief.get("state") or "draft"}, by {brief.get("author") or "?"})'
+    )
 
 
 def check_plan(plan: Any, cwd: str) -> kickoff.Checked:
@@ -142,11 +157,11 @@ def _landing(wanted: str, post: Post, cwd: str, warnings: list[str]) -> str:
     reply = post("/landing", {"cwd": cwd, "op": "policy"})
     rule = reply.get("landing") if reply.get("ok") else None
     if wanted == "pr" and rule == "push" and reply.get("mode") == "push":
-        warnings.append("this repo has nowhere to open a pull request, so the plan's \"landing\": \"pr\" was not used")
+        warnings.append('this repo has nowhere to open a pull request, so the plan\'s "landing": "pr" was not used')
         return "push"
     if wanted == "pr" or rule == "pr":
         if wanted == "push":
-            warnings.append("the repo lands work through pull requests, so the plan's \"landing\": \"push\" was not used")
+            warnings.append('the repo lands work through pull requests, so the plan\'s "landing": "push" was not used')
         return "pr"
     if rule == "push":
         return "push"
@@ -170,12 +185,17 @@ def publish(post: Post, cwd: str, checked: kickoff.Checked, replace: Optional[in
                 f"replace: {base}). Tasks somebody claimed or finished are kept"
             )
     brief = {**checked.brief, "landing": _landing(checked.brief["landing"], post, cwd, checked.warnings)}
-    reply = post("/brief", {"cwd": cwd, "op": "publish", "base_rev": base, "brief": brief, "tasks": checked.tasks, "start": False})
+    reply = post(
+        "/brief",
+        {"cwd": cwd, "op": "publish", "base_rev": base, "brief": brief, "tasks": checked.tasks, "start": False},
+    )
     if not reply.get("ok"):
         raise Refused(refusal(reply))
     left_out = [*(reply.get("ignored_areas") or []), *(reply.get("ignored_files") or [])]
     if left_out:
-        checked.warnings.append(f"not reserved, because this repo keeps them out of Hivelane: {', '.join(map(str, left_out))}")
+        checked.warnings.append(
+            f"not reserved, because this repo keeps them out of Hivelane: {', '.join(map(str, left_out))}"
+        )
     return reply
 
 
@@ -234,14 +254,19 @@ def plan_text(brief: dict[str, Any], tasks: list[dict[str, Any]], full: bool = F
             "(`hivelane trust`). They can read it on the dashboard."
         )
     for name, label in (
-        ("goal", "Goal"), ("stack", "Stack"), ("constraints", "Constraints"),
-        ("out_of_scope", "Out of scope"), ("contracts", "Contracts"),
+        ("goal", "Goal"),
+        ("stack", "Stack"),
+        ("constraints", "Constraints"),
+        ("out_of_scope", "Out of scope"),
+        ("contracts", "Contracts"),
     ):
         text = str(brief.get(name) or "")
         if text:
             lines.append(f"{label}:")
             lines += [f"  {_printable(line)}" for line in text.splitlines()]
-    landing = {"pr": "through pull requests", "push": "by pushing to the shared branch"}.get(str(brief.get("landing") or ""))
+    landing = {"pr": "through pull requests", "push": "by pushing to the shared branch"}.get(
+        str(brief.get("landing") or "")
+    )
     if landing:
         lines.append(f"Work lands {landing}.")
     lines.append(f"Tasks ({len(planned)}):")
@@ -262,7 +287,11 @@ def findings(checked: kickoff.Checked) -> list[str]:
 def _read(name: str) -> str:
     try:
         if name == "-":
-            raw = sys.stdin.buffer.read(MAX_INPUT_BYTES + 1) if hasattr(sys.stdin, "buffer") else sys.stdin.read().encode()
+            raw = (
+                sys.stdin.buffer.read(MAX_INPUT_BYTES + 1)
+                if hasattr(sys.stdin, "buffer")
+                else sys.stdin.read().encode()
+            )
         else:
             with open(name, "rb") as handle:
                 raw = handle.read(MAX_INPUT_BYTES + 1)
@@ -334,7 +363,11 @@ def _run(args: argparse.Namespace, post: Post, say: Callable[..., None], confirm
         if args.json:
             print(json.dumps({"brief": brief, "tasks": reply.get("tasks") or []}, indent=2))
             return 0
-        say(plan_text(brief, reply.get("tasks") or [], args.full, bool(reply.get("held"))) if brief else f"hivelane: {_REASONS['none']}")
+        say(
+            plan_text(brief, reply.get("tasks") or [], args.full, bool(reply.get("held")))
+            if brief
+            else f"hivelane: {_REASONS['none']}"
+        )
         return 0
     if action == "start":
         rev = args.rev
@@ -354,11 +387,13 @@ def _run(args: argparse.Namespace, post: Post, say: Callable[..., None], confirm
     reply = post("/brief", {"cwd": cwd, "op": action})
     if not reply.get("ok"):
         raise Refused(refusal(reply))
-    say({
-        "pause": "hivelane: paused; agents working on their own claim nothing new, people still can",
-        "resume": "hivelane: the plan is live again",
-        "clear": "hivelane: removed the plan from the room",
-    }[action])
+    say(
+        {
+            "pause": "hivelane: paused; agents working on their own claim nothing new, people still can",
+            "resume": "hivelane: the plan is live again",
+            "clear": "hivelane: removed the plan from the room",
+        }[action]
+    )
     return 0
 
 

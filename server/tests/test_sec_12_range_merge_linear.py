@@ -6,8 +6,9 @@ from __future__ import annotations
 
 import time
 
+from server.activity import MAX_RANGES_PER_TOUCH
 from server.models import ActivityMessage, FileChange, RoomSettings
-from server.room import MAX_RANGES_PER_TOUCH, Room
+from server.room import Room
 
 FILES = 50
 
@@ -66,6 +67,6 @@ def test_merge_keeps_disjoint_ranges_and_collapses_duplicates() -> None:
             changes=[FileChange(file_path="a.py", diff="", line_ranges=[(5, 6), (9, 9), (9, 9)])],
         )
     )
-    touch = room._file_activity["a.py"][("", "alice")]
+    touch = room.touches._file_activity["a.py"][("", "alice")]
     assert touch.line_ranges == [(1, 2), (5, 6), (9, 9)]
     assert [seen for _, _, seen in touch.range_seen] == [1000.0, 1001.0, 1001.0]

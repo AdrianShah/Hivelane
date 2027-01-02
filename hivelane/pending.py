@@ -88,10 +88,7 @@ class PendingSnapshot:
             self.base,
             self.base_rev,
             self.truncated,
-            tuple(
-                (path, tuple(names), tuple(self.line_ranges.get(path, ())))
-                for path, _, names in self.files
-            ),
+            tuple((path, tuple(names), tuple(self.line_ranges.get(path, ()))) for path, _, names in self.files),
         )
 
 
@@ -285,17 +282,20 @@ class PendingScanner:
         committed: dict[str, float] = {}
         if merge_base:
             log = git(
-                root, "log", f"--max-count={MAX_COMMITS}", "--format=%x00%ct", "--name-only",
-                "--no-renames", f"{merge_base}..HEAD",
+                root,
+                "log",
+                f"--max-count={MAX_COMMITS}",
+                "--format=%x00%ct",
+                "--name-only",
+                "--no-renames",
+                f"{merge_base}..HEAD",
             )
             committed = parse_log(log or "")
             behind = _first_line(git(root, "rev-list", "--count", f"HEAD..{base}"))
             snapshot.behind = int(behind) if behind.isdigit() else 0
             if snapshot.behind:
                 upstream = git(root, "diff", "--name-only", "--no-renames", merge_base, base)
-                snapshot.upstream_files = [
-                    p for p in (upstream or "").splitlines() if p
-                ][:MAX_UPSTREAM_FILES]
+                snapshot.upstream_files = [p for p in (upstream or "").splitlines() if p][:MAX_UPSTREAM_FILES]
 
         dirty = parse_status(status)
         seen: dict[str, float] = {}
@@ -324,16 +324,22 @@ class PendingScanner:
         snapshot.files = [(p, seen[p], names.get(p, [])) for p in paths]
         if merge_base:
             snapshot.base_rev = merge_base
-            snapshot.line_ranges = {
-                p: coalesce_ranges(base_ranges[p]) for p in paths if base_ranges.get(p)
-            }
+            snapshot.line_ranges = {p: coalesce_ranges(base_ranges[p]) for p in paths if base_ranges.get(p)}
         return snapshot
 
     def _diff(self, root: Path, against: str, paths: list[str]) -> Optional[str]:
         if not paths:
             return None
         diff = self._git(
-            root, "diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames", against, "--", *paths,
+            root,
+            "diff",
+            "-U0",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-renames",
+            against,
+            "--",
+            *paths,
         )
         return None if diff is None or len(diff) > MAX_DIFF_BYTES else diff
 
