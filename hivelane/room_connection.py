@@ -1054,7 +1054,10 @@ class RoomConnection:
         # has `hivelane wait` (and so an agent) waiting on it.
         urgent = isinstance(
             message,
-            (EditCheckRequest, PlanMessage, FileRequest, JoinDecision, RoomPolicy, TaskRequest, NegotiateRequest, BriefRequest),
+            (
+                EditCheckRequest, PlanMessage, FileRequest, JoinDecision, RoomPolicy, TaskRequest,
+                NegotiateRequest, BriefRequest, MergeOrderRequest,  # `hivelane order` waits for its answer
+            ),
         )
         self.outbox.put(payload, urgent=urgent)
         return True
