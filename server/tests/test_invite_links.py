@@ -22,12 +22,10 @@ from starlette.websockets import WebSocketDisconnect
 try:
     from server import access, main, metrics, room_routes
     from server.access import unwrap_invite_secret, wrap_invite_secret
-    from server.main import (
-        REASON_MEMBER_REVOKED,
-        SPECTATOR_DISPLAY_NAME,
-        WS_CLOSE_JOIN_REFUSED,
-        app,
-    )
+    from server.join_handshake import SPECTATOR_DISPLAY_NAME
+    from server.main import app
+    from server.owner_relay import REASON_MEMBER_REVOKED
+    from server.ws_frames import WS_CLOSE_JOIN_REFUSED
     from server.models import PROTOCOL_VERSION
     from server.room import (
         Room,
@@ -43,12 +41,10 @@ except ImportError:  # Render rootDir=server
     import metrics  # type: ignore[no-redef]
     import access  # type: ignore[no-redef]
     from access import unwrap_invite_secret, wrap_invite_secret  # type: ignore[no-redef]
-    from main import (  # type: ignore[no-redef]
-        REASON_MEMBER_REVOKED,
-        SPECTATOR_DISPLAY_NAME,
-        WS_CLOSE_JOIN_REFUSED,
-        app,
-    )
+    from join_handshake import SPECTATOR_DISPLAY_NAME  # type: ignore[no-redef]
+    from main import app  # type: ignore[no-redef]
+    from owner_relay import REASON_MEMBER_REVOKED  # type: ignore[no-redef]
+    from ws_frames import WS_CLOSE_JOIN_REFUSED  # type: ignore[no-redef]
     from models import PROTOCOL_VERSION  # type: ignore[no-redef]
     from room import (  # type: ignore[no-redef]
         Room,

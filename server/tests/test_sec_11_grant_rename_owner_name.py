@@ -15,13 +15,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 try:
-    from server import main
+    from server import join_handshake, main
     from server.main import app
     from server.models import PROTOCOL_VERSION, RoomSettings
     from server.room import Room
     from server.room_manager import RoomManager
     from server.store import MemoryRoomStore
 except ImportError:  # Render rootDir=server
+    import join_handshake  # type: ignore[no-redef]
     import main  # type: ignore[no-redef]
     from main import app  # type: ignore[no-redef]
     from models import PROTOCOL_VERSION, RoomSettings  # type: ignore[no-redef]
@@ -122,10 +123,10 @@ def test_renamed_grant_binds_only_its_issued_name_after_reload() -> None:
     room.rename_member(grant, "ana")
 
     for current in (room, _reloaded(room)):
-        assert not main.name_binding(current, "ana", is_owner=False, grant=grant, approved=False)
-        assert main.name_binding(current, "ana", is_owner=True, grant=None, approved=False)
+        assert not join_handshake.name_binding(current, "ana", is_owner=False, grant=grant, approved=False)
+        assert join_handshake.name_binding(current, "ana", is_owner=True, grant=None, approved=False)
         # Back under its issued name, eve's token binds "eve" again.
-        assert main.name_binding(current, "eve", is_owner=False, grant=grant, approved=False)
+        assert join_handshake.name_binding(current, "eve", is_owner=False, grant=grant, approved=False)
 
 
 def _reloaded(room: Room) -> Room:

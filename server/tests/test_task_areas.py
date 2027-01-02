@@ -221,9 +221,9 @@ def test_a_dashboard_may_not_send_readable_areas_to_an_encrypted_room() -> None:
     import asyncio
 
     try:
-        from server.main import handle_dashboard_task
+        from server.task_relay import handle_dashboard_task
     except ImportError:  # Render rootDir=server
-        from main import handle_dashboard_task  # type: ignore[no-redef]
+        from task_relay import handle_dashboard_task  # type: ignore[no-redef]
 
     room = Room(RoomSettings(e2e=True))
     sent: list[dict] = []

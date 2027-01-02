@@ -117,9 +117,8 @@ def install(app: FastAPI, rooms: Callable[[], RoomManager]) -> None:
     async def create_room(
         request: Request, body: Optional[CreateRoomRequest] = None
     ) -> dict[str, object]:
-        """Generate a fresh room code. The room code is the shared secret:
-        whoever has it can join, same trust model as a Google Docs share link,
-        unless an owner turns on join approval or binds the room to a repo.
+        """Generate a fresh room code. The code names the room and only
+        knocks: a newcomer without the invite secret waits for an owner.
 
         The body is optional: no body creates a room on the default windows,
         exactly as before settings existed. The response echoes the windows in

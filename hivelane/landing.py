@@ -35,7 +35,8 @@ from hivelane import gitinfo, landing_git
 from hivelane.config import ConfigFileError, load_config
 
 if TYPE_CHECKING:
-    from hivelane.daemon import Daemon, RepoBinding, RoomConnection
+    from hivelane.daemon import Daemon
+    from hivelane.room_connection import RepoBinding, RoomConnection
 
 # How often the loop looks at its clocks and at the shared branch's file times
 # (no process is started for that), and how long after connecting it first asks.
@@ -340,7 +341,7 @@ class LandingWatch:
         return landed
 
     def _root(self, binding: "RepoBinding", cwd: str = "") -> Optional[Path]:
-        from hivelane.daemon import repo_root
+        from hivelane.repos import repo_root
 
         for start in (cwd, binding.root, binding.connection.repo_root, self.daemon._anchor):
             root = repo_root(str(start)) if start else None
@@ -374,7 +375,7 @@ class LandingWatch:
 
     @staticmethod
     def _is_me(conn: "RoomConnection", name: Any) -> bool:
-        from hivelane.daemon import relay_user_id
+        from hivelane.names import relay_user_id
 
         return bool(name) and relay_user_id(str(name)) == relay_user_id(conn.name)
 

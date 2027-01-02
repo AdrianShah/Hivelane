@@ -149,7 +149,7 @@ def _on(cwd: str, take_over: bool, *, call: Call, say: Say) -> int:
 
 def _off(cwd: str, *, call: Call, say: Say) -> int:
     from hivelane import github_mirror
-    from hivelane.daemon import repo_id_for, repo_root
+    from hivelane.repos import repo_id_for, repo_root
 
     # The choice first, without the daemon: whatever else fails, it is off.
     repo_id = repo_id_for(repo_root(cwd))

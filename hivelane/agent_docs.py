@@ -97,7 +97,7 @@ def targets(root: Path) -> list[tuple[Path, bool]]:
     file that is a symlink, or under a symlinked directory, or that leads
     outside the repo is left out (see skipped): the repo's contents come
     from whoever committed them, and `up` writes only inside the checkout."""
-    from hivelane.adapters.base import inside_root
+    from hivelane.adapters.hook_install import inside_root
 
     return [(path, cursor) for path, cursor in _candidates(root) if inside_root(root, path)]
 
@@ -105,7 +105,7 @@ def targets(root: Path) -> list[tuple[Path, bool]]:
 def skipped(root: Path) -> list[Path]:
     """Instruction files `up` will not touch because they are symlinks or
     lead outside the repo (reported, never written through)."""
-    from hivelane.adapters.base import inside_root
+    from hivelane.adapters.hook_install import inside_root
 
     return [path for path, _ in _candidates(root) if not inside_root(root, path)]
 

@@ -68,6 +68,10 @@ def test_malformed_context_is_ignored(agent: str, bad: Any) -> None:
         assert render(agent, kind, {"decision": "allow", "context": bad}).stdout == ""
 
 
+def test_a_shared_note_has_the_shorter_cap() -> None:
+    assert len(base.context_note({"context": "x" * 5000})) == base.MAX_NOTE_CHARS < base.MAX_CONTEXT_CHARS
+
+
 def test_context_is_one_clean_capped_line() -> None:
     text = base.ack_context({"context": "a\nb`c\"‮" + "x" * 5000})
     assert "\n" not in text and "`" not in text and '"' not in text and "‮" not in text

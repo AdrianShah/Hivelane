@@ -16,7 +16,7 @@ from collections import OrderedDict
 from typing import Optional
 
 # The relay drops a member's activity, intent or plan sent less than 0.5 s
-# after the previous one of the same kind (server/main.py
+# after the previous one of the same kind (server/activity_relay.py
 # ACTIVITY_MIN_INTERVAL_SECONDS); sends of those kinds are spaced by this.
 PACED_KINDS = ("activity", "intent", "plan", "pending_changes", "exploration")
 SEND_SPACING = 0.6

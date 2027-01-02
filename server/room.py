@@ -321,7 +321,7 @@ class Room:
         # nobody ever joined after a short TTL).
         self.ever_joined = False
         # Coalesced activity broadcasts held back by the rate limit, per
-        # (user, repo), and the tasks that will publish them (server/main.py).
+        # (user, repo), and the tasks that will publish them (server/activity_relay.py).
         self.deferred_activity: dict[tuple[str, str], ActivityMessage] = {}
         # Who may come in: owner token, invite link, remembered members, joiners
         # waiting for approval (server/access.py).
@@ -424,7 +424,7 @@ class Room:
 
     def set_name_bound(self, user_id: str, bound: bool) -> None:
         """Record whether user_id's name is bound to who it is (see
-        name_binding in server/main.py); negotiation threads carry it so
+        name_binding in server/join_handshake.py); negotiation threads carry it so
         each daemon can cap its trust in names the relay cannot vouch for."""
         if bound and self.is_active(user_id):
             self._bound_names.add(user_id)

@@ -96,9 +96,9 @@ def test_losing_the_race_leaves_it_off(machine: Machine, person: list[str], caps
 def test_off_works_without_a_terminal_or_a_daemon(
     machine: Machine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from hivelane import daemon
+    from hivelane import repos
 
-    monkeypatch.setattr(daemon, "repo_id_for", lambda root: REPO_ID)
+    monkeypatch.setattr(repos, "repo_id_for", lambda root: REPO_ID)
     github_mirror.turn_on(KEY, SETTING)
     assert cli.main(["github", "mirror", "off"]) == 0
     captured = capsys.readouterr()

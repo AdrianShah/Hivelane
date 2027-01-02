@@ -30,7 +30,7 @@ depend on it only once it has also *landed*: its code is on the shared branch,
 so whoever starts next can pull it. The relay cannot see git; the finisher's
 daemon (or the creator) says so with `land`. With landing "" done is enough.
 
-A dashboard may create a task and cancel the ones it created (server/main.py
+A dashboard may create a task and cancel the ones it created (server/task_relay.py
 decides who may send what). Its tasks carry a dashboard_tag; the secret key
 behind the tag is kept here, never on the Task, and a dashboard's cancel must
 present it. A member may cancel or edit a dashboard's task only once it has

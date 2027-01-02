@@ -30,7 +30,8 @@ try:
         build_limiter,
         client_ip,
     )
-    from server.main import WS_CLOSE_RATE_LIMITED, app
+    from server.main import app
+    from server.ws_frames import WS_CLOSE_RATE_LIMITED
     from server.tests.fake_redis import FakeRedis as ScriptedFakeRedis
 except ImportError:  # Render rootDir=server
     import config
@@ -41,7 +42,8 @@ except ImportError:  # Render rootDir=server
         build_limiter,
         client_ip,
     )
-    from main import WS_CLOSE_RATE_LIMITED, app
+    from main import app
+    from ws_frames import WS_CLOSE_RATE_LIMITED
     from tests.fake_redis import FakeRedis as ScriptedFakeRedis
 
 

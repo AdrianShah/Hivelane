@@ -147,8 +147,8 @@ def undelivered_context(thread: dict[str, Any]) -> str:
 
 class NegotiationInbox:
     def __init__(self, conn: Any) -> None:
-        # conn: the hivelane.daemon.RoomConnection this inbox belongs to (not
-        # imported: the daemon imports this module).
+        # conn: the hivelane.room_connection.RoomConnection this inbox belongs to (not
+        # imported: that module imports this one).
         self.conn = conn
         self.threads: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self._waiters: dict[str, asyncio.Future[NegotiateReply]] = {}

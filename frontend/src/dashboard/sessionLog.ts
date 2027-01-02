@@ -9,7 +9,7 @@
  * same object (nothing changed) or a new one sharing untouched parts. Frames
  * may arrive twice (catch-up after a reconnect, history replays) and out of
  * order, so inserts are de-duplicated and kept sorted by the relay's
- * timestamps (server time, authoritative, see server/main.py).
+ * timestamps (server time, authoritative, see server/activity_relay.py).
  */
 import type {
   AgentKind,
@@ -28,7 +28,7 @@ export const MAX_TIMELINE = 500;
 /**
  * Repeats of one conflict (same file, same people) within this many seconds
  * of its last sighting fold into one entry. Matches the relay's
- * CONFLICT_WINDOW_SECONDS (server/room.py) and liveLanes.ts's CONFLICT_TTL_SECONDS.
+ * CONFLICT_WINDOW_SECONDS (server/decision.py) and liveLanes.ts's CONFLICT_TTL_SECONDS.
  */
 export const CONFLICT_MERGE_SECONDS = 120;
 

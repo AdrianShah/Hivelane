@@ -40,32 +40,6 @@ try:
     from .headers import SecurityHeadersMiddleware
     from .room import add_event_sink
     from .room_manager import RoomManager
-    # Moved out of this module; kept importable from here (see __all__).
-    from .activity_relay import (
-        _activity_update,
-        _fit_plan_conflicts,
-        _merge_deferred,
-        ACTIVITY_MIN_INTERVAL_SECONDS,
-        handle_activity,
-    )
-    from .edit_check_relay import _edit_check_reason, handle_edit_check
-    from .join_handshake import (
-        MAX_HANDSHAKE_ATTEMPTS,
-        REASON_APPROVAL_DECLINED,
-        REASON_APPROVAL_QUEUE_FULL,
-        REASON_APPROVAL_TIMED_OUT,
-        SPECTATOR_DISPLAY_NAME,
-        name_binding,
-    )
-    from .owner_relay import REASON_MEMBER_REVOKED
-    from .sanitize import MAX_FILES, MAX_FRAME_BYTES
-    from .task_relay import handle_dashboard_task
-    from .ws_frames import (
-        WS_CLOSE_FRAME_TOO_LARGE,
-        WS_CLOSE_HANDSHAKE_TIMEOUT,
-        WS_CLOSE_JOIN_REFUSED,
-        WS_CLOSE_RATE_LIMITED,
-    )
 except ImportError:  # Render runs with rootDir=server as a flat module tree
     # Imported as server.main (installed, or from the repo root), an
     # ImportError is a genuinely missing dependency. Falling through would
@@ -85,63 +59,6 @@ except ImportError:  # Render runs with rootDir=server as a flat module tree
     from headers import SecurityHeadersMiddleware  # type: ignore[no-redef]
     from room import add_event_sink  # type: ignore[no-redef]
     from room_manager import RoomManager  # type: ignore[no-redef]
-    from activity_relay import (  # type: ignore[no-redef]
-        _activity_update,
-        _fit_plan_conflicts,
-        _merge_deferred,
-        ACTIVITY_MIN_INTERVAL_SECONDS,
-        handle_activity,
-    )
-    from edit_check_relay import _edit_check_reason, handle_edit_check  # type: ignore[no-redef]
-    from join_handshake import (  # type: ignore[no-redef]
-        MAX_HANDSHAKE_ATTEMPTS,
-        REASON_APPROVAL_DECLINED,
-        REASON_APPROVAL_QUEUE_FULL,
-        REASON_APPROVAL_TIMED_OUT,
-        SPECTATOR_DISPLAY_NAME,
-        name_binding,
-    )
-    from owner_relay import REASON_MEMBER_REVOKED  # type: ignore[no-redef]
-    from sanitize import MAX_FILES, MAX_FRAME_BYTES  # type: ignore[no-redef]
-    from task_relay import handle_dashboard_task  # type: ignore[no-redef]
-    from ws_frames import (  # type: ignore[no-redef]
-        WS_CLOSE_FRAME_TOO_LARGE,
-        WS_CLOSE_HANDSHAKE_TIMEOUT,
-        WS_CLOSE_JOIN_REFUSED,
-        WS_CLOSE_RATE_LIMITED,
-    )
-
-# What this module defines, then the names that moved to the modules above and
-# that tests and scripts still read from here. New code imports them from the
-# module that owns them; a constant a test patches is deliberately not listed,
-# so that patching it here fails instead of doing nothing.
-__all__ = [
-    "app",
-    "room_manager",
-    "webhook_service",
-    "websocket_endpoint",
-    "_activity_update",
-    "_edit_check_reason",
-    "_fit_plan_conflicts",
-    "_merge_deferred",
-    "ACTIVITY_MIN_INTERVAL_SECONDS",
-    "handle_activity",
-    "handle_dashboard_task",
-    "handle_edit_check",
-    "MAX_FILES",
-    "MAX_FRAME_BYTES",
-    "MAX_HANDSHAKE_ATTEMPTS",
-    "name_binding",
-    "REASON_APPROVAL_DECLINED",
-    "REASON_APPROVAL_QUEUE_FULL",
-    "REASON_APPROVAL_TIMED_OUT",
-    "REASON_MEMBER_REVOKED",
-    "SPECTATOR_DISPLAY_NAME",
-    "WS_CLOSE_FRAME_TOO_LARGE",
-    "WS_CLOSE_HANDSHAKE_TIMEOUT",
-    "WS_CLOSE_JOIN_REFUSED",
-    "WS_CLOSE_RATE_LIMITED",
-]
 
 logging_config.configure()
 log = logging.getLogger("relay")

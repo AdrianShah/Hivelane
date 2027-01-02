@@ -9,7 +9,7 @@ import {
   type Hotspot,
 } from '../dashboard/hotspots';
 import { clockTime, relativeTime } from '../dashboard/people';
-import { rangeWindow, type RecapRange } from '../dashboard/recap';
+import { rangeWindow, type RecapRange } from '../dashboard/away';
 import type { V3Model } from './model';
 
 const MAX_SPOTS = 5;

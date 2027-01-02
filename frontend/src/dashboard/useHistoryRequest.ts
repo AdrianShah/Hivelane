@@ -7,7 +7,7 @@ import {
   sendHistoryRequest,
 } from '../replay';
 import type { FeedEvent } from '../types';
-import { HISTORY_LEAD_SECONDS } from './recap';
+import { HISTORY_LEAD_SECONDS } from './recapHistory';
 
 /** What a view needs to ask the relay for the room's history. */
 export interface HistoryAccess {

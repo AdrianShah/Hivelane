@@ -17,16 +17,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional, TextIO
 
 from hivelane import __version__ as _VERSION  # type: ignore[attr-defined]
-
-
-def _cli() -> Any:
-    """hivelane.cli, loaded on first use. `hivelane mcp` lives in the CLI, which
-    imports this module, so a module-level import either way would be a cycle;
-    importlib keeps the two independent at import time."""
-    import importlib
-
-    return importlib.import_module("hivelane.cli")
-
+from hivelane import cli_common, room_args, status_cli
 
 PROTOCOL_VERSION = "2025-11-25"
 SUPPORTED_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -631,7 +622,7 @@ class McpServer:
         start = Path(os.path.expanduser(str(raw))) if raw else Path(self.cwd)
         if not start.is_absolute():
             start = Path(self.cwd) / start
-        found = _cli().find_git_root(start)
+        found = cli_common.find_git_root(start)
         if found is None:
             raise ValueError(
                 f"{start} is not inside a git repository; pass `root` with the repo's directory"
@@ -644,7 +635,7 @@ class McpServer:
             status = self.client.status()
         except DaemonDown:
             return False, None
-        return True, _cli().find_repo_entry(status, root)
+        return True, status_cli.find_repo_entry(status, root)
 
     @staticmethod
     def _describe(entry: dict[str, Any]) -> list[str]:
@@ -689,8 +680,6 @@ class McpServer:
         return "\n".join([f"Repo {root}:", *self._describe(entry)])
 
     def join_room(self, args: dict[str, Any]) -> str:
-        cli = _cli()
-
         try:
             root = self._repo_root(args)
         except ValueError as exc:
@@ -700,10 +689,10 @@ class McpServer:
         wanted_relay: Optional[str] = None
         if raw_room:
             try:
-                wanted, wanted_relay, _ = cli.room_argument(raw_room)
+                wanted, wanted_relay, _ = room_args.room_argument(raw_room)
                 if wanted_relay:
-                    wanted_relay = cli.normalize_relay(wanted_relay)
-            except cli.ConfigError as exc:
+                    wanted_relay = room_args.normalize_relay(wanted_relay)
+            except cli_common.ConfigError as exc:
                 return f"Not joined: {exc}"
         _, entry = self._entry_for(root)
         current = str(entry.get("room") or "") if entry else ""
@@ -1022,7 +1011,7 @@ class McpServer:
         if first is not None and (first < 1 or (last is not None and last < first)):
             return "start_line must be at least 1 and end_line at least start_line."
         full = Path(self._abs(path))
-        root = _cli().find_git_root(full.parent if full.parent.exists() else Path(self.cwd))
+        root = cli_common.find_git_root(full.parent if full.parent.exists() else Path(self.cwd))
         if root is None:
             return f"{path} is not inside a git repository."
         try:

@@ -12,12 +12,8 @@
  * what they are based on. Without a clear pattern there is none.
  */
 import { baseName, names, plural } from './headline.ts';
-import {
-  isVague,
-  namedSymbols,
-  sameSymbol,
-  type RecapHistory,
-} from './recap.ts';
+import type { RecapHistory } from './recapHistory.ts';
+import { isVague, namedSymbols, sameSymbol } from './recapNearYou.ts';
 import {
   CONFLICT_MERGE_SECONDS,
   MAX_TIMELINE,

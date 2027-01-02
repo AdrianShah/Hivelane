@@ -10,7 +10,8 @@ from fastapi.testclient import TestClient
 
 try:
     from server import metrics
-    from server.main import _edit_check_reason, app
+    from server.edit_check_relay import _edit_check_reason
+    from server.main import app
     from server.models import (
         PROTOCOL_VERSION,
         ActivityMessage,
@@ -21,7 +22,8 @@ try:
     from server.room import MAX_TRACKED_DECISIONS, Room, is_always_warn_file
 except ImportError:  # Render rootDir=server
     import metrics  # type: ignore[no-redef]
-    from main import _edit_check_reason, app  # type: ignore[no-redef]
+    from edit_check_relay import _edit_check_reason  # type: ignore[no-redef]
+    from main import app  # type: ignore[no-redef]
     from models import (  # type: ignore[no-redef]
         PROTOCOL_VERSION,
         ActivityMessage,

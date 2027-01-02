@@ -51,35 +51,6 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import Any, Optional
 
-    from hivelane.adapters.hook_install import (
-        SettingsError as SettingsError,
-        has_hivelane_hooks as has_hivelane_hooks,
-        hivelane_on_path as hivelane_on_path,
-        hook_command_for as hook_command_for,
-        inside_root as inside_root,
-        load_settings as load_settings,
-        merge_hooks as merge_hooks,
-        read_settings as read_settings,
-        remove_hooks as remove_hooks,
-        save_settings as save_settings,
-    )
-else:
-    # Names that moved to hook_install and that cli, detect, agent_docs and
-    # turn_end_hooks still read from here. Looked up on use: importing them
-    # would load the install half around every edit. New code imports
-    # hook_install itself, and a test must patch the name there.
-    _INSTALL_NAMES = frozenset({
-        "SettingsError", "has_hivelane_hooks", "hivelane_on_path", "hook_command_for", "inside_root",
-        "load_settings", "merge_hooks", "read_settings", "remove_hooks", "save_settings",
-    })
-
-    def __getattr__(name):
-        if name not in _INSTALL_NAMES:
-            raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-        from hivelane.adapters import hook_install
-
-        return getattr(hook_install, name)
-
 # Display/back-compat only: ownership is decided by parse_hook_command, never
 # by this substring.
 HOOK_MARKER = "hivelane hook"
@@ -329,7 +300,7 @@ def plan_steps(items: Any, content_key: str = "content", status_key: str = "stat
 
 # A shared exploration note is capped by the daemon too; this is the
 # adapter's own bound on room text reaching the model.
-MAX_CONTEXT_CHARS = 700
+MAX_NOTE_CHARS = 700
 MAX_EXPLORE_PATHS = 20
 MAX_SEARCH_CHARS = 200
 
@@ -369,7 +340,7 @@ def context_note(ack: Any) -> str:
     Context only: it never carries or implies a decision."""
     if not isinstance(ack, dict):
         return ""
-    return clean_text(ack.get("context"), MAX_CONTEXT_CHARS) if isinstance(ack.get("context"), str) else ""
+    return clean_text(ack.get("context"), MAX_NOTE_CHARS) if isinstance(ack.get("context"), str) else ""
 
 
 # Shell commands an agent reads files with (Codex has no Read tool), by

@@ -46,10 +46,11 @@ class _Ignore(Protocol):
 
 
 class RepoBinding(Protocol):
-    """What this module needs of hivelane.daemon.RepoBinding (not imported:
-    the daemon imports this module)."""
+    """What this module needs of hivelane.room_connection.RepoBinding (not
+    imported: the daemon imports this module)."""
 
-    ignore: _Ignore
+    @property
+    def ignore(self) -> _Ignore: ...
 
 
 # The before-snapshot is on the agent's blocking hook path: it must finish

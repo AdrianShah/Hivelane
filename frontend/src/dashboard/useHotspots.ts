@@ -1,7 +1,8 @@
 import { useCallback, useMemo, useState } from 'react';
 import { serverNowSeconds } from '../serverClock';
 import { hotspotSource } from './hotspots';
-import { foldHistory, rangeWindow, type RecapHistory, type RecapRange } from './recap';
+import { rangeWindow, type RecapRange } from './away';
+import { foldHistory, type RecapHistory } from './recapHistory';
 import type { SessionLog } from './sessionLog';
 import { useHistoryRequest, type HistoryAccess } from './useHistoryRequest';
 

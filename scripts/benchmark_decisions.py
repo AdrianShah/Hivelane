@@ -14,7 +14,7 @@ Each session in benchmarks/sessions/*.json is
          "branch": "...", "prompt": "...", "files": [...], "label": "conflict"|"no_conflict"}]}
 Only pre_edit events carry a label; each one is a Room.check_edit call.
 
-Two engines run on the same events, in-process, the way server/main.py drives
+Two engines run on the same events, in-process, the way server/edit_check_relay.py drives
 Room: a file-level baseline (symbols, line ranges, branch and plans stripped)
 and the full engine (everything forwarded). Room.check_edit / record_plan /
 record_intent get keyword args for the new fields only when their signatures

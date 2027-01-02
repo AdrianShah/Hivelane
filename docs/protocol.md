@@ -6,7 +6,7 @@ rules, limits, close codes and how the protocol is versioned. It is written
 for anyone building a client in another language, and for reviewing changes
 to the protocol.
 
-This page describes protocol version **1**. The contract
+This page describes protocol version **3**. The contract
 itself is code, and wins wherever this page disagrees with it:
 
 - [`hivelane/protocol.py`](../hivelane/protocol.py), the client's models;
@@ -1463,10 +1463,11 @@ directions, so they ship without touching either number:
   not send it gets the default);
 - a new message type that older peers can ignore (they drop unknown types).
 
-That is why the protocol is still at version 1 after
-gaining symbols, line ranges, branches, plans, decision feedback, join
-approval, encrypted payloads, wait queues and replayable history: every one of
-them was an optional field or an ignorable message. A client that never sends
+That is why symbols, line ranges, branches, plans, decision feedback, join
+approval, encrypted payloads, wait queues and replayable history did not raise
+the version: every one of them was an optional field or an ignorable message.
+Version 3 did, because encrypted rooms got new keys (`MIN_E2E_PROTOCOL`), and
+an older member's hashes would never match. A client that never sends
 `file_request` still gets queued by its blocked checks; it simply ignores the
 `file_requested` and `file_released` frames it does not know.
 

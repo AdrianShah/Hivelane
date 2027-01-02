@@ -43,7 +43,7 @@ export function livenessFromResponse(status: number, body: unknown): RoomLivenes
     return { state: 'alive', expiresAt };
   }
   // A bare 404 also comes from a relay that predates the route: only the
-  // marked one means the room is gone (server/main.py room_info).
+  // marked one means the room is gone (server/room_routes.py room_info).
   if (status === 404 && record.alive === false) return { state: 'gone' };
   return { state: 'unknown' };
 }

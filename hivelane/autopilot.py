@@ -44,7 +44,8 @@ from hivelane.plan_digest import brief_digest, task_digest
 from hivelane.trust import TrustStore, member_name
 
 if TYPE_CHECKING:
-    from hivelane.daemon import Daemon, RepoBinding, RoomConnection
+    from hivelane.daemon import Daemon
+    from hivelane.room_connection import RepoBinding, RoomConnection
 
 log = logging.getLogger("hivelane.autopilot")
 
@@ -582,7 +583,7 @@ class Autopilot:
     ) -> str:
         """What to pull first and how the work lands (hivelane/landing.py).
         When that cannot be told, the careful way: a pull request."""
-        from hivelane.daemon import repo_root  # circular at import time
+        from hivelane.repos import repo_root
 
         fallback = words.LANDING_FALLBACK if task.get("landing") else ""
         instructions = getattr(self.daemon.landing, "instructions", None)

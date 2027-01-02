@@ -26,12 +26,14 @@ from server import (
     metrics,
     room_manager as rm_module,
     status_routes,
+    ws_frames,
 )
 from server.decision import ranges_near
 from server.delivery import feed_frames
 from server.file_queue import FileQueues
 from server.limits import TokenBucket
-from server.main import _edit_check_reason, app
+from server.edit_check_relay import _edit_check_reason
+from server.main import app
 from server.models import (
     PROTOCOL_VERSION,
     ActivityMessage,
@@ -213,7 +215,7 @@ def test_back_to_back_activity_for_two_repos_is_recorded(monkeypatch: pytest.Mon
         room.add_member("alice", FakeSocket())
         room.add_member("bob", FakeSocket())
         for repo, path in (("repoA", "a.py"), ("repoB", "b.py"), ("repoB", "c.py")):
-            await main.handle_activity(
+            await activity_relay.handle_activity(
                 room,
                 "alice",
                 {"type": "activity", "user_id": "x", "repo_id": repo,
@@ -224,7 +226,7 @@ def test_back_to_back_activity_for_two_repos_is_recorded(monkeypatch: pytest.Mon
             assert verdict.decision == "block", (repo, path)
         # The throttled third one is coalesced and still broadcast.
         assert ("alice", "repoB") in room.deferred_activity
-        await asyncio.sleep(main.ACTIVITY_MIN_INTERVAL_SECONDS + 0.2)
+        await asyncio.sleep(activity_relay.ACTIVITY_MIN_INTERVAL_SECONDS + 0.2)
         assert ("alice", "repoB") not in room.deferred_activity
         assert any(u.repo_id == "repoB" and u.changes[0].file_path == "c.py"
                    for u in room.latest_updates())
@@ -250,7 +252,7 @@ def test_derived_e2e_copies_are_trimmed_to_the_frame_budget() -> None:
         PlanConflict(file_path=f"h:{i}", user_id="alice", kind="edited", seconds_ago=1, e2e="b" * 200_000)
         for i in range(50)
     ]
-    main._fit_plan_conflicts(conflicts, "p1")
+    activity_relay._fit_plan_conflicts(conflicts, "p1")
     frame = PlanConflicts(conflicts=conflicts, request_id="p1").model_dump_json()
     assert len(frame) <= delivery.OUTBOUND_FRAME_BUDGET
     assert conflicts[0].e2e  # the most relevant keep theirs
@@ -395,7 +397,7 @@ def test_a_socket_that_never_joins_is_closed(relay: RoomManager, monkeypatch: py
     with client.websocket_connect(f"/ws/{room_id}") as idle:
         with pytest.raises(WebSocketDisconnect) as closed:
             idle.receive_json()
-    assert closed.value.code == main.WS_CLOSE_HANDSHAKE_TIMEOUT
+    assert closed.value.code == ws_frames.WS_CLOSE_HANDSHAKE_TIMEOUT
     room = relay.live(room_id)
     assert room is not None and room.connecting == 0
 
@@ -404,13 +406,13 @@ def test_too_many_invalid_joins_close_the_socket(relay: RoomManager) -> None:
     client = TestClient(app)
     room_id = client.post("/rooms").json()["room_id"]
     with client.websocket_connect(f"/ws/{room_id}") as noisy:
-        for _ in range(main.MAX_HANDSHAKE_ATTEMPTS):
+        for _ in range(join_handshake.MAX_HANDSHAKE_ATTEMPTS):
             _join(noisy, "!!!")
             assert _next_event(noisy, "name_rejected")
         _join(noisy, "!!!")
         with pytest.raises(WebSocketDisconnect) as closed:
             noisy.receive_json()
-    assert closed.value.code == main.WS_CLOSE_HANDSHAKE_TIMEOUT
+    assert closed.value.code == ws_frames.WS_CLOSE_HANDSHAKE_TIMEOUT
 
 
 # --- 03-10: plan correlation -------------------------------------------------------------------

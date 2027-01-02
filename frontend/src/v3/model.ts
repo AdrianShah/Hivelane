@@ -9,7 +9,7 @@ import type { FeedbackMap, Vote } from '../detection';
 import type { LaneDerived } from '../dashboard/laneFacts';
 import type { LaneState } from '../dashboard/laneState';
 import type { PreventionSummary } from '../dashboard/prevented';
-import type { RecapRange } from '../dashboard/recap';
+import type { RecapRange } from '../dashboard/away';
 import type { SessionLog } from '../dashboard/sessionLog';
 import type { PlanControl } from '../dashboard/usePlanControl';
 import type { RoomStats } from '../dashboard/stats';
