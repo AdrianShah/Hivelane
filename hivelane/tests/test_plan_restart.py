@@ -235,6 +235,72 @@ def test_a_restarted_daemon_waits_for_its_link(monkeypatch: pytest.MonkeyPatch) 
     assert [status for _, status in relay.tasks()] == ["done", "done", "cancelled"]
 
 
+def _reconnected(plans: PlanTasks, relay: BoardRelay) -> None:
+    """The relay admitted the connection (again), and the plans caught up."""
+
+    async def scenario() -> None:
+        relay.reconnect()
+        plans.joined(relay)
+        await plans.idle()
+
+    asyncio.run(scenario())
+
+
+def test_a_plan_sent_without_a_relay_becomes_tasks_once_there_is_one() -> None:
+    relay, plans = BoardRelay(), _daemon()
+    relay.connected_since = None
+    _send(plans, relay, FIRST)
+    assert relay.tasks() == []
+    _reconnected(plans, relay)
+    assert relay.tasks() == FIRST_TASKS
+    # Once: later links find nothing left to send.
+    relay.ops.clear()
+    _reconnected(plans, relay)
+    assert relay.ops == []
+    # And a daemon after this one knows the tasks.
+    _send(_daemon(), relay, FIRST)
+    assert relay.tasks() == FIRST_TASKS
+
+
+def test_what_changed_while_the_link_was_down_is_sent_once_it_is_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(plan_tasks, "LINK_WAIT_SECONDS", 0.0)
+    relay, plans = BoardRelay(), _daemon()
+    _send(plans, relay, FIRST)
+    link, relay.connected_since = relay.connected_since, None
+    done = _todos(("Read the code", "completed"), ("Add the limiter", "completed"), ("Write tests", "in_progress"))
+    _send(plans, relay, done)
+    assert relay.tasks() == FIRST_TASKS
+    relay.connected_since = link
+    _reconnected(plans, relay)
+    assert relay.tasks() == [("Read the code", "done"), ("Add the limiter", "done"), ("Write tests", "claimed")]
+    assert relay.board.get("T3").active
+
+
+def test_a_link_that_drops_halfway_through_a_plan_loses_no_step(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(plan_tasks, "LINK_WAIT_SECONDS", 0.0)
+    relay, plans = BoardRelay(), _daemon()
+
+    async def drop() -> None:
+        relay.connected_since, relay.before_reply = None, None
+
+    relay.before_reply = drop
+    _send(plans, relay, FIRST[1:])
+    assert relay.tasks() == [("Add the limiter", "claimed")]
+    _reconnected(plans, relay)
+    assert relay.tasks() == FIRST_TASKS[1:]
+
+
+def test_a_new_link_wakes_only_the_plans_of_its_own_room_that_missed_something() -> None:
+    plans, here, there = _daemon(), BoardRelay(), BoardRelay(room="OTHER")
+    _send(plans, here, FIRST)
+    there.connected_since = None
+    _send(plans, there, FIRST)
+    here.ops.clear()
+    _reconnected(plans, here)
+    # Tasks whose agent may be long gone are not made again for a new room.
+    assert here.ops == [] and there.tasks() == []
+
+
 def test_closing_remembers_the_task_being_made() -> None:
     relay, plans = BoardRelay(), _daemon()
 
