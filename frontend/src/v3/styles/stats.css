@@ -26,8 +26,10 @@
   background: var(--v3-hover);
 }
 
+/* Wraps: in a narrow column the sparkline goes under the text, not over it. */
 .v3-stat__foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
   gap: 10px;
